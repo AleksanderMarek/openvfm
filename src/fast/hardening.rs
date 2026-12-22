@@ -7,6 +7,12 @@
 //!
 //! All laws must be concave and increasing in plastic strain, on which the
 //! convergence of the Newton iteration rests (see [`super::hill`]).
+//!
+//! # Few powers
+//! A power costs as much as a whole Newton step. Both power laws evaluate one at a
+//! base point, and near it use the Taylor series
+//! `w (1 + u)^r = w (1 + r u (1 + (r - 1)/2 u (1 + (r - 2)/3 u)))`. A prediction with
+//! the state before the step as base, which costs no power, usually leaves one.
 
 use super::simd::Simd;
 
@@ -15,7 +21,7 @@ pub const MAX_LAW: usize = 3;
 
 /// Smallest plastic strain in the derivatives. With Ludwik hardening a point can
 /// yield by 1e-50, or by nothing at all, where the slope is infinite.
-const TINY: f64 = 1e-150;
+pub const TINY: f64 = 1e-150;
 
 /// A point on the law reached from plastic strain `p`, and its rates along `v`.
 #[derive(Clone, Copy)]
@@ -37,21 +43,88 @@ pub struct End<S> {
     pub q: S,
     /// Hardening modulus `dY/dp`.
     pub slope: S,
+    /// Logarithm of the base of the power, for laws which have one.
+    pub ln: S,
+}
+
+/// A power `w = b^r`, where `b` moves with `v`.
+#[derive(Clone, Copy)]
+pub struct Base<S> {
+    pub v: S,
+    w: S,
+    /// `1 / b`
+    pub inverse: S,
+    ln: S,
+}
+
+/// `r`, and factors of the series.
+#[derive(Clone, Copy)]
+struct Exponent<S> {
+    r: S,
+    r_1: S,
+    half_r_1: S,
+    half_r_2: S,
+    third_r_2: S,
+    one: S,
+}
+
+impl<S: Simd> Exponent<S> {
+    #[inline(always)]
+    fn new(r: f64) -> Self {
+        Self {
+            r: S::splat(r),
+            r_1: S::splat(r - 1.0),
+            half_r_1: S::splat((r - 1.0) / 2.0),
+            half_r_2: S::splat((r - 2.0) / 2.0),
+            third_r_2: S::splat((r - 2.0) / 3.0),
+            one: S::splat(1.0),
+        }
+    }
+
+    /// `w` and its derivative at a distance `d` from the base.
+    #[inline(always)]
+    fn series(&self, base: &Base<S>, d: S) -> (S, S) {
+        let u = d * base.inverse;
+        let value = self.third_r_2.mul_add(u, self.one);
+        let value = (self.half_r_1 * u).mul_add(value, self.one);
+        let slope = self.half_r_2.mul_add(u, self.one);
+        let slope = (self.r_1 * u).mul_add(slope, self.one);
+        let rate = self.r * base.w;
+        (
+            (rate * u).mul_add(value, base.w),
+            rate * base.inverse * slope,
+        )
+    }
+
+    /// Logarithm of the base at a distance `d`.
+    #[inline(always)]
+    fn ln(&self, base: &Base<S>, d: S) -> S {
+        let u = d * base.inverse;
+        let third = S::splat(1.0 / 3.0);
+        let factor = u.neg_mul_add(third.neg_mul_add(u, S::splat(0.5)), self.one);
+        u.mul_add(factor, base.ln)
+    }
 }
 
 /// Vector form of a law. Lanes which stay elastic may give NaN.
+///
+/// Laws without a power leave [`Base`] at zero, and are exact at any distance.
 pub trait LawVectors<S: Simd>: Copy {
-    /// Newton stops once a step changes stress by less than this fraction.
-    const STEP_TOL: f64;
+    const POWER: bool;
+    /// Largest distance from the base, relative to it, at which the series is as good
+    /// as the power itself.
+    const NEAR: f64;
     /// Whether the iteration needs bounds on `v`.
     const BRACKET: bool;
 
-    /// Where the iteration starts: `v`, and the point there. `q = Y(p)`.
-    fn begin(&self, p: S, q: S) -> (S, Path<S>);
-    fn at(&self, v: S, p: S) -> Path<S>;
+    /// Base at the state before the step, where `q = Y(p)`. Cheap, and only good to
+    /// 1e-4 in the slope.
+    fn start(&self, p: S, q: S) -> Base<S>;
+    fn base(&self, v: S, p: S) -> Base<S>;
+    fn path(&self, base: &Base<S>, d: S, p: S) -> Path<S>;
     /// `v` at total plastic strain `total`.
     fn variable(&self, total: S) -> S;
-    fn end(&self, v: S, p: S) -> End<S>;
+    fn end(&self, base: &Base<S>, d: S, p: S) -> End<S>;
     /// Derivatives of `Y` with respect to the parameters at constant plastic strain.
     fn gradient(&self, end: &End<S>) -> [S; MAX_LAW];
 }
@@ -74,28 +147,33 @@ impl<S: Simd> LinearVectors<S> {
 }
 
 impl<S: Simd> LawVectors<S> for LinearVectors<S> {
-    const STEP_TOL: f64 = 1e-4;
+    const POWER: bool = false;
+    const NEAR: f64 = f64::INFINITY;
     const BRACKET: bool = false;
 
     #[inline(always)]
-    fn begin(&self, p: S, q: S) -> (S, Path<S>) {
-        let _ = p;
-        let zero = S::splat(0.0);
-        let path = Path {
-            x: zero,
-            dx: S::splat(1.0),
-            q,
-            dq: self.h,
-        };
-        (zero, path)
+    fn start(&self, p: S, _q: S) -> Base<S> {
+        self.base(S::splat(0.0), p)
     }
 
     #[inline(always)]
-    fn at(&self, v: S, p: S) -> Path<S> {
+    fn base(&self, v: S, _p: S) -> Base<S> {
+        let zero = S::splat(0.0);
+        Base {
+            v,
+            w: zero,
+            inverse: zero,
+            ln: zero,
+        }
+    }
+
+    #[inline(always)]
+    fn path(&self, base: &Base<S>, d: S, p: S) -> Path<S> {
+        let x = base.v + d;
         Path {
-            x: v,
+            x,
             dx: S::splat(1.0),
-            q: self.h.mul_add(p + v, self.y0),
+            q: self.h.mul_add(p + x, self.y0),
             dq: self.h,
         }
     }
@@ -106,12 +184,14 @@ impl<S: Simd> LawVectors<S> for LinearVectors<S> {
     }
 
     #[inline(always)]
-    fn end(&self, v: S, p: S) -> End<S> {
+    fn end(&self, base: &Base<S>, d: S, p: S) -> End<S> {
+        let Path { x, q, dq, .. } = self.path(base, d, p);
         End {
-            x: v,
-            p: p + v,
-            q: self.h.mul_add(p + v, self.y0),
-            slope: self.h,
+            x,
+            p: p + x,
+            q,
+            slope: dq,
+            ln: base.ln,
         }
     }
 
@@ -121,13 +201,13 @@ impl<S: Simd> LawVectors<S> for LinearVectors<S> {
     }
 }
 
-/// `Y = k (e0 + p)^n`
+/// `Y = k (e0 + p)^n`. The power includes the factor `k`.
 #[derive(Clone, Copy)]
 pub struct SwiftVectors<S> {
     k: S,
     e0: S,
-    n: S,
     inv_k: S,
+    n: Exponent<S>,
 }
 
 impl<S: Simd> SwiftVectors<S> {
@@ -136,37 +216,49 @@ impl<S: Simd> SwiftVectors<S> {
         Self {
             k: S::splat(k),
             e0: S::splat(e0),
-            n: S::splat(n),
             inv_k: S::splat(1.0 / k),
+            n: Exponent::new(n),
         }
     }
 }
 
 impl<S: Simd> LawVectors<S> for SwiftVectors<S> {
-    const STEP_TOL: f64 = 1e-6;
+    const POWER: bool = true;
+    // Leaves 1e-10 of the yield stress.
+    const NEAR: f64 = 1e-3;
     const BRACKET: bool = false;
 
     #[inline(always)]
-    fn begin(&self, p: S, q: S) -> (S, Path<S>) {
+    fn start(&self, p: S, q: S) -> Base<S> {
         let zero = S::splat(0.0);
-        let path = Path {
-            x: zero,
-            dx: S::splat(1.0),
-            q,
-            dq: self.n * q * (self.e0 + p).recip_estimate(),
-        };
-        (zero, path)
+        Base {
+            v: zero,
+            w: q,
+            inverse: (self.e0 + p).recip_estimate(),
+            ln: zero,
+        }
     }
 
     #[inline(always)]
-    fn at(&self, v: S, p: S) -> Path<S> {
+    fn base(&self, v: S, p: S) -> Base<S> {
         let total = self.e0 + p + v;
-        let q = self.k * (self.n * total.ln()).exp();
+        let ln = total.ln();
+        Base {
+            v,
+            w: self.k * (self.n.r * ln).exp(),
+            inverse: total.recip(),
+            ln,
+        }
+    }
+
+    #[inline(always)]
+    fn path(&self, base: &Base<S>, d: S, _p: S) -> Path<S> {
+        let (q, dq) = self.n.series(base, d);
         Path {
-            x: v,
+            x: base.v + d,
             dx: S::splat(1.0),
             q,
-            dq: self.n * q * total.recip_estimate(),
+            dq,
         }
     }
 
@@ -176,37 +268,33 @@ impl<S: Simd> LawVectors<S> for SwiftVectors<S> {
     }
 
     #[inline(always)]
-    fn end(&self, v: S, p: S) -> End<S> {
-        let total = self.e0 + p + v;
-        let q = self.k * (self.n * total.ln()).exp();
+    fn end(&self, base: &Base<S>, d: S, p: S) -> End<S> {
+        let Path { x, q, dq, .. } = self.path(base, d, p);
         End {
-            x: v,
-            p: p + v,
+            x,
+            p: p + x,
             q,
-            slope: self.n * q * total.recip(),
+            slope: dq,
+            ln: self.n.ln(base, d),
         }
     }
 
     #[inline(always)]
     fn gradient(&self, end: &End<S>) -> [S; MAX_LAW] {
-        [
-            end.q * self.inv_k,
-            end.slope,
-            end.q * (self.e0 + end.p).ln(),
-        ]
+        [end.q * self.inv_k, end.slope, end.q * end.ln]
     }
 }
 
-/// `Y = y0 + k p^n`, walked in `v = P^n`, where `P` is the total plastic strain.
+/// `Y = y0 + k p^n`, walked in `v = P^n`, where `P` is the total plastic strain. The
+/// power is `P = v^(1/n)`.
 #[derive(Clone, Copy)]
 pub struct LudwikVectors<S> {
     y0: S,
     k: S,
     n: S,
     inv_k: S,
-    /// `1 / n` and `1 / n - 1`
-    m: S,
-    m_1: S,
+    m: Exponent<S>,
+    tiny: S,
 }
 
 impl<S: Simd> LudwikVectors<S> {
@@ -217,71 +305,76 @@ impl<S: Simd> LudwikVectors<S> {
             k: S::splat(k),
             n: S::splat(n),
             inv_k: S::splat(1.0 / k),
-            m: S::splat(1.0 / n),
-            m_1: S::splat(1.0 / n - 1.0),
+            m: Exponent::new(1.0 / n),
+            tiny: S::splat(TINY),
         }
-    }
-
-    /// `P / v`
-    #[inline(always)]
-    fn ratio(&self, v: S) -> S {
-        (self.m_1 * v.max(S::splat(TINY)).ln()).exp()
     }
 }
 
 impl<S: Simd> LawVectors<S> for LudwikVectors<S> {
-    const STEP_TOL: f64 = 1e-6;
+    const POWER: bool = true;
+    // The exponent goes up to 10 or so.
+    const NEAR: f64 = 2e-4;
     const BRACKET: bool = true;
 
     #[inline(always)]
-    fn begin(&self, p: S, q: S) -> (S, Path<S>) {
+    fn start(&self, p: S, q: S) -> Base<S> {
         let zero = S::splat(0.0);
         let v = (q - self.y0) * self.inv_k;
-        let rate = self.m * p * v.max(S::splat(TINY)).recip_estimate();
-        let path = Path {
-            x: zero,
-            dx: S::select(v.gt(zero), rate, zero),
-            q,
-            dq: self.k,
-        };
-        (v, path)
+        let ratio = v.max(self.tiny).recip_estimate();
+        Base {
+            v,
+            w: p,
+            inverse: S::select(v.gt(zero), ratio, zero),
+            ln: zero,
+        }
     }
 
     #[inline(always)]
-    fn at(&self, v: S, p: S) -> Path<S> {
-        let ratio = self.ratio(v);
+    fn base(&self, v: S, _p: S) -> Base<S> {
+        let b = v.max(self.tiny);
+        let ln = b.ln();
+        Base {
+            v,
+            w: (self.m.r * ln).exp(),
+            inverse: b.recip(),
+            ln,
+        }
+    }
+
+    #[inline(always)]
+    fn path(&self, base: &Base<S>, d: S, p: S) -> Path<S> {
+        let (total, dx) = self.m.series(base, d);
         Path {
-            x: v.mul_add(ratio, S::splat(0.0) - p),
-            dx: self.m * ratio,
-            q: self.k.mul_add(v, self.y0),
+            x: total - p,
+            dx,
+            q: self.k.mul_add(base.v + d, self.y0),
             dq: self.k,
         }
     }
 
     #[inline(always)]
     fn variable(&self, total: S) -> S {
-        (self.n * total.max(S::splat(TINY)).ln()).exp()
+        (self.n * total.max(self.tiny).ln()).exp()
     }
 
     #[inline(always)]
-    fn end(&self, v: S, p: S) -> End<S> {
-        let ratio = self.ratio(v);
-        let total = v.mul_add(ratio, S::splat(0.0)).max(p);
+    fn end(&self, base: &Base<S>, d: S, p: S) -> End<S> {
+        let (total, dx) = self.m.series(base, d);
+        let total = total.max(p);
         End {
             x: total - p,
             p: total,
-            q: self.k.mul_add(v, self.y0),
-            slope: self.k * self.n * v * total.max(S::splat(TINY)).recip(),
+            q: self.k.mul_add(base.v + d, self.y0),
+            slope: self.k * dx.max(self.tiny).recip(),
+            ln: self.m.ln(base, d),
         }
     }
 
     #[inline(always)]
     fn gradient(&self, end: &End<S>) -> [S; MAX_LAW] {
         let v = (end.q - self.y0) * self.inv_k;
-        [
-            S::splat(1.0),
-            v,
-            self.k * v * end.p.max(S::splat(TINY)).ln(),
-        ]
+        // ln P = ln v / n
+        [S::splat(1.0), v, self.k * v * self.m.r * end.ln]
     }
 }
