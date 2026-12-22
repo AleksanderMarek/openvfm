@@ -37,6 +37,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - `scripts/export_data` produces the CSVs from these `.mat` files (ask the user for them): `uv run scripts/export_data/export_data.py <input.mat> <output-dir>`.
 - `data/full_data_displacement`: the raw DIC displacements behind `full_data` (`vonMises_linear_imageDef.mat`, untrimmed 110 x 208: `X.csv`, `Y.csv`, `Ux/`, `Uy/`, `FGlob.csv`). `src/displacement.rs` computes F and the point areas from them and the 1.5 mm thickness (`specimen_fields`), so identification needs nothing from `full_data`.
 - Large deformation in the MATLAB original: Hencky strain, stress update in the frame rotated by `Rmatdef`, then first Piola-Kirchhoff stress P = J F^-1 sigma, with J = det(F_2D) (1 + eps33).
+- `cargo run --release --example view -- <dataset>` writes an HTML page of full-field maps to `target/view/` (options as for identification, see `examples/view.rs`). `src/report.rs` collects and stores the values, `examples/view/template.html` draws them.
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
 - `reference/matlab` holds the original algorithms: stress update, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
 
