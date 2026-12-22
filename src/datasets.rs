@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::fast::{Elasticity, FastError, LinearHardeningParams};
 use crate::loaders::LoadError;
-use crate::models::{Coords, Force, TimeSeries, VirtualField};
+use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use crate::vfs::create_uniform_c22_virtual_field;
 
 /// Material behind both datasets.
@@ -36,6 +36,16 @@ pub const DATASETS: [Dataset; 2] = [
         truth: TRUTH,
     },
 ];
+
+/// How strain and virtual work are defined. Chosen when data are prepared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Formulation {
+    /// The measured strain, and work over the undeformed specimen.
+    SmallStrain,
+    /// Hencky strain in the material frame, and first Piola-Kirchhoff work, both
+    /// from the deformation gradient.
+    LargeDeformation,
+}
 
 /// A dataset with known material parameters.
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +77,44 @@ impl Dataset {
             });
         }
         Measurements::from_folder(&path)
+    }
+
+    fn deformation_path(&self) -> PathBuf {
+        self.path().join("F")
+    }
+
+    /// Large deformation where the dataset has a deformation gradient.
+    pub fn default_formulation(&self) -> Formulation {
+        if self.deformation_path().is_dir() {
+            Formulation::LargeDeformation
+        } else {
+            Formulation::SmallStrain
+        }
+    }
+
+    /// Deformation gradient, which must match `measurements` in shape.
+    pub fn load_deformation(
+        &self,
+        measurements: &Measurements,
+    ) -> Result<GradientSeries, LoadError> {
+        let folder = self.deformation_path();
+        if !folder.is_dir() {
+            return Err(LoadError::inconsistent(
+                &folder,
+                "no deformation gradient, which large deformation needs; \
+                 export the .mat file again if it has one",
+            ));
+        }
+        let deformation = GradientSeries::from_folder(&folder)?;
+        if deformation.shape != measurements.strain.shape
+            || deformation.ntime() != measurements.strain.ntime()
+        {
+            return Err(LoadError::inconsistent(
+                &folder,
+                "deformation gradient and strain differ in shape",
+            ));
+        }
+        Ok(deformation)
     }
 
     /// FE stress, for datasets which have it.
@@ -122,6 +170,15 @@ impl Measurements {
             nx,
             self.strain.ntime(),
             self.force.len(),
+            self.coords.calc_roi_height(),
+        )
+    }
+
+    /// The same field as a virtual displacement gradient, constant in time.
+    pub fn uniform_gradient(&self) -> VirtualGradient {
+        VirtualGradient::uniform_tension(
+            self.strain.shape,
+            self.strain.ntime(),
             self.coords.calc_roi_height(),
         )
     }

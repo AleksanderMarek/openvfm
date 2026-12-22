@@ -6,9 +6,9 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::Dataset;
+use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
-    Backend, Elasticity, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain, Problem,
+    Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, Problem,
     StressHistory,
 };
 
@@ -33,6 +33,59 @@ fn pool(threads: usize) -> rayon::ThreadPool {
         .num_threads(threads)
         .build()
         .expect("thread pool")
+}
+
+/// Preparation, replacing virtual fields, and evaluation by kind of weights.
+fn bench_preparation(data: &Measurements) -> Result<(), Box<dyn std::error::Error>> {
+    let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
+    let f = dataset.load_deformation(data)?;
+    let (material, truth) = (dataset.elasticity, dataset.truth);
+    let (area, force) = (&data.coords.area, &data.force);
+    let constant = [data.uniform_gradient()];
+    // The same field, with one gradient per time step.
+    let mut varying = constant.clone();
+    let step = varying[0].gradient.time_steps[0].clone();
+    varying[0].gradient.time_steps = vec![step; f.ntime()];
+    let three = [varying[0].clone(), varying[0].clone(), varying[0].clone()];
+
+    for threads in [1, 4, 8] {
+        pool(threads).install(|| -> Result<(), FastError> {
+            let name = |what: &str| format!("{what}, {threads} threads");
+            bench(&name("prepare small strain"), 100, || {
+                Problem::small_strain(material, &data.strain, &constant, area, force)
+            });
+            bench(&name("prepare large deformation"), 100, || {
+                Problem::large_deformation(material, &f, &constant, area, force)
+            });
+            let mut small = Problem::small_strain(material, &data.strain, &constant, area, force)?;
+            let mut large = Problem::large_deformation(material, &f, &constant, area, force)?;
+            bench(&name("replace 1 constant field, large"), 200, || {
+                large.set_virtual_fields(&constant)
+            });
+            bench(&name("replace 1 varying field, large"), 200, || {
+                large.set_virtual_fields(&varying)
+            });
+            bench(&name("evaluate small, constant weights"), 200, || {
+                small.evaluate(truth)
+            });
+            small.set_virtual_fields(&varying)?;
+            bench(&name("evaluate small, varying weights"), 200, || {
+                small.evaluate(truth)
+            });
+            bench(&name("evaluate large (varying weights, J)"), 200, || {
+                large.evaluate(truth)
+            });
+            bench(&name("replace 3 varying fields, large"), 200, || {
+                large.set_virtual_fields(&three)
+            });
+            bench(&name("evaluate large, 3 fields"), 200, || {
+                large.evaluate(truth)
+            });
+            println!();
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -71,13 +124,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Backend::detect()
     );
 
+    bench_preparation(&data)?;
+
     if !quick {
         let scalar = VMPlasticity::with_linear_hardening(200_000.0, 0.3, 210.0, 1600.0);
         bench("scalar reference, full stress", 20, || {
             scalar.calc_stress_from_increments(&increments)
-        });
-        bench("packing strain (once per data set)", 20, || {
-            PackedStrain::from_increments(&increments)
         });
     }
 

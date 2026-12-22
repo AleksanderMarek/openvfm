@@ -54,6 +54,8 @@ pub(crate) struct Constants {
     k2: f64,
     y0: f64,
     h: f64,
+    /// `ln J` per unit of `a`: `2 (1 - 2 nu) / E`.
+    volume_rate: f64,
 }
 
 impl Constants {
@@ -65,6 +67,7 @@ impl Constants {
             k2: 3.0 * g,
             y0,
             h,
+            volume_rate: 2.0 * (1.0 - 2.0 * nu) / e,
         }
     }
 }
@@ -278,42 +281,76 @@ pub(crate) const NSUM: usize = 1 + NP;
 /// Accumulates internal virtual work over a run of whole blocks.
 ///
 /// `out` is `[time][field][work, dY0, dH]`. The derivatives are left at zero
-/// unless `JAC`.
-pub(crate) struct WorkTask<'a, const JAC: bool> {
+/// unless `JAC`. With `VOL`, stress is multiplied by the elastic volume change.
+pub(crate) struct WorkTask<'a, const JAC: bool, const VOL: bool> {
     pub constants: Constants,
     pub ntime: usize,
     pub nfields: usize,
+    /// Time steps of `weights`: 1 if they are constant, otherwise `ntime`.
+    pub weight_steps: usize,
     pub strain: &'a [Stored],
     pub weights: &'a [Stored],
     pub out: &'a mut [f64],
 }
 
-impl<const JAC: bool> SimdTask for WorkTask<'_, JAC> {
+impl<const JAC: bool, const VOL: bool> SimdTask for WorkTask<'_, JAC, VOL> {
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
         let k = Splat::<S>::new(&self.constants);
         let step_len = NC * BLOCK;
         let sums_len = self.nfields * NSUM;
+        let weights_len = self.nfields * step_len;
+        // Constant weights are read again at every time step.
+        let stride = if self.weight_steps == 1 {
+            0
+        } else {
+            weights_len
+        };
+        let volume_rate = S::splat(self.constants.volume_rate);
         // Sums are kept as vectors until the end, hence one slot per lane.
         let mut acc = vec![S::splat(0.0); self.ntime * sums_len];
         let blocks = self.strain.chunks_exact(self.ntime * step_len);
-        for (strain, weights) in blocks.zip(self.weights.chunks_exact(self.nfields * step_len)) {
+        for (strain, weights) in
+            blocks.zip(self.weights.chunks_exact(self.weight_steps * weights_len))
+        {
             let mut state = [State::<S>::zero(); MAX_VECS];
             let mut deriv = [[State::<S>::zero(); NP]; MAX_VECS];
-            for (de, acc) in strain
+            for (t, (de, acc)) in strain
                 .chunks_exact(step_len)
                 .zip(acc.chunks_exact_mut(sums_len))
+                .enumerate()
             {
+                let weights = &weights[t * stride..][..weights_len];
                 let vecs = state.iter_mut().zip(&mut deriv).take(BLOCK / S::LANES);
                 for (g, (st, d)) in vecs.enumerate() {
                     let at = g * S::LANES;
                     // SAFETY: at + LANES <= BLOCK, and each slice holds 3 BLOCK.
                     unsafe { k.step::<JAC>(st, d, load3(de.as_ptr().add(at))) };
+                    // J, and the derivatives of ln J.
+                    let (volume, dvolume) = if VOL {
+                        (
+                            exp_small(volume_rate * st.s[0]),
+                            [volume_rate * d[0].s[0], volume_rate * d[1].s[0]],
+                        )
+                    } else {
+                        (k.one, [k.zero; NP])
+                    };
                     for (w, acc) in weights
                         .chunks_exact(step_len)
                         .zip(acc.chunks_exact_mut(NSUM))
                     {
                         let w: [S; NC] = unsafe { load3(w.as_ptr().add(at)) };
+                        if VOL {
+                            let work = weighted(w, st.s, k.zero);
+                            acc[0] = volume.mul_add(work, acc[0]);
+                            if JAC {
+                                for (j, dv) in dvolume.into_iter().enumerate() {
+                                    let dwork = weighted(w, d[j].s, dv * work);
+                                    acc[1 + j] = volume.mul_add(dwork, acc[1 + j]);
+                                }
+                            }
+                            continue;
+                        }
                         acc[0] = weighted(w, st.s, acc[0]);
                         if JAC {
                             acc[1] = weighted(w, d[0].s, acc[1]);
@@ -336,4 +373,15 @@ impl<const JAC: bool> SimdTask for WorkTask<'_, JAC> {
 #[inline(always)]
 fn weighted<S: Simd>(w: [S; NC], s: [S; NC], acc: S) -> S {
     w[0].mul_add(s[0], w[1].mul_add(s[1], w[2].mul_add(s[2], acc)))
+}
+
+/// `exp(x)` by its Taylor series, for `|x|` well below 1: `x` is an elastic volume
+/// strain. The error is below 2e-12 for `|x| < 0.03` and 2e-9 for `|x| < 0.1`.
+#[inline(always)]
+fn exp_small<S: Simd>(x: S) -> S {
+    let one = S::splat(1.0);
+    let sum = x.mul_add(S::splat(1.0 / 120.0), S::splat(1.0 / 24.0));
+    let sum = x.mul_add(sum, S::splat(1.0 / 6.0));
+    let sum = x.mul_add(sum, S::splat(0.5));
+    x.mul_add(x.mul_add(sum, one), one)
 }

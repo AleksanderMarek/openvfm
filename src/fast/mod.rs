@@ -3,6 +3,7 @@
 //! Same physics as [`VMPlasticity`](crate::constitutive::vm_plasticity::VMPlasticity),
 //! which stays the readable scalar reference, but organised around the hardware:
 //!
+//! - `prepare`: small strain or large deformation, decided before the solver;
 //! - [`layout`]: only valid points, in blocks which are contiguous in time;
 //! - [`kernel`](self): one Newton solve shared by all lanes of a SIMD vector;
 //! - blocks are spread over threads with rayon;
@@ -11,20 +12,28 @@
 //!
 //! ```no_run
 //! # fn main() -> Result<(), vfm_rust::fast::FastError> {
-//! # let (increments, fields, area, force): (vfm_rust::TimeSeries, Vec<vfm_rust::VirtualField>,
+//! # let (f, fields, new_fields, area, force): (vfm_rust::GradientSeries,
+//! #     Vec<vfm_rust::VirtualGradient>, Vec<vfm_rust::VirtualGradient>,
 //! #     ndarray::Array2<f64>, vfm_rust::Force) = todo!();
 //! use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
 //!
-//! let problem = Problem::new(Elasticity::new(200_000.0, 0.3), &increments, &fields, &area, &force)?;
+//! // Or `Problem::small_strain`, with a strain history. The rest is the same.
+//! let mut problem =
+//!     Problem::large_deformation(Elasticity::new(205_000.0, 0.3), &f, &fields, &area, &force)?;
 //! let start = LinearHardeningParams { y0: 210.0, h: 1600.0 };
 //! let fit = problem.identify(start, &LmOptions::default())?;
 //! println!("Y0 = {}, H = {}", fit.params.y0, fit.params.h);
+//!
+//! // Other virtual fields on the same data: only the weights are computed again.
+//! problem.set_virtual_fields(&new_fields)?;
+//! let fit = problem.identify(fit.params, &LmOptions::default())?;
 //! # Ok(()) }
 //! ```
 
 mod identify;
 mod kernel;
 pub mod layout;
+mod prepare;
 mod simd;
 
 pub use identify::{Evaluation, Fit, LmOptions, Problem};
@@ -45,8 +54,8 @@ pub enum FastError {
     NonFinite(&'static str),
     /// No valid points, time steps or virtual fields.
     Empty,
-    /// Virtual strain fields must be the same at every time step.
-    TimeVaryingVirtualField,
+    /// The deformation gradient has det F <= 0 somewhere.
+    NonPositiveVolume,
     /// Y0 must be positive and H non-negative.
     InvalidParameters,
 }
@@ -57,7 +66,7 @@ impl std::fmt::Display for FastError {
             Self::Shape(what) => write!(f, "shape mismatch: {what}"),
             Self::NonFinite(what) => write!(f, "NaN or infinity in {what}"),
             Self::Empty => write!(f, "no valid points, time steps or virtual fields"),
-            Self::TimeVaryingVirtualField => write!(f, "virtual strain field varies in time"),
+            Self::NonPositiveVolume => write!(f, "deformation gradient with det F <= 0"),
             Self::InvalidParameters => write!(f, "Y0 must be positive and H non-negative"),
         }
     }
@@ -96,6 +105,7 @@ pub struct LinearHardeningParams {
 pub struct FastVonMises {
     constants: Constants,
     backend: Backend,
+    volume_change: bool,
 }
 
 impl FastVonMises {
@@ -111,12 +121,20 @@ impl FastVonMises {
         Ok(Self {
             constants: Constants::new(e, nu, y0, h),
             backend: Backend::detect(),
+            volume_change: false,
         })
     }
 
     /// Force an instruction set. Falls back to portable code if unavailable.
     pub fn with_backend(mut self, backend: Backend) -> Self {
         self.backend = backend;
+        self
+    }
+
+    /// Scale virtual work by `J = exp((1 - 2 nu) / E (s11 + s22))`, the elastic
+    /// volume change, as large deformation requires. Stress is not affected.
+    pub fn with_volume_change(mut self, enabled: bool) -> Self {
+        self.volume_change = enabled;
         self
     }
 
@@ -154,7 +172,11 @@ impl FastVonMises {
         strain: &PackedStrain,
         fields: &PackedVirtualFields,
     ) -> Result<Vec<f64>, FastError> {
-        let sums = self.accumulate::<false>(strain, fields)?;
+        let sums = if self.volume_change {
+            self.accumulate::<false, true>(strain, fields)?
+        } else {
+            self.accumulate::<false, false>(strain, fields)?
+        };
         Ok(sums.chunks_exact(NSUM).map(|s| s[0]).collect())
     }
 
@@ -164,14 +186,18 @@ impl FastVonMises {
         strain: &PackedStrain,
         fields: &PackedVirtualFields,
     ) -> Result<(Vec<f64>, Vec<[f64; 2]>), FastError> {
-        let sums = self.accumulate::<true>(strain, fields)?;
+        let sums = if self.volume_change {
+            self.accumulate::<true, true>(strain, fields)?
+        } else {
+            self.accumulate::<true, false>(strain, fields)?
+        };
         Ok(sums
             .chunks_exact(NSUM)
             .map(|s| (s[0], [s[1], s[2]]))
             .unzip())
     }
 
-    fn accumulate<const JAC: bool>(
+    fn accumulate<const JAC: bool, const VOL: bool>(
         &self,
         strain: &PackedStrain,
         fields: &PackedVirtualFields,
@@ -179,7 +205,7 @@ impl FastVonMises {
         if !fields.matches(strain) {
             return Err(FastError::Shape("virtual fields and strain differ"));
         }
-        let (ntime, nfields) = (strain.ntime, fields.nfields);
+        let (ntime, nfields, steps) = (strain.ntime, fields.nfields, fields.steps);
         let nsums = ntime * nfields * NSUM;
         // Partial sums are added in task order, so the result does not depend on
         // the number of threads.
@@ -189,16 +215,17 @@ impl FastVonMises {
             .zip(
                 fields
                     .data
-                    .par_chunks(BLOCKS_PER_TASK * nfields * NC * BLOCK),
+                    .par_chunks(BLOCKS_PER_TASK * steps * nfields * NC * BLOCK),
             )
             .map(|(strain_part, weights)| {
                 let mut out = vec![0.0; nsums];
                 simd::dispatch(
                     self.backend,
-                    WorkTask::<JAC> {
+                    WorkTask::<JAC, VOL> {
                         constants: self.constants,
                         ntime,
                         nfields,
+                        weight_steps: steps,
                         strain: strain_part,
                         weights,
                         out: &mut out,

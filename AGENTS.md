@@ -19,17 +19,17 @@ A speedup counts only when these hold:
 
 - **Ground truth**: both datasets below come from E = 205000 MPa, nu = 0.3, Y0 = 210 MPa, H = 1600 MPa.
 - **Synthetic recovery**: forces generated from known parameters are recovered from several starting points.
-- **Regression on `data/full_data`** (uniform virtual field, small strain): E = 200000 gives Y0 = 211.44, H = 1244.0, sum of squared residuals 13480 N²; E = 205000 gives 210.67, 1280.7, 11722 N². These check the code; H is biased low because the small-strain form ignores up to 5% strain. The large-deformation form gives 210.62, 1527.9, 10440 N².
+- **Regression on `data/full_data`** (uniform virtual field, `--formulation small`): E = 200000 gives Y0 = 211.44, H = 1244.0, sum of squared residuals 13480 N²; E = 205000 gives 210.67, 1280.7, 11722 N². These check the code; H is biased low because the small-strain form ignores up to 5% strain. The large-deformation form, the default for this dataset, gives 210.600, 1524.92, 10292 N² with E = 205000 (without the factor J: 210.728, 1526.59, 9735 N²).
 - **Stress agreement**: fast kernels are compared pointwise with the scalar reference, `VMPlasticity`, and the maximum error is reported.
 
 Report timings as the minimum and median of repeated release-mode runs, with file loading separate, and record them in `docs/perf-log.md`.
 
 ## Data
 
-- `src/datasets.rs` lists the datasets with their location, E, nu and true parameters. `cargo run --release -- <dataset>` identifies one and reports accuracy and time (`--help` for options).
+- `src/datasets.rs` lists the datasets with their location, E, nu and true parameters. `cargo run --release -- <dataset>` identifies one and reports accuracy and time (`--help` for options). The formulation defaults to large deformation if the dataset has an `F/` folder.
 - `data/exact_linear`, the main accuracy benchmark: exact FE strain, stress and force, small strain, from `vonMises_exact_linear.mat`. 102 x 183 grid, 13670 valid points, 50 load steps, ROI height 20.4 mm. The uniform virtual field gives Y0 = 209.974, H = 1598.58, sum of squared residuals 4.52 N². FE strain and FE stress disagree at 30 points on the notch edges (see `docs/perf-log.md`).
 - `data/full_data`: von Mises, linear hardening, from `deformation_vonMises_linear_imageDef.mat` (synthetic image deformation). 107 x 205 grid, 16896 valid points, 50 load steps.
-- Layout: `X.csv`, `Y.csv`, `area.csv`, `FGlob.csv`, `strain/{c11,c22,c12}/<step>.csv` and, for `exact_linear`, `stress/` in the same form. Empty cells and NaN mark points outside the specimen.
+- Layout: `X.csv`, `Y.csv`, `area.csv`, `FGlob.csv`, `strain/{c11,c22,c12}/<step>.csv` and, for `exact_linear`, `stress/` in the same form; for `full_data`, the deformation gradient `F/{c11,c12,c21,c22}/`. The `F` in `vonMises_exact_linear.mat` is an identity placeholder, so the export skips it. Empty cells and NaN mark points outside the specimen.
 - Strain `c12` is tensor shear, so engineering shear is `2 * c12`.
 - `area` includes the 1.5 mm thickness, so virtual work needs no further thickness factor.
 - Data files are local only: git ignores everything in `data/` except `.gitkeep`. Manifests, checksums and remote hosting are deferred.
@@ -40,7 +40,8 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 
 ## Formulation decisions
 
-- **Large deformation is data preparation.** From F = R U, the solver receives increments of ln U (material frame), and the virtual work weights are mapped through F and R so that they give first Piola-Kirchhoff work. The stress update is the same as for small strain. J = exp((1 - 2 nu) / E * (s11 + s22)) corrects for elastic volume change. A Python prototype gave Y0 = 210.60, H = 1524.9 on `data/full_data` with the uniform virtual field and E = 205000.
+- **Large deformation is data preparation.** From F = R U, the solver receives increments of ln U (material frame), and the virtual work weights are mapped through F and R so that they give first Piola-Kirchhoff work. The stress update is the same as for small strain. J = exp((1 - 2 nu) / E * (s11 + s22)) corrects for elastic volume change. `src/kinematics.rs` is the readable reference, `src/fast/prepare.rs` the fast version; `Problem::small_strain` and `Problem::large_deformation` choose between the formulations.
+- **Virtual fields are displacement gradients** (`VirtualGradient`): non-symmetric, constant or varying in time. `Problem::set_virtual_fields` replaces them without preparing the strain again.
 - **The stress sensitivity perturbation is a tuning parameter** (`dX`, 15% in MATLAB), kept as a finite perturbation. Its size sets how many points near the yield transition are activated in the virtual fields, especially with incremental sensitivity: too small leaves few points and residuals sensitive to noise, too large blurs where the information is encoded. The optimiser's Jacobian is separate and uses exact derivatives.
 
 ## Constraints

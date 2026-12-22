@@ -8,6 +8,7 @@ pub mod constitutive;
 pub mod cost_func;
 pub mod datasets;
 pub mod fast;
+pub mod kinematics;
 pub mod loaders;
 pub mod models;
 pub mod optimization;
@@ -15,4 +16,6 @@ pub mod vfs;
 
 // Re-export commonly used types
 pub use models::vfm::{Strain, StrainIncr, StrainInput, StrainWithIncrement, Stress, VirtualField};
-pub use models::{Coords, Force, Tensor2D, TimeSeries};
+pub use models::{
+    Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient,
+};

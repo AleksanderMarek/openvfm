@@ -1,0 +1,625 @@
+//! From measured grids to the packed layout, in parallel.
+//!
+//! This is where the formulation is chosen. Small strain and large deformation
+//! both end as strain increments and virtual-field weights in the packed layout,
+//! so the kernel does not know the difference (see [`crate::kinematics`] for the
+//! theory, and for a plain version of the same mapping).
+//!
+//! # Large deformation without rotations
+//! A 2x2 matrix `M` is held as two vectors,
+//!
+//! ```text
+//! P = (M11 + M22, M21 - M12),   Q = (M11 - M22, M21 + M12)
+//! ```
+//!
+//! which act as complex numbers: `2 M z = P z + Q conj(z)`. For the deformation
+//! gradient, `v = Q conj(P) / |P|²` holds the deviatoric stretch in the material
+//! frame, and `|v|` is `tanh` of half the difference of the principal logarithmic
+//! strains. Hence `ln U` and `W = sym(R^T G F^-1 R)` need a few products and two
+//! divisions each, and no square root, angle or special case.
+
+use ndarray::Array2;
+use rayon::prelude::*;
+
+use super::kernel::SQRT_3;
+use super::layout::{BLOCK, NC, PackedStrain, PackedVirtualFields, Stored};
+use super::simd::{self, Backend, Simd, SimdTask};
+use super::{BLOCKS_PER_TASK, FastError};
+use crate::kinematics::Polar;
+use crate::models::{GradientSeries, TimeSeries, VirtualField, VirtualGradient};
+
+/// Number of components of a gradient.
+const NG: usize = 4;
+
+/// One value per point of a block, for each of `N` components.
+type Block<const N: usize> = [[f64; BLOCK]; N];
+
+/// The component grids of each time step, as row-major slices.
+type Grids<'a, const N: usize> = Vec<[&'a [f64]; N]>;
+
+fn grids<'a, const N: usize>(
+    steps: impl Iterator<Item = [&'a Array2<f64>; N]>,
+    shape: (usize, usize),
+) -> Result<Grids<'a, N>, FastError> {
+    steps
+        .map(|components| {
+            let mut out: [&[f64]; N] = [&[]; N];
+            for (out, grid) in out.iter_mut().zip(components) {
+                if grid.dim() != shape {
+                    return Err(FastError::Shape("grids differ in shape"));
+                }
+                *out = grid
+                    .as_slice()
+                    .ok_or(FastError::Shape("grids must be in row-major order"))?;
+            }
+            Ok(out)
+        })
+        .collect()
+}
+
+fn strain_grids(series: &TimeSeries) -> Result<Grids<'_, NC>, FastError> {
+    let steps = series.time_steps.iter();
+    grids(steps.map(|s| [&s.c11, &s.c22, &s.c12]), series.shape)
+}
+
+/// Grid index of the points which are finite in every component and step.
+fn valid_points<const N: usize>(grids: &Grids<'_, N>, npoints: usize) -> Vec<usize> {
+    const CHUNK: usize = 1024;
+    let mut valid = vec![true; npoints];
+    valid
+        .par_chunks_mut(CHUNK)
+        .enumerate()
+        .for_each(|(i, valid)| {
+            let start = i * CHUNK;
+            for grid in grids.iter().flatten() {
+                let values = &grid[start..start + valid.len()];
+                for (ok, v) in valid.iter_mut().zip(values) {
+                    *ok &= v.is_finite();
+                }
+            }
+        });
+    (0..npoints).filter(|&i| valid[i]).collect()
+}
+
+/// Values of up to `BLOCK` points; the rest are zero.
+#[inline(always)]
+fn gather<const N: usize>(grids: &[&[f64]; N], points: &[usize]) -> Block<N> {
+    let mut out = [[0.0; BLOCK]; N];
+    for (out, grid) in out.iter_mut().zip(grids) {
+        for (v, &g) in out.iter_mut().zip(points) {
+            *v = grid[g];
+        }
+    }
+    out
+}
+
+/// Measured motion, as read by [`PackStrain`].
+#[derive(Clone, Copy)]
+enum Motion<'a> {
+    Increments(&'a [[&'a [f64]; NC]]),
+    Strain(&'a [[&'a [f64]; NC]]),
+    Deformation(&'a [[&'a [f64]; NG]]),
+}
+
+/// Packs the strain increments of a run of whole blocks.
+struct PackStrain<'a> {
+    motion: Motion<'a>,
+    points: &'a [usize],
+    ntime: usize,
+    out: &'a mut [Stored],
+    /// `P` and `Q` of the deformation gradient, for large deformation only.
+    stretch: &'a mut [Stored],
+    failed: &'a mut bool,
+}
+
+impl SimdTask for PackStrain<'_> {
+    #[inline(always)]
+    unsafe fn run<S: Simd>(self) {
+        // Plain loops: the compiler vectorises them for the instruction set
+        // enabled by `dispatch`, so `S` is not needed.
+        let nblocks = self.points.len().div_ceil(BLOCK);
+        let mut previous = vec![[[0.0; BLOCK]; NC]; nblocks];
+        for t in 0..self.ntime {
+            for (b, points) in self.points.chunks(BLOCK).enumerate() {
+                let at = b * self.ntime + t;
+                let out = &mut self.out[at * NC * BLOCK..][..NC * BLOCK];
+                let previous = &mut previous[b];
+                match self.motion {
+                    Motion::Increments(steps) => {
+                        store(&combine(&gather(&steps[t], points)), out);
+                    }
+                    Motion::Strain(steps) => {
+                        let now = gather(&steps[t], points);
+                        store(&combine(&difference(&now, previous)), out);
+                        *previous = now;
+                    }
+                    Motion::Deformation(steps) => {
+                        let mut f = gather(&steps[t], points);
+                        // Padding is undeformed.
+                        f[0][points.len()..].fill(1.0);
+                        f[3][points.len()..].fill(1.0);
+                        let (now, stretch) = log_stretch(&f, self.failed);
+                        store(&difference(&now, previous), out);
+                        *previous = now;
+                        store(&stretch, &mut self.stretch[at * NG * BLOCK..][..NG * BLOCK]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn store<const N: usize>(block: &Block<N>, out: &mut [Stored]) {
+    for (out, values) in out.chunks_exact_mut(BLOCK).zip(block) {
+        for (o, v) in out.iter_mut().zip(values) {
+            *o = *v as Stored;
+        }
+    }
+}
+
+#[inline(always)]
+fn difference(now: &Block<NC>, previous: &Block<NC>) -> Block<NC> {
+    let mut out = *now;
+    for (out, previous) in out.iter_mut().zip(previous) {
+        for (o, p) in out.iter_mut().zip(previous) {
+            *o -= p;
+        }
+    }
+    out
+}
+
+/// `(e11, e22, e12)` to the stored basis `(e11 + e22, e22 - e11, 2 e12)`.
+#[inline(always)]
+fn combine(e: &Block<NC>) -> Block<NC> {
+    let mut out = [[0.0; BLOCK]; NC];
+    for i in 0..BLOCK {
+        out[0][i] = e[0][i] + e[1][i];
+        out[1][i] = e[1][i] - e[0][i];
+        out[2][i] = 2.0 * e[2][i];
+    }
+    out
+}
+
+/// Largest `z²` for which [`atanh_ratio`] is accurate to rounding: principal
+/// stretches 1.5 apart in ratio, or an area ratio of 1.5.
+const SERIES_LIMIT: f64 = 0.04;
+
+/// `1/21, 1/19, ..., 1/3, 1`
+const ATANH_SERIES: [f64; 11] = {
+    let mut series = [1.0; 11];
+    let mut i = 0;
+    while i < 11 {
+        series[i] = 1.0 / (21 - 2 * i) as f64;
+        i += 1;
+    }
+    series
+};
+
+/// `atanh(z) / z` from `z²`, below [`SERIES_LIMIT`].
+#[inline(always)]
+fn atanh_ratio(z2: f64) -> f64 {
+    let mut sum = 0.0;
+    for c in ATANH_SERIES {
+        sum = sum * z2 + c;
+    }
+    sum
+}
+
+/// `ln U` in the stored basis, and `(P, Q)` of `F`.
+#[inline(always)]
+fn log_stretch(f: &Block<NG>, failed: &mut bool) -> (Block<NC>, Block<NG>) {
+    let mut log = [[0.0; BLOCK]; NC];
+    let mut stretch = [[0.0; BLOCK]; NG];
+    let mut in_range = 0_usize;
+    for i in 0..BLOCK {
+        let (f11, f12, f21, f22) = (f[0][i], f[1][i], f[2][i], f[3][i]);
+        let (p1, p2, q1, q2) = (f11 + f22, f21 - f12, f11 - f22, f21 + f12);
+        let inv_p2 = 1.0 / (p1 * p1 + p2 * p2);
+        let z2 = (q1 * q1 + q2 * q2) * inv_p2;
+        // ln det F = 2 atanh(w), with det F - 1 free of cancellation.
+        let (h11, h22) = (f11 - 1.0, f22 - 1.0);
+        let x = h11 + h22 + h11 * h22 - f12 * f21;
+        let w = x / (2.0 + x);
+        let dev = 2.0 * atanh_ratio(z2) * inv_p2;
+        log[0][i] = 2.0 * w * atanh_ratio(w * w);
+        log[1][i] = -dev * (q1 * p1 + q2 * p2);
+        log[2][i] = dev * (q2 * p1 - q1 * p2);
+        stretch[0][i] = p1;
+        stretch[1][i] = p2;
+        stretch[2][i] = q1;
+        stretch[3][i] = q2;
+        in_range += usize::from((z2 <= SERIES_LIMIT) & (w * w <= SERIES_LIMIT));
+    }
+    // Also taken when det F <= 0, which gives |w| >= 1, and for NaN.
+    if in_range < BLOCK {
+        *failed |= !log_stretch_exact(f, &mut log);
+    }
+    (log, stretch)
+}
+
+/// `ln U` for stretches of any size. False if `det F <= 0` somewhere.
+#[cold]
+#[inline(never)]
+fn log_stretch_exact(f: &Block<NG>, log: &mut Block<NC>) -> bool {
+    (0..BLOCK).all(|i| {
+        let polar = Polar::new([f[0][i], f[1][i], f[2][i], f[3][i]]);
+        polar.is_some_and(|polar| {
+            let (e11, e22, e12) = polar.log_stretch;
+            log[0][i] = e11 + e22;
+            log[1][i] = e22 - e11;
+            log[2][i] = 2.0 * e12;
+            true
+        })
+    })
+}
+
+/// What maps virtual displacement gradients to weights: fixed for a data set, so
+/// virtual fields can be replaced without preparing the strain again.
+pub(super) struct Mapping {
+    /// `[point]`, zero for padding.
+    area: Vec<f64>,
+    /// `[block][time][P1, P2, Q1, Q2][point]` of the deformation gradient, or
+    /// empty for small strain.
+    stretch: Vec<Stored>,
+}
+
+/// Pack strain and the mapping of virtual fields.
+fn pack<const N: usize>(
+    grids: &Grids<'_, N>,
+    shape: (usize, usize),
+    motion: Motion<'_>,
+) -> Result<(PackedStrain, Vec<Stored>), FastError> {
+    let ntime = grids.len();
+    let grid_index = valid_points(grids, shape.0 * shape.1);
+    if grid_index.is_empty() || ntime == 0 {
+        return Err(FastError::Empty);
+    }
+    let nblocks = grid_index.len().div_ceil(BLOCK);
+    let mut data = vec![0.0; nblocks * ntime * NC * BLOCK];
+    let large = matches!(motion, Motion::Deformation(_));
+    let stretch_step = if large { NG * BLOCK } else { 0 };
+    let mut stretch = vec![0.0; nblocks * ntime * stretch_step];
+
+    let backend = Backend::detect();
+    let run = |points, out, stretch| {
+        let mut failed = false;
+        let task = PackStrain {
+            motion,
+            points,
+            ntime,
+            out,
+            stretch,
+            failed: &mut failed,
+        };
+        simd::dispatch(backend, task);
+        failed
+    };
+    let tasks = grid_index
+        .par_chunks(BLOCKS_PER_TASK * BLOCK)
+        .zip(data.par_chunks_mut(BLOCKS_PER_TASK * ntime * NC * BLOCK));
+    let failed = if large {
+        tasks
+            .zip(stretch.par_chunks_mut(BLOCKS_PER_TASK * ntime * stretch_step))
+            .map(|((points, out), stretch)| run(points, out, stretch))
+            .reduce(|| false, |a, b| a | b)
+    } else {
+        tasks
+            .map(|(points, out)| run(points, out, &mut []))
+            .reduce(|| false, |a, b| a | b)
+    };
+    if failed {
+        return Err(FastError::NonPositiveVolume);
+    }
+    let strain = PackedStrain {
+        data,
+        grid_index,
+        shape,
+        ntime,
+    };
+    Ok((strain, stretch))
+}
+
+pub(super) fn pack_increments(increments: &TimeSeries) -> Result<PackedStrain, FastError> {
+    let grids = strain_grids(increments)?;
+    pack(&grids, increments.shape, Motion::Increments(&grids)).map(|(strain, _)| strain)
+}
+
+pub(super) fn pack_strain(strain: &TimeSeries) -> Result<PackedStrain, FastError> {
+    let grids = strain_grids(strain)?;
+    pack(&grids, strain.shape, Motion::Strain(&grids)).map(|(strain, _)| strain)
+}
+
+/// Increments of `ln U`, and the packed deformation gradient for [`Mapping`].
+pub(super) fn pack_deformation(
+    deformation: &GradientSeries,
+) -> Result<(PackedStrain, Vec<Stored>), FastError> {
+    let steps = deformation.time_steps.iter();
+    let grids = grids(steps.map(|f| f.components()), deformation.shape)?;
+    pack(&grids, deformation.shape, Motion::Deformation(&grids))
+}
+
+/// A virtual field as the packer sees it: gradient grids for one step (constant
+/// in time) or for every step.
+pub(super) struct FieldGrids<'a>(Grids<'a, NG>);
+
+impl<'a> FieldGrids<'a> {
+    pub(super) fn from_gradient(
+        field: &'a VirtualGradient,
+        strain: &PackedStrain,
+    ) -> Result<Self, FastError> {
+        let steps = field.gradient.time_steps.iter();
+        Self::new(grids(steps.map(|g| g.components()), strain.shape)?, strain)
+    }
+
+    /// The gradient is the virtual strain itself.
+    pub(super) fn from_strain(
+        field: &'a VirtualField,
+        strain: &PackedStrain,
+    ) -> Result<Self, FastError> {
+        let steps = field.strain.time_steps.as_slice();
+        if steps.len() != strain.ntime {
+            return Err(FastError::Shape(
+                "virtual field and strain time steps differ",
+            ));
+        }
+        let constant = steps[1..]
+            .par_iter()
+            .all(|s| s.c11 == steps[0].c11 && s.c22 == steps[0].c22 && s.c12 == steps[0].c12);
+        let steps = if constant { &steps[..1] } else { steps };
+        let steps = steps.iter();
+        let components = steps.map(|s| [&s.c11, &s.c12, &s.c12, &s.c22]);
+        Self::new(grids(components, strain.shape)?, strain)
+    }
+
+    fn new(grids: Grids<'a, NG>, strain: &PackedStrain) -> Result<Self, FastError> {
+        if ![1, strain.ntime].contains(&grids.len()) {
+            return Err(FastError::Shape(
+                "a virtual field needs one time step, or as many as the strain",
+            ));
+        }
+        Ok(Self(grids))
+    }
+
+    #[inline(always)]
+    fn at_time(&self, t: usize) -> &[&'a [f64]; NG] {
+        if self.0.len() == 1 {
+            &self.0[0]
+        } else {
+            &self.0[t]
+        }
+    }
+}
+
+impl Mapping {
+    pub(super) fn new(
+        area: &Array2<f64>,
+        strain: &PackedStrain,
+        stretch: Vec<Stored>,
+    ) -> Result<Self, FastError> {
+        if area.dim() != strain.shape {
+            return Err(FastError::Shape("area and strain differ"));
+        }
+        let nx = strain.shape.1;
+        let points = strain.grid_index.iter();
+        let mut packed: Vec<f64> = points.map(|&g| area[[g / nx, g % nx]]).collect();
+        if packed.iter().any(|a| !a.is_finite()) {
+            return Err(FastError::NonFinite("area"));
+        }
+        packed.resize(strain.nblocks() * BLOCK, 0.0);
+        Ok(Self {
+            area: packed,
+            stretch,
+        })
+    }
+
+    /// Overwrite `out` with the weights of `fields`, reusing its memory.
+    ///
+    /// After an error `out` is empty, and does not match any strain.
+    pub(super) fn pack_fields(
+        &self,
+        fields: &[FieldGrids<'_>],
+        strain: &PackedStrain,
+        out: &mut PackedVirtualFields,
+    ) -> Result<(), FastError> {
+        if fields.is_empty() {
+            return Err(FastError::Empty);
+        }
+        let large = !self.stretch.is_empty();
+        let constant = !large && fields.iter().all(|f| f.0.len() == 1);
+        let steps = if constant { 1 } else { strain.ntime };
+        out.nfields = fields.len();
+        out.steps = steps;
+        out.npoints = strain.len();
+        out.data
+            .resize(strain.nblocks() * steps * fields.len() * NC * BLOCK, 0.0);
+
+        let backend = Backend::detect();
+        let run = |points, area, stretch, out| {
+            let mut non_finite = 0;
+            let task = PackWeights {
+                fields,
+                points,
+                area,
+                stretch,
+                steps,
+                out,
+                non_finite: &mut non_finite,
+            };
+            simd::dispatch(backend, task);
+            non_finite
+        };
+        let tasks = strain
+            .grid_index
+            .par_chunks(BLOCKS_PER_TASK * BLOCK)
+            .zip(self.area.par_chunks(BLOCKS_PER_TASK * BLOCK))
+            .zip(
+                out.data
+                    .par_chunks_mut(BLOCKS_PER_TASK * steps * fields.len() * NC * BLOCK),
+            );
+        let non_finite: u64 = if large {
+            tasks
+                .zip(
+                    self.stretch
+                        .par_chunks(BLOCKS_PER_TASK * steps * NG * BLOCK),
+                )
+                .map(|(((points, area), out), stretch)| run(points, area, stretch, out))
+                .sum()
+        } else {
+            tasks
+                .map(|((points, area), out)| run(points, area, &[], out))
+                .sum()
+        };
+        if non_finite > 0 {
+            *out = PackedVirtualFields::default();
+            return Err(FastError::NonFinite("virtual field"));
+        }
+        Ok(())
+    }
+}
+
+/// Packs the weights of a run of whole blocks.
+struct PackWeights<'a> {
+    fields: &'a [FieldGrids<'a>],
+    points: &'a [usize],
+    area: &'a [f64],
+    /// Empty for small strain.
+    stretch: &'a [Stored],
+    steps: usize,
+    out: &'a mut [Stored],
+    non_finite: &'a mut u64,
+}
+
+impl SimdTask for PackWeights<'_> {
+    #[inline(always)]
+    unsafe fn run<S: Simd>(self) {
+        let nfields = self.fields.len();
+        for t in 0..self.steps {
+            for (b, points) in self.points.chunks(BLOCK).enumerate() {
+                let area: &[f64; BLOCK] = self.area[b * BLOCK..][..BLOCK]
+                    .try_into()
+                    .expect("BLOCK values");
+                let at = b * self.steps + t;
+                let map = (!self.stretch.is_empty())
+                    .then(|| BlockMap::new(&self.stretch[at * NG * BLOCK..][..NG * BLOCK], area));
+                let out = &mut self.out[at * nfields * NC * BLOCK..][..nfields * NC * BLOCK];
+                for (field, out) in self.fields.iter().zip(out.chunks_exact_mut(NC * BLOCK)) {
+                    let g = gather(field.at_time(t), points);
+                    let w = match &map {
+                        Some(map) => map.weights(&g),
+                        None => small_strain_weights(&g, area),
+                    };
+                    for v in w.iter().flatten() {
+                        *self.non_finite += u64::from(!v.is_finite());
+                    }
+                    store(&w, out);
+                }
+            }
+        }
+    }
+}
+
+// Weights multiply the kernel's stress variables (see kernel.rs):
+//     s : W = a (W11 + W22) + b (W22 - W11) / sqrt(3) + c 2 W12 / sqrt(3)
+
+/// `W = sym(G)`, times area.
+#[inline(always)]
+fn small_strain_weights(g: &Block<NG>, area: &[f64; BLOCK]) -> Block<NC> {
+    let mut w = [[0.0; BLOCK]; NC];
+    for i in 0..BLOCK {
+        let a = area[i];
+        w[0][i] = a * (g[0][i] + g[3][i]);
+        w[1][i] = a * (g[3][i] - g[0][i]) / SQRT_3;
+        w[2][i] = a * (g[1][i] + g[2][i]) / SQRT_3;
+    }
+    w
+}
+
+/// The part of `W = sym(R^T G F^-1 R)` which depends on `F`, for one block.
+struct BlockMap {
+    /// `P` and `Q` of `F`.
+    f: Block<NG>,
+    /// `v = Q conj(P) / |P|²`
+    v: Block<2>,
+    /// `2 area / (|P|² - |Q|²)`; the denominator is `4 det F`.
+    scale: [f64; BLOCK],
+}
+
+impl BlockMap {
+    #[inline(always)]
+    fn new(stretch: &[Stored], area: &[f64; BLOCK]) -> Self {
+        let mut f = [[0.0; BLOCK]; NG];
+        for (f, stored) in f.iter_mut().zip(stretch.chunks_exact(BLOCK)) {
+            for (f, s) in f.iter_mut().zip(stored) {
+                *f = f64::from(*s);
+            }
+        }
+        let mut v = [[0.0; BLOCK]; 2];
+        let mut scale = [0.0; BLOCK];
+        for i in 0..BLOCK {
+            let (p1, p2, q1, q2) = (f[0][i], f[1][i], f[2][i], f[3][i]);
+            let p_sq = p1 * p1 + p2 * p2;
+            let inv_p2 = 1.0 / p_sq;
+            v[0][i] = (q1 * p1 + q2 * p2) * inv_p2;
+            v[1][i] = (q2 * p1 - q1 * p2) * inv_p2;
+            scale[i] = 2.0 * area[i] / (p_sq - (q1 * q1 + q2 * q2));
+        }
+        Self { f, v, scale }
+    }
+
+    #[inline(always)]
+    fn weights(&self, g: &Block<NG>) -> Block<NC> {
+        let mut w = [[0.0; BLOCK]; NC];
+        for i in 0..BLOCK {
+            let (p1, p2) = (self.f[0][i], self.f[1][i]);
+            let (q1, q2) = (self.f[2][i], self.f[3][i]);
+            let (v1, v2) = (self.v[0][i], self.v[1][i]);
+            let (g11, g12, g21, g22) = (g[0][i], g[1][i], g[2][i], g[3][i]);
+            let (gp1, gp2, gq1, gq2) = (g11 + g22, g21 - g12, g11 - g22, g21 + g12);
+            // trace W ~ Re(Pg conj(P) - Qg conj(Q))
+            let trace = gp1 * p1 + gp2 * p2 - gq1 * q1 - gq2 * q2;
+            // (W11 - W22, 2 W12) ~ conj(P) (Qg - Pg v)
+            let r1 = gq1 - (gp1 * v1 - gp2 * v2);
+            let r2 = gq2 - (gp1 * v2 + gp2 * v1);
+            let scale = self.scale[i];
+            w[0][i] = scale * trace;
+            w[1][i] = -scale * (p1 * r1 + p2 * r2) / SQRT_3;
+            w[2][i] = scale * (p1 * r2 - p2 * r1) / SQRT_3;
+        }
+        w
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn series_matches_atanh_up_to_the_limit() {
+        for z2 in [1e-12, 1e-4, 0.01, SERIES_LIMIT] {
+            let z = f64::sqrt(z2);
+            assert!((atanh_ratio(z2) * z / z.atanh() - 1.0).abs() < 1e-15);
+        }
+    }
+
+    #[test]
+    fn block_and_scalar_log_stretch_agree() {
+        // From near identity to stretches which leave the series' range.
+        for size in [1e-9, 1e-3, 0.05, 0.6] {
+            let mut f = [[0.0; BLOCK]; NG];
+            for (c, f) in f.iter_mut().enumerate() {
+                let (mean, amplitude) = [(1.0, size), (0.0, 0.5 * size)][usize::from(c % 3 > 0)];
+                for (i, f) in f.iter_mut().enumerate() {
+                    *f = mean + amplitude * ((1.1 + 0.6 * c as f64) * i as f64).sin();
+                }
+            }
+            let mut failed = false;
+            let (fast, _) = log_stretch(&f, &mut failed);
+            let mut exact = [[0.0; BLOCK]; NC];
+            assert!(log_stretch_exact(&f, &mut exact) && !failed);
+            for (a, b) in fast.iter().flatten().zip(exact.iter().flatten()) {
+                assert!((a - b).abs() < 1e-14 * size.max(1e-2), "{size}: {a} {b}");
+            }
+        }
+    }
+}
