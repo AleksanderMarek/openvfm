@@ -1,0 +1,56 @@
+# VFM in Rust
+
+A Virtual Fields Method (VFM) solver that identifies constitutive parameters from full-field strain and force data. The goal is **runtime**: find out how fast agents can make stress reconstruction and parameter identification, on CPU first and GPU later, without losing accuracy.
+
+The user has a PhD in VFM and wrote the MATLAB original. Speak to them as a domain expert. They read results and decisions more than code, so report numbers, trade-offs and surprises.
+
+## Orchestrator and subagents
+
+- The user talks to the **orchestrator** (the main session). It investigates, decides scope with the user, writes briefs, verifies results and reports.
+- **Subagents implement every feature in full**: code, tests and measurements. Use `opus` for numerical kernels, solver maths and GPU work; use `sonnet` for well-specified plumbing, tooling and refactors.
+- A brief states the goal, the files owned, the acceptance criteria and the known facts. Agents running at the same time own disjoint files.
+- The orchestrator reruns the tests and headline benchmark itself before reporting a feature as done.
+- If you were given a brief, you are a subagent: implement it yourself.
+
+## Correctness gate
+
+A speedup counts only when these hold:
+
+- **Ground truth**: both datasets below come from E = 205000 MPa, nu = 0.3, Y0 = 210 MPa, H = 1600 MPa.
+- **Synthetic recovery**: forces generated from known parameters are recovered from several starting points.
+- **Regression on `data/full_data`** (uniform virtual field, small strain): E = 200000 gives Y0 = 211.44, H = 1244.0, sum of squared residuals 13480 N²; E = 205000 gives 210.67, 1280.7, 11722 N². These check the code; H is biased low because the small-strain form ignores up to 5% strain. The large-deformation form gives 210.62, 1527.9, 10440 N².
+- **Stress agreement**: fast kernels are compared pointwise with the scalar reference, `VMPlasticity`, and the maximum error is reported.
+
+Report timings as the minimum and median of repeated release-mode runs, with file loading separate, and record them in `docs/perf-log.md`.
+
+## Data
+
+- `data/full_data`: von Mises, linear hardening, from `deformation_vonMises_linear_imageDef.mat` (synthetic image deformation). 107 x 205 grid, 16896 valid points, 50 load steps; NaN marks points outside the specimen.
+- Strain `c12` is tensor shear, so engineering shear is `2 * c12`.
+- `area` includes the 1.5 mm thickness, so virtual work needs no further thickness factor.
+- Data files are local only: git ignores everything in `data/` except `.gitkeep`. Manifests, checksums and remote hosting are deferred.
+- `scripts/export_data` produces the CSVs from a `.mat` file: `uv run scripts/export_data/export_data.py <input.mat> <output-dir>`.
+- `vonMises_exact_linear.mat` (not exported yet; ask the user for it) holds exact FE strains, stresses and forces: 13670 points x 50 steps, small strain, ROI height 20.4 mm, `area` already includes thickness. The uniform virtual field recovers Y0 = 209.97, H = 1598.6 from it.
+- Large deformation in the MATLAB original: Hencky strain, stress update in the frame rotated by `Rmatdef`, then first Piola-Kirchhoff stress P = J F^-1 sigma, with J = det(F_2D) (1 + eps33).
+- `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
+- `reference/matlab/vonMises.m` is the original algorithm.
+
+## Constraints
+
+- Stable Rust. The development machine is an i5-1135G7 (4 cores, 8 threads, AVX-512) with Intel Iris Xe graphics and no CUDA.
+- Library code returns `Result` for operations that can fail.
+- Tracked files use repo-relative paths only.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as GitHub issues in `AleksanderMarek/vfm_rust`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles, with label names unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.

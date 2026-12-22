@@ -1,0 +1,6 @@
+/target
+/data/*
+!/data/.gitkeep
+.venv/
+__pycache__/
+.~lock.*#

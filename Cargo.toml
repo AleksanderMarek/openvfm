@@ -1,0 +1,11 @@
+[package]
+name = "vfm_rust"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+csv = "1.4.0"
+levenberg-marquardt = "0.15.0"
+ndarray = "0.15"
+nalgebra = "0.34"
+rayon = "1.12.0"

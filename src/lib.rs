@@ -1,0 +1,17 @@
+//! VFM Rust: Virtual Fields Method solver library
+//!
+//! This library provides the core functionality for VFM computations.
+//! The binary entry point is in `main.rs`.
+
+// Shared modules available to all code
+pub mod constitutive;
+pub mod cost_func;
+pub mod fast;
+pub mod loaders;
+pub mod models;
+pub mod optimization;
+pub mod vfs;
+
+// Re-export commonly used types
+pub use models::vfm::{Strain, StrainIncr, StrainInput, StrainWithIncrement, Stress, VirtualField};
+pub use models::{Coords, Force, Tensor2D, TimeSeries};
