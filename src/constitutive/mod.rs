@@ -17,6 +17,7 @@ use crate::models::{StrainInput, Stress};
 
 // Declare submodules - each implementation gets its own file
 pub mod hardening;
+pub mod hill_plasticity;
 pub mod vm_plasticity;
 
 /// Trait defining the interface for constitutive models.
@@ -47,4 +48,16 @@ pub trait ConstitutiveModel {
     fn num_parameters(&self) -> usize {
         0 // Default implementation
     }
+}
+
+/// A model whose parameters can be identified while `E` and `nu` stay fixed.
+pub trait IdentifiableModel: ConstitutiveModel {
+    /// `(E, nu)`
+    fn elasticity(&self) -> (f64, f64);
+
+    fn identified_parameters(&self) -> Vec<f64>;
+
+    /// Same order as [`Self::identified_parameters`]. An error, for example for
+    /// parameters without physical meaning, leaves the model unchanged.
+    fn set_identified_parameters(&mut self, params: &[f64]) -> Result<(), String>;
 }

@@ -38,13 +38,15 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - `data/full_data_displacement`: the raw DIC displacements behind `full_data` (`vonMises_linear_imageDef.mat`, untrimmed 110 x 208: `X.csv`, `Y.csv`, `Ux/`, `Uy/`, `FGlob.csv`). `src/displacement.rs` computes F and the point areas from them and the 1.5 mm thickness (`specimen_fields`), so identification needs nothing from `full_data`.
 - Large deformation in the MATLAB original: Hencky strain, stress update in the frame rotated by `Rmatdef`, then first Piola-Kirchhoff stress P = J F^-1 sigma, with J = det(F_2D) (1 + eps33).
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
-- `reference/matlab` holds the original algorithms: stress update, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
+- `reference/matlab` holds the original algorithms: von Mises and Hill48 stress updates, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
 
 ## Formulation decisions
 
 - **Large deformation is data preparation.** From F = R U, the solver receives increments of ln U (material frame), and the virtual work weights are mapped through F and R so that they give first Piola-Kirchhoff work. The stress update is the same as for small strain. J = exp((1 - 2 nu) / E * (s11 + s22)) corrects for elastic volume change. `src/kinematics.rs` is the readable reference, `src/fast/prepare.rs` the fast version; `Problem::small_strain` and `Problem::large_deformation` choose between the formulations.
 - **Virtual fields are displacement gradients** (`VirtualGradient`): non-symmetric, constant or varying in time. `Problem::set_virtual_fields` replaces them without preparing the strain again.
 - **The stress sensitivity perturbation is a tuning parameter** (`dX`, 15% in MATLAB), kept as a finite perturbation. Its size sets how many points near the yield transition are activated in the virtual fields, especially with incremental sensitivity: too small leaves few points and residuals sensitive to noise, too large blurs where the information is encoded. The optimiser's Jacobian is separate and uses exact derivatives.
+- **Hill48** (`src/constitutive/hill_plasticity.rs`, scalar reference): parameters are the hardening law's, then the yield stresses `s22`, `s33`, `s12`. The rolling yield stress `s11` is `Y(0)`; MATLAB's separate `s11` with Swift hardening is redundant (`from_matlab_swift` converts). The material angle runs from the horizontal axis to the rolling direction, while tension is vertical: 0 degrees loads along the transverse direction.
+- **One Hill48 test with the uniform field determines about three parameter combinations**, of five (linear) or six (Swift), and has several minima. Do not read a small residual as identified parameters; `tests/hill_plasticity.rs` has the numbers, and more in its ignored `study_*` tests.
 
 ## Constraints
 

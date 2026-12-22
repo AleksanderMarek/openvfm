@@ -29,6 +29,7 @@ pub trait Hardening {
     /// - Linear: [yield_stress_0, hardening_modulus]
     /// - Swift: [k, epsilon_0, n]
     /// - Voce: [yield_stress_0, yield_stress_inf, c]
+    /// - Ludwik: [yield_stress_0, hardening_modulus, n]
     /// - PerfectlyPlastic: [yield_stress_0]
     fn get_parameters(&self) -> Vec<f64>;
 
@@ -152,6 +153,42 @@ impl Hardening for VoceHardening {
             yield_stress_0: params[0],
             yield_stress_inf: params[1],
             c: params[2],
+        }))
+    }
+}
+
+/// Ludwik hardening: Y = Y0 + H * PEEQ^n
+pub struct LudwikHardening {
+    pub yield_stress_0: f64,
+    pub hardening_modulus: f64, // H
+    pub n: f64,
+}
+
+impl Hardening for LudwikHardening {
+    fn yield_stress(&self, peeq: f64) -> (f64, f64) {
+        let y = self.yield_stress_0 + self.hardening_modulus * peeq.powf(self.n);
+        // The slope is infinite at zero for n < 1; as in MATLAB, use a nearby one.
+        let slope_at = if peeq == 0.0 { 1e-10 } else { peeq };
+        let dydpeeq = self.hardening_modulus * self.n * slope_at.powf(self.n - 1.0);
+        (y, dydpeeq)
+    }
+
+    fn num_parameters(&self) -> usize {
+        3
+    }
+
+    fn get_parameters(&self) -> Vec<f64> {
+        vec![self.yield_stress_0, self.hardening_modulus, self.n]
+    }
+
+    fn set_parameters(&self, params: &[f64]) -> Option<Box<dyn Hardening>> {
+        let &[yield_stress_0, hardening_modulus, n] = params else {
+            return None;
+        };
+        Some(Box::new(LudwikHardening {
+            yield_stress_0,
+            hardening_modulus,
+            n,
         }))
     }
 }
