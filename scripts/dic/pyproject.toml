@@ -1,0 +1,13 @@
+[project]
+name = "vfm-dic"
+version = "0.1.0"
+description = "Displacements from specimen images with pyvale, in the CSV layout read by the Rust code"
+requires-python = ">=3.12,<3.14"
+# pyvale 2026.11.2 (MIT) does the correlation. The others are its own
+# dependencies, listed because the scripts import them.
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "pyvale==2026.11.2",
+    "scipy",
+]
