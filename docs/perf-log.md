@@ -264,7 +264,7 @@ Largest difference from `HillPlasticity`, whole `full_data` strain, three anisot
 | Hill48, Ludwik | 4 | 6.81 / 6.91 | 8.98 / 9.5 | 9.44 / 9.88 | 65.7 / 66.4 | 171 / 172 | 1294 / 1304 | 1303 / 1306 |
 | Hill48, Ludwik | 8 | 4.98 / 5.14 | 7.12 / 7.48 | 7.57 / 7.92 | 54 / 54.6 | 133 / 135 | 1029 / 1035 | 1040 / 1043 |
 
-- Identification is with small strain and synthetic forces of the model itself, from about 10 to 20% off the truth for Hill48 and from (120, 500) for von Mises. **Von Mises uses one test, Hill48 three** (0, 45 and 90 degrees), because one test and a uniform field do not determine it: Swift then stops at the limit of 100 evaluations.
+- Identification is with small strain and synthetic forces of the model itself, from 7 to 33% off the truth for Hill48 and from (120, 500) for von Mises. **Von Mises uses one test, Hill48 three** (0, 45 and 90 degrees), because one test and a uniform field do not determine it: Swift then stops at the limit of 100 evaluations.
 - Evaluations + updates: von Mises 4, 7 + 3, 9 + 3; Hill48 linear 5, 7 + 3, 9 + 4; Swift 6, 11 + 4, 10 + 3; Ludwik 6, 9 + 4, 9 + 4.
 - Stress on 1 thread costs 2.0 times von Mises with linear hardening, 4.9 times with Swift and 5.4 times with Ludwik. The power law needs a logarithm and an exponential; a Taylor series replaces repeated ones, which took Swift from 26.7 to 15.6 ms.
 - 8 threads are sometimes slower than 4 in the long runs, where the processor throttles.
