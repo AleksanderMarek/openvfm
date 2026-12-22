@@ -1,0 +1,708 @@
+//! Sensitivity-based virtual fields for small strain.
+//!
+//! For each parameter `i`, the stress sensitivity `S = σ(p) - σ(p with p_i (1 - dX))`
+//! shows where and when the data tell something about that parameter. Its total, or
+//! its change over each load step (incremental), is projected on a [`VirtualMesh`]
+//! at every load step. The result is an admissible virtual field which gives most
+//! weight to those points.
+//!
+//! `dX` is a tuning parameter, not the step of a numerical derivative: it sets how
+//! many points near the yield transition are active in the fields. Too small leaves
+//! few points, and residuals sensitive to noise; too large blurs the information.
+//! Do not replace the finite perturbation by exact derivatives.
+//!
+//! # What is held constant
+//! The residual of field `i` at step `t` is `alpha_i (IVW_i(t) - F(t) u_i(t))`. The
+//! fields, `u` and the scale `alpha` are computed at one parameter set and then
+//! held until the next update, so the residuals depend on the parameters through
+//! the stress alone. The Jacobian of the optimiser is exact for this frozen
+//! problem and omits the change of the fields, which is multiplied by the residual
+//! and so vanishes for perfect data. An identification has converged when fields
+//! computed at the current parameters ask for no further step. (MATLAB computes
+//! `alpha` again at every evaluation of the cost function.)
+//!
+//! # Speed
+//! Fields enter and leave through eight sums per element, load step and map (see
+//! [`mesh`](crate::vfs::mesh)). One pass over the points gives three stress
+//! histories and their sums; a second writes the weights in the packed layout.
+
+use rayon::prelude::*;
+
+use super::identify::{Problem, levenberg_marquardt};
+use super::kernel::{Constants, NP, StressTask};
+use super::layout::{BLOCK, NC, Stored};
+use super::prepare::{Block, FieldSource, NG};
+use super::simd::{self, Backend, Simd, SimdTask};
+use super::{Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions};
+use crate::models::{Coords, Gradient2D, GradientSeries, VirtualGradient};
+use crate::vfs::mesh::{ElementGradient, Location, Moments, VirtualMesh};
+
+/// Blocks handed to a thread at a time.
+const BLOCKS_PER_TASK: usize = super::BLOCKS_PER_TASK;
+
+/// Stress at the current parameters, and with each of them perturbed.
+const NSTRESS: usize = 1 + NP;
+
+/// Sums per map: s11, r s11, s22, s s22, s12, s s12, r s12.
+const NM: usize = 7;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SensitivityKind {
+    /// The sensitivity itself, which stays high once a point has yielded.
+    Total,
+    /// Its change over each load step, which peaks when a point yields.
+    Incremental,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SensitivityOptions {
+    pub kind: SensitivityKind,
+    /// Number of virtual elements along x and y.
+    pub elements: [usize; 2],
+    /// Relative decrease `dX` of each parameter, between 0 and 1. See the module
+    /// documentation: this is a tuning parameter.
+    pub perturbation: f64,
+    /// Residuals of a field are divided by the mean of this fraction of its largest
+    /// internal work values over the load steps. 0 takes the largest one only.
+    pub scaling_fraction: f64,
+}
+
+impl Default for SensitivityOptions {
+    /// The settings of the 2020 MATLAB reports, with total sensitivity.
+    fn default() -> Self {
+        Self {
+            kind: SensitivityKind::Total,
+            elements: [10, 10],
+            perturbation: 0.15,
+            scaling_fraction: 0.3,
+        }
+    }
+}
+
+/// When an identification computes its virtual fields again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UpdateRule {
+    /// After every accepted step.
+    EveryIteration,
+    /// Once the next step would change both parameters by less than `tolerance`,
+    /// relative to their values. Each update then divides `tolerance` by
+    /// `tightening`.
+    Selective { tolerance: f64, tightening: f64 },
+}
+
+impl UpdateRule {
+    /// The constants of the MATLAB reports, which apply them to the first-order
+    /// optimality of the solver instead of the step.
+    pub const SELECTIVE: Self = Self::Selective {
+        tolerance: 0.1,
+        tightening: 3.1,
+    };
+
+    fn is_valid(self) -> bool {
+        match self {
+            Self::EveryIteration => true,
+            Self::Selective {
+                tolerance,
+                tightening,
+            } => tolerance > 0.0 && tightening >= 1.0,
+        }
+    }
+}
+
+/// The points which one block has in one element. Values are zero elsewhere.
+struct Part {
+    element: usize,
+    /// Position of the element in the list of its task.
+    slot: usize,
+    /// Range of the points in the block.
+    start: usize,
+    end: usize,
+    one: [f64; BLOCK],
+    s: [f64; BLOCK],
+    r: [f64; BLOCK],
+}
+
+/// Points of a run of blocks which are processed together.
+struct Task {
+    /// Parts of each block, `parts[ends[b - 1]..ends[b]]`.
+    parts: Vec<Part>,
+    ends: Vec<usize>,
+    /// Elements touched by the task.
+    elements: Vec<usize>,
+}
+
+impl Task {
+    fn new(points: &[usize], coords: &Coords, mesh: &VirtualMesh) -> Self {
+        let nx = coords.shape().1;
+        let mut task = Self {
+            parts: Vec::new(),
+            ends: Vec::new(),
+            elements: Vec::new(),
+        };
+        for block in points.chunks(BLOCK) {
+            let first = task.parts.len();
+            for (i, &g) in block.iter().enumerate() {
+                let (x, y) = coords.at_point(g / nx, g % nx);
+                let Location { element, s, r } = mesh.locate(x, y);
+                let known = task.parts[first..]
+                    .iter()
+                    .position(|p| p.element == element);
+                let at = known.map_or(task.parts.len(), |k| first + k);
+                if known.is_none() {
+                    let slot = task.elements.iter().position(|&e| e == element);
+                    let slot = slot.unwrap_or_else(|| {
+                        task.elements.push(element);
+                        task.elements.len() - 1
+                    });
+                    task.parts.push(Part {
+                        element,
+                        slot,
+                        start: i,
+                        end: i,
+                        one: [0.0; BLOCK],
+                        s: [0.0; BLOCK],
+                        r: [0.0; BLOCK],
+                    });
+                }
+                let part = &mut task.parts[at];
+                part.end = i + 1;
+                (part.one[i], part.s[i], part.r[i]) = (1.0, s, r);
+            }
+            task.ends.push(task.parts.len());
+        }
+        task
+    }
+
+    #[inline(always)]
+    fn parts_of(&self, block: usize) -> &[Part] {
+        let start = if block == 0 { 0 } else { self.ends[block - 1] };
+        &self.parts[start..self.ends[block]]
+    }
+}
+
+/// Sums over the points of each element which the projection and the scale need.
+///
+/// `out` is `[slot][time][map][sum]`. The maps are the stress times area, then the
+/// total sensitivity to each parameter.
+struct MomentTask<'a> {
+    constants: [Constants; NSTRESS],
+    ntime: usize,
+    task: &'a Task,
+    strain: &'a [Stored],
+    area: &'a [f64],
+    out: &'a mut [[[f64; NM]; NSTRESS]],
+}
+
+impl SimdTask for MomentTask<'_> {
+    #[inline(always)]
+    unsafe fn run<S: Simd>(self) {
+        let step_len = NC * BLOCK;
+        let block_len = self.ntime * step_len;
+        let mut stress = vec![0.0; NSTRESS * block_len];
+        let blocks = self.strain.chunks_exact(block_len);
+        for (b, (strain, area)) in blocks.zip(self.area.chunks_exact(BLOCK)).enumerate() {
+            for (constants, out) in self
+                .constants
+                .into_iter()
+                .zip(stress.chunks_exact_mut(block_len))
+            {
+                let task = StressTask {
+                    constants,
+                    ntime: self.ntime,
+                    strain,
+                    out,
+                };
+                // SAFETY: as for this function.
+                unsafe { task.run::<S>() };
+            }
+            for t in 0..self.ntime {
+                for part in self.task.parts_of(b) {
+                    let mut sums = [[S::splat(0.0); NM]; NSTRESS];
+                    for g in part.start / S::LANES..part.end.div_ceil(S::LANES) {
+                        let at = g * S::LANES;
+                        // SAFETY: at + LANES <= BLOCK, `stress` holds NSTRESS
+                        // histories of `block_len`, and the others BLOCK values.
+                        unsafe {
+                            let load = |p: &[f64]| S::load(p.as_ptr().add(at));
+                            let (one, s, r) = (load(&part.one), load(&part.s), load(&part.r));
+                            let area = load(area);
+                            let stress_at = |k: usize| -> [S; NC] {
+                                let p = stress.as_ptr().add(k * block_len + t * step_len + at);
+                                [S::load(p), S::load(p.add(BLOCK)), S::load(p.add(2 * BLOCK))]
+                            };
+                            let reference = stress_at(0);
+                            for (k, sums) in sums.iter_mut().enumerate() {
+                                let [s11, s22, s12] = if k == 0 {
+                                    reference.map(|v| v * area)
+                                } else {
+                                    let varied = stress_at(k);
+                                    std::array::from_fn(|c| reference[c] - varied[c])
+                                };
+                                let terms = [
+                                    (s11, one),
+                                    (s11, r),
+                                    (s22, one),
+                                    (s22, s),
+                                    (s12, one),
+                                    (s12, s),
+                                    (s12, r),
+                                ];
+                                for (sum, (a, b)) in sums.iter_mut().zip(terms) {
+                                    *sum = a.mul_add(b, *sum);
+                                }
+                            }
+                        }
+                    }
+                    let out = &mut self.out[part.slot * self.ntime + t];
+                    for (out, sum) in out.iter_mut().flatten().zip(sums.iter().flatten()) {
+                        *out += sum.sum();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `[T11, T12, T21, T22]` of a symmetric map, from the sums of [`MomentTask`].
+fn symmetric(m: [f64; NM]) -> Moments {
+    let [s11, s11_r, s22, s22_s, s12, s12_s, s12_r] = m;
+    [[s11, s11_r], [s12, s12_s], [s12, s12_r], [s22, s22_s]]
+}
+
+/// Gradients of the virtual fields from their coefficients in each element.
+struct MeshFields<'a> {
+    tasks: &'a [Task],
+    /// `[time][element][field]`
+    gradients: &'a [[ElementGradient; NP]],
+    nelements: usize,
+}
+
+impl FieldSource for MeshFields<'_> {
+    fn count(&self) -> usize {
+        NP
+    }
+
+    fn is_constant(&self) -> bool {
+        false
+    }
+
+    #[inline(always)]
+    fn gradient(&self, field: usize, t: usize, block: usize, _points: &[usize]) -> Block<NG> {
+        let mut out = [[0.0; BLOCK]; NG];
+        let gradients = &self.gradients[t * self.nelements..][..self.nelements];
+        for part in self.tasks[block / BLOCKS_PER_TASK].parts_of(block % BLOCKS_PER_TASK) {
+            let c = &gradients[part.element][field];
+            // One component at a time, which the compiler vectorises.
+            let locals = [&part.r, &part.s, &part.r, &part.s];
+            for ((out, c), local) in out.iter_mut().zip(c).zip(locals) {
+                for ((out, one), local) in out.iter_mut().zip(&part.one).zip(local) {
+                    *out += c[0] * one + c[1] * local;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Generator of sensitivity-based virtual fields for one [`Problem`], one field for
+/// each of Y0 and H, and the last fields it made.
+///
+/// The mesh projection is factorised once, here.
+pub struct SensitivityFields {
+    options: SensitivityOptions,
+    mesh: VirtualMesh,
+    tasks: Vec<Task>,
+    npoints: usize,
+    ntime: usize,
+    /// `[field][time][degree of freedom]`, not scaled.
+    displacements: Vec<f64>,
+    scales: [f64; NP],
+}
+
+impl SensitivityFields {
+    pub fn new(
+        problem: &Problem,
+        coords: &Coords,
+        options: SensitivityOptions,
+    ) -> Result<Self, FastError> {
+        if problem.is_large_deformation() {
+            return Err(FastError::Unsupported(
+                "sensitivity-based virtual fields need small strain",
+            ));
+        }
+        let SensitivityOptions {
+            perturbation,
+            scaling_fraction,
+            ..
+        } = options;
+        if !(perturbation > 0.0 && perturbation < 1.0) {
+            return Err(FastError::InvalidOption(
+                "perturbation must be between 0 and 1",
+            ));
+        }
+        if !(0.0..=1.0).contains(&scaling_fraction) {
+            return Err(FastError::InvalidOption(
+                "scaling fraction must be from 0 to 1",
+            ));
+        }
+        let strain = problem.strain();
+        if coords.shape() != strain.shape || coords.y.dim() != strain.shape {
+            return Err(FastError::Shape("coordinates and strain differ"));
+        }
+        let points = &strain.grid_index;
+        let nx = strain.shape.1;
+        let finite = |&g: &usize| {
+            let (x, y) = coords.at_point(g / nx, g % nx);
+            x.is_finite() && y.is_finite()
+        };
+        if !points.iter().all(finite) {
+            return Err(FastError::NonFinite("coordinates"));
+        }
+        let mesh = VirtualMesh::new(coords, points, options.elements).map_err(FastError::Mesh)?;
+        let tasks = points
+            .chunks(BLOCKS_PER_TASK * BLOCK)
+            .map(|points| Task::new(points, coords, &mesh))
+            .collect();
+        Ok(Self {
+            options,
+            displacements: vec![0.0; NP * strain.ntime * mesh.ndofs()],
+            mesh,
+            tasks,
+            npoints: points.len(),
+            ntime: strain.ntime,
+            scales: [1.0; NP],
+        })
+    }
+
+    pub fn options(&self) -> &SensitivityOptions {
+        &self.options
+    }
+
+    pub fn mesh(&self) -> &VirtualMesh {
+        &self.mesh
+    }
+
+    /// Factor on the residuals of each field.
+    pub fn scales(&self) -> [f64; NP] {
+        self.scales
+    }
+
+    /// Virtual displacements of the mesh nodes (see [`VirtualMesh::node`]), before
+    /// scaling. Field 0 belongs to Y0 and field 1 to H.
+    pub fn displacements(&self, field: usize, step: usize) -> &[f64] {
+        assert!(field < NP && step < self.ntime);
+        let n = self.mesh.ndofs();
+        &self.displacements[(field * self.ntime + step) * n..][..n]
+    }
+
+    /// The last fields on the grid, before scaling, for inspection and plots.
+    /// Points without coordinates are NaN.
+    pub fn to_gradients(&self, coords: &Coords) -> [VirtualGradient; NP] {
+        let (ny, nx) = coords.shape();
+        std::array::from_fn(|field| {
+            let mut displacement = Vec::with_capacity(self.ntime);
+            let time_steps = (0..self.ntime)
+                .map(|t| {
+                    let u = self.displacements(field, t);
+                    displacement.push(self.mesh.edge_displacement(u));
+                    let mut step = Gradient2D::uniform(ny, nx, [f64::NAN; 4]);
+                    for (i, j) in (0..ny).flat_map(|i| (0..nx).map(move |j| (i, j))) {
+                        let (x, y) = coords.at_point(i, j);
+                        if x.is_finite() && y.is_finite() {
+                            let Location { element, s, r } = self.mesh.locate(x, y);
+                            let c = self.mesh.gradient(u, element);
+                            let local = [r, s, r, s];
+                            step.set_point(
+                                i,
+                                j,
+                                std::array::from_fn(|k| c[k][0] + c[k][1] * local[k]),
+                            );
+                        }
+                    }
+                    step
+                })
+                .collect();
+            VirtualGradient {
+                gradient: GradientSeries {
+                    time_steps,
+                    shape: (ny, nx),
+                },
+                displacement,
+            }
+        })
+    }
+
+    /// Stress and total sensitivity as moments, `[map][time][element]`.
+    fn moments(
+        &self,
+        elasticity: Elasticity,
+        params: LinearHardeningParams,
+        strain: &[Stored],
+        area: &[f64],
+    ) -> Vec<Moments> {
+        let Elasticity {
+            youngs_modulus: e,
+            poisson_ratio: nu,
+        } = elasticity;
+        let LinearHardeningParams { y0, h } = params;
+        let low = 1.0 - self.options.perturbation;
+        let constants =
+            [(y0, h), (low * y0, h), (y0, low * h)].map(|(y0, h)| Constants::new(e, nu, y0, h));
+        let ntime = self.ntime;
+        let backend = Backend::detect();
+        // Partial sums are added in task order, whatever the number of threads.
+        let partial: Vec<Vec<[[f64; NM]; NSTRESS]>> = self
+            .tasks
+            .par_iter()
+            .zip(strain.par_chunks(BLOCKS_PER_TASK * ntime * NC * BLOCK))
+            .zip(area.par_chunks(BLOCKS_PER_TASK * BLOCK))
+            .map(|((task, strain), area)| {
+                let mut out = vec![[[0.0; NM]; NSTRESS]; task.elements.len() * ntime];
+                simd::dispatch(
+                    backend,
+                    MomentTask {
+                        constants,
+                        ntime,
+                        task,
+                        strain,
+                        area,
+                        out: &mut out,
+                    },
+                );
+                out
+            })
+            .collect();
+        let ne = self.mesh.nelements();
+        let mut total = vec![Moments::default(); NSTRESS * ntime * ne];
+        for (task, part) in self.tasks.iter().zip(&partial) {
+            for (&element, part) in task.elements.iter().zip(part.chunks_exact(ntime)) {
+                for (t, maps) in part.iter().enumerate() {
+                    for (k, sums) in maps.iter().enumerate() {
+                        let total = &mut total[(k * ntime + t) * ne + element];
+                        for (a, b) in total
+                            .iter_mut()
+                            .flatten()
+                            .zip(symmetric(*sums).iter().flatten())
+                        {
+                            *a += b;
+                        }
+                    }
+                }
+            }
+        }
+        total
+    }
+}
+
+/// Differences between consecutive load steps, in place; the first becomes zero.
+fn to_increments(maps: &mut [Moments], nelements: usize) {
+    let ntime = maps.len() / nelements;
+    for t in (1..ntime).rev() {
+        let (before, now) = maps.split_at_mut(t * nelements);
+        let before = &before[(t - 1) * nelements..];
+        for (now, before) in now[..nelements].iter_mut().zip(before) {
+            for (a, b) in now.iter_mut().flatten().zip(before.iter().flatten()) {
+                *a -= b;
+            }
+        }
+    }
+    maps[..nelements].fill(Moments::default());
+}
+
+/// `1 / mean` of the given fraction of the largest values, at least one; 1 if they
+/// are all zero.
+fn scale(work: &[f64], fraction: f64) -> f64 {
+    let mut sizes: Vec<f64> = work.iter().map(|w| w.abs()).collect();
+    sizes.sort_by(|a, b| b.total_cmp(a));
+    let count = ((fraction * sizes.len() as f64).floor() as usize).max(1);
+    let mean = sizes[..count].iter().sum::<f64>() / count as f64;
+    if mean > 0.0 { 1.0 / mean } else { 1.0 }
+}
+
+impl Problem {
+    /// Replace the virtual fields with sensitivity-based ones at `params`.
+    ///
+    /// Residuals are scaled, hence dimensionless, from here on, with the scale also
+    /// taken at `params`.
+    pub fn update_sensitivity_fields(
+        &mut self,
+        fields: &mut SensitivityFields,
+        params: LinearHardeningParams,
+    ) -> Result<(), FastError> {
+        // Checks the parameters.
+        FastVonMises::new(self.elasticity, params)?;
+        if params.h == 0.0 {
+            return Err(FastError::InvalidOption(
+                "H = 0 has no relative perturbation, so no sensitivity",
+            ));
+        }
+        let ntime = fields.ntime;
+        if fields.npoints != self.strain.len() || ntime != self.strain.ntime {
+            return Err(FastError::Shape(
+                "sensitivity fields belong to another problem",
+            ));
+        }
+        if self.is_large_deformation() {
+            return Err(FastError::Unsupported(
+                "sensitivity-based virtual fields need small strain",
+            ));
+        }
+        let mesh = &fields.mesh;
+        let (ne, ndofs) = (mesh.nelements(), mesh.ndofs());
+        let mut moments = fields.moments(
+            self.elasticity,
+            params,
+            &self.strain.data,
+            self.mapping.area(),
+        );
+        let (stress, sensitivity) = moments.split_at_mut(ntime * ne);
+        if fields.options.kind == SensitivityKind::Incremental {
+            for maps in sensitivity.chunks_exact_mut(ntime * ne) {
+                to_increments(maps, ne);
+            }
+        }
+        let displacements = mesh.project(sensitivity);
+
+        let mut gradients = vec![[ElementGradient::default(); NP]; ntime * ne];
+        let mut external = vec![0.0; ntime * NP];
+        let mut scales = [1.0; NP];
+        for (field, u) in displacements.chunks_exact(ntime * ndofs).enumerate() {
+            let mut work = vec![0.0; ntime];
+            for (t, u) in u.chunks_exact(ndofs).enumerate() {
+                for e in 0..ne {
+                    let gradient = mesh.gradient(u, e);
+                    gradients[t * ne + e][field] = gradient;
+                    for (g, m) in gradient
+                        .iter()
+                        .flatten()
+                        .zip(stress[t * ne + e].iter().flatten())
+                    {
+                        work[t] += g * m;
+                    }
+                }
+                external[t * NP + field] = self.force[t] * mesh.edge_displacement(u);
+            }
+            scales[field] = scale(&work, fields.options.scaling_fraction);
+        }
+        for gradient in &mut gradients {
+            for (gradient, scale) in gradient.iter_mut().zip(scales) {
+                for v in gradient.iter_mut().flatten() {
+                    *v *= scale;
+                }
+            }
+        }
+        for step in external.chunks_exact_mut(NP) {
+            for (v, scale) in step.iter_mut().zip(scales) {
+                *v *= scale;
+            }
+        }
+        let source = MeshFields {
+            tasks: &fields.tasks,
+            gradients: &gradients,
+            nelements: ne,
+        };
+        self.replace_fields(&source, external)?;
+        fields.displacements = displacements;
+        fields.scales = scales;
+        Ok(())
+    }
+
+    /// Identify the parameters with sensitivity-based virtual fields, computed at
+    /// `start` and again as `rule` says. The fields of the last update stay in use
+    /// afterwards.
+    ///
+    /// The sum of squared residuals refers to those fields, so it only compares with
+    /// that of other fits with some care.
+    pub fn identify_with_sensitivity(
+        &mut self,
+        fields: &mut SensitivityFields,
+        start: LinearHardeningParams,
+        options: &LmOptions,
+        rule: UpdateRule,
+    ) -> Result<Fit, FastError> {
+        if !rule.is_valid() {
+            return Err(FastError::InvalidOption(
+                "selective updating needs a tolerance above 0 and tightening of at least 1",
+            ));
+        }
+        self.update_sensitivity_fields(fields, start)?;
+        let mut objective = Updating {
+            problem: self,
+            fields,
+            rule,
+        };
+        levenberg_marquardt(&mut objective, start, options)
+    }
+}
+
+/// The frozen problem, and how to update it.
+struct Updating<'a> {
+    problem: &'a mut Problem,
+    fields: &'a mut SensitivityFields,
+    rule: UpdateRule,
+}
+
+impl super::identify::Objective for Updating<'_> {
+    fn evaluate(&self, params: LinearHardeningParams) -> Result<super::Evaluation, FastError> {
+        self.problem.evaluate(params)
+    }
+
+    /// Without hardening the perturbation of H, and so its field, would vanish.
+    fn lowest_h(&self, h: f64) -> f64 {
+        0.1 * h
+    }
+
+    /// With noise, the fields go on asking for steps of about 1e-6 when the sum of
+    /// squares is already flat to 1e-9: points which start or stop yielding give it
+    /// small kinks. Refusing those steps would only build up damping.
+    fn slack(&self) -> f64 {
+        1e-8
+    }
+
+    fn update(
+        &mut self,
+        params: LinearHardeningParams,
+        step_tolerance: f64,
+        step_below: &dyn Fn(f64) -> bool,
+    ) -> Result<bool, FastError> {
+        if let UpdateRule::Selective {
+            tolerance,
+            tightening,
+        } = &mut self.rule
+        {
+            // Never below the final tolerance, or the last update would be missed.
+            if !step_below(tolerance.max(step_tolerance)) {
+                return Ok(false);
+            }
+            *tolerance /= *tightening;
+        }
+        self.problem
+            .update_sensitivity_fields(self.fields, params)?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scale_uses_the_largest_values() {
+        let work = [1.0, -4.0, 2.0, 0.0, 3.0, 0.5, -6.0, 0.0, 0.0, 0.0];
+        assert_eq!(scale(&work, 0.3), 3.0 / 13.0);
+        assert_eq!(scale(&work, 0.0), 1.0 / 6.0);
+        assert_eq!(scale(&[0.0; 4], 0.3), 1.0);
+    }
+
+    #[test]
+    fn increments_start_from_zero() {
+        let mut maps: Vec<Moments> = [1.0, 5.0, 4.0, 7.0, 10.0, 7.5]
+            .map(|v| [[v; 2]; 4])
+            .to_vec();
+        to_increments(&mut maps, 2);
+        assert_eq!(
+            maps.iter().map(|m| m[2][1]).collect::<Vec<_>>(),
+            [0.0, 0.0, 3.0, 2.0, 6.0, 0.5]
+        );
+    }
+}

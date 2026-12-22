@@ -21,7 +21,10 @@ pub(crate) unsafe trait Simd:
 
     fn splat(v: f64) -> Self;
     unsafe fn load_f32(p: *const f32) -> Self;
+    unsafe fn load(p: *const f64) -> Self;
     unsafe fn store(self, p: *mut f64);
+    /// Sum over the lanes.
+    fn sum(self) -> f64;
     /// `self * b + c`
     fn mul_add(self, b: Self, c: Self) -> Self;
     /// `c - self * b`
@@ -81,6 +84,14 @@ unsafe impl Simd for Portable {
     #[inline(always)]
     unsafe fn load_f32(p: *const f32) -> Self {
         Self(std::array::from_fn(|i| unsafe { *p.add(i) } as f64))
+    }
+    #[inline(always)]
+    unsafe fn load(p: *const f64) -> Self {
+        Self(std::array::from_fn(|i| unsafe { *p.add(i) }))
+    }
+    #[inline(always)]
+    fn sum(self) -> f64 {
+        self.0.iter().sum()
     }
     #[inline(always)]
     unsafe fn store(self, p: *mut f64) {
@@ -167,6 +178,14 @@ pub(crate) mod x86 {
             Self(unsafe { _mm512_cvtps_pd(_mm256_loadu_ps(p)) })
         }
         #[inline(always)]
+        unsafe fn load(p: *const f64) -> Self {
+            Self(unsafe { _mm512_loadu_pd(p) })
+        }
+        #[inline(always)]
+        fn sum(self) -> f64 {
+            unsafe { _mm512_reduce_add_pd(self.0) }
+        }
+        #[inline(always)]
         unsafe fn store(self, p: *mut f64) {
             unsafe { _mm512_storeu_pd(p, self.0) }
         }
@@ -241,6 +260,16 @@ pub(crate) mod x86 {
         #[inline(always)]
         unsafe fn load_f32(p: *const f32) -> Self {
             Self(unsafe { _mm256_cvtps_pd(_mm_loadu_ps(p)) })
+        }
+        #[inline(always)]
+        unsafe fn load(p: *const f64) -> Self {
+            Self(unsafe { _mm256_loadu_pd(p) })
+        }
+        #[inline(always)]
+        fn sum(self) -> f64 {
+            let mut lanes = [0.0; 4];
+            unsafe { _mm256_storeu_pd(lanes.as_mut_ptr(), self.0) };
+            lanes.iter().sum()
         }
         #[inline(always)]
         unsafe fn store(self, p: *mut f64) {
