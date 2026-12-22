@@ -1,35 +1,67 @@
 use std::error::Error;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{DATASETS, Dataset, Formulation, Measurements, stress_errors};
-use vfm_rust::fast::{
-    FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem, SensitivityFields,
-    SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
+use vfm_rust::datasets::{
+    DATASETS, DISPLACEMENT_DATASETS, Dataset, DisplacementDataset, DisplacementTest, Formulation,
+    stress_errors,
 };
-use vfm_rust::kinematics;
+use vfm_rust::displacement::{
+    DisplacementError, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
+};
+use vfm_rust::fast::{
+    Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
+    SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
+};
+use vfm_rust::kinematics::{self, Polar};
 use vfm_rust::loaders::LoadError;
+use vfm_rust::models::Coords;
 use vfm_rust::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::{GradientSeries, StrainInput};
+use vfm_rust::vfs::create_uniform_c22_virtual_field;
+use vfm_rust::{Force, GradientSeries, StrainInput, TimeSeries, VirtualGradient};
 
 const USAGE: &str = "\
 Identify Y0 and H of a von Mises material with linear hardening.
 
-Usage: vfm_rust [DATASET] [OPTIONS]
+Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
+
+DATASET is one of those listed below. FOLDER holds raw DIC displacements on a
+grid aligned with the axes: X.csv and Y.csv (reference coordinates in mm), Ux/
+and Uy/ (one <step>.csv per load step, from 0) and FGlob.csv (force in N).
+Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
+--youngs-modulus and --poisson-ratio, and has no errors against truth.
 
   --start Y0,H    starting point in MPa; repeat for several
                   [default: 210,1600  120,500  350,4000]
   --formulation F small (strain) or large (deformation gradient)
-                  [default: large if the dataset has F, else small]
+                  [default: large for displacements and datasets with F,
+                  else small]
   --fields F      virtual fields: uniform, or sensitivity-based from the total or
                   incremental stress sensitivity [default: uniform]
   --youngs-modulus E
                   in MPa [default: that of the dataset]
+  --poisson-ratio NU
+                  between -1 and 0.5 [default: that of the dataset]
   --threads N     worker threads [default: all logical cores]
   --repeats N     runs behind each min and median time [default: 20]
   --scalar        also run the slow scalar reference
   --help          show this text
+
+Displacements only:
+  --thickness T   of the specimen, in mm [default: that of the dataset]
+  --smoothing S   standard deviation of the Gaussian smoothing of Ux and Uy, in
+                  grid points, or none [default: 2]
+  --window W      smoothing window: centred, 2 ceil(3 S) + 1 points, or matlab,
+                  the even window of floor(6 S) points and the grid spacing of
+                  the MATLAB original [default: centred]
+  --trim R0:R1,C0:C1
+                  rows and columns to identify from, 0-based, without R1 and C1;
+                  derivatives use the whole grid. none keeps everything
+                  [default: that of the dataset; none for a FOLDER]
+
+Small strain from displacements is ln V, with work over the undeformed specimen.
 
 Sensitivity-based virtual fields only:
   --mesh NX,NY    virtual elements along x and y [default: 10,10]
@@ -45,19 +77,58 @@ Sensitivity-based virtual fields only:
 
 const DEFAULT_STARTS: [(f64, f64); 3] = [(210.0, 1600.0), (120.0, 500.0), (350.0, 4000.0)];
 
+/// What to identify from, with everything needed to read it.
+enum Source {
+    /// Strain or deformation gradient and areas, prepared earlier.
+    Prepared(Dataset),
+    Displacements(Raw),
+}
+
+struct Raw {
+    /// Of the dataset; the path as given for a folder.
+    name: String,
+    description: Option<&'static str>,
+    /// `None` for a folder given on the command line.
+    dataset: Option<&'static DisplacementDataset>,
+    folder: PathBuf,
+    elasticity: Elasticity,
+    truth: Option<LinearHardeningParams>,
+    thickness: f64,
+    gradient: GradientOptions,
+}
+
+impl Source {
+    fn name(&self) -> &str {
+        match self {
+            Self::Prepared(d) => d.name,
+            Self::Displacements(raw) => &raw.name,
+        }
+    }
+
+    fn elasticity(&self) -> Elasticity {
+        match self {
+            Self::Prepared(d) => d.elasticity,
+            Self::Displacements(raw) => raw.elasticity,
+        }
+    }
+
+    fn truth(&self) -> Option<LinearHardeningParams> {
+        match self {
+            Self::Prepared(d) => Some(d.truth),
+            Self::Displacements(raw) => raw.truth,
+        }
+    }
+}
+
 struct Options {
-    dataset: &'static Dataset,
-    /// `None` for that of the dataset.
-    youngs_modulus: Option<f64>,
-    /// `None` for the default of the dataset.
+    source: Source,
+    /// `None` for the default of the source.
     formulation: Option<Formulation>,
     /// `None` for the uniform virtual field.
     kind: Option<SensitivityKind>,
     /// Settings of the sensitivity-based fields; `kind` there is not used.
     sensitivity: SensitivityOptions,
     update: UpdateRule,
-    /// A setting of the sensitivity-based fields which was given.
-    sensitivity_setting: Option<String>,
     starts: Vec<LinearHardeningParams>,
     /// 0 lets rayon choose.
     threads: usize,
@@ -65,75 +136,230 @@ struct Options {
     scalar: bool,
 }
 
-impl Options {
-    /// The chosen dataset, with the chosen Young's modulus.
-    fn dataset(&self) -> Dataset {
-        let mut dataset = *self.dataset;
-        if let Some(e) = self.youngs_modulus {
-            dataset.elasticity.youngs_modulus = e;
+/// What the command line says about the data, before it is put together.
+#[derive(Default)]
+struct DataArgs {
+    name: Option<String>,
+    youngs_modulus: Option<f64>,
+    poisson_ratio: Option<f64>,
+    thickness: Option<f64>,
+    /// The outer `None`, here and below, is for an option which was not given.
+    sigma: Option<Option<f64>>,
+    matlab_window: Option<bool>,
+    trim: Option<Option<Trim>>,
+}
+
+impl DataArgs {
+    fn source(self) -> Result<Source, String> {
+        let name = self.name.as_deref().unwrap_or(DATASETS[0].name);
+        if let Some(dataset) = Dataset::find(name) {
+            let displacement_options = [
+                ("--thickness", self.thickness.is_some()),
+                ("--smoothing", self.sigma.is_some()),
+                ("--window", self.matlab_window.is_some()),
+                ("--trim", self.trim.is_some()),
+            ];
+            if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
+                return Err(format!("{option} is for displacements, not '{name}'"));
+            }
+            let mut dataset = *dataset;
+            let elasticity = &mut dataset.elasticity;
+            elasticity.youngs_modulus = self.youngs_modulus.unwrap_or(elasticity.youngs_modulus);
+            elasticity.poisson_ratio = self.poisson_ratio.unwrap_or(elasticity.poisson_ratio);
+            return Ok(Source::Prepared(dataset));
         }
-        dataset
+
+        let dataset = DisplacementDataset::find(name);
+        if dataset.is_none() && !Path::new(name).is_dir() {
+            return Err(format!(
+                "unknown dataset or folder '{name}'\n{}",
+                dataset_list()
+            ));
+        }
+        let required = |given: Option<f64>, configured: Option<f64>, option: &str| {
+            given
+                .or(configured)
+                .ok_or(format!("a folder needs {option}"))
+        };
+        let elasticity = Elasticity {
+            youngs_modulus: required(
+                self.youngs_modulus,
+                dataset.map(|d| d.elasticity.youngs_modulus),
+                "--youngs-modulus",
+            )?,
+            poisson_ratio: required(
+                self.poisson_ratio,
+                dataset.map(|d| d.elasticity.poisson_ratio),
+                "--poisson-ratio",
+            )?,
+        };
+        let thickness = required(self.thickness, dataset.map(|d| d.thickness), "--thickness")?;
+        let matlab = self.matlab_window.unwrap_or(false);
+        let smoothing = self.sigma.unwrap_or(Some(2.0)).map(|sigma| {
+            if matlab {
+                Smoothing::matlab(sigma)
+            } else {
+                Smoothing::centred(sigma)
+            }
+        });
+        if matlab && smoothing.is_none() {
+            return Err("--window needs smoothing".to_string());
+        }
+        Ok(Source::Displacements(Raw {
+            name: name.to_string(),
+            description: dataset.map(|d| d.description),
+            dataset,
+            folder: dataset.map_or_else(|| PathBuf::from(name), DisplacementDataset::path),
+            elasticity,
+            truth: dataset.map(|d| d.truth),
+            thickness,
+            gradient: GradientOptions {
+                smoothing,
+                spacing: if matlab {
+                    Spacing::Mean
+                } else {
+                    Spacing::PerAxis
+                },
+                trim: self.trim.unwrap_or_else(|| dataset.map(|d| d.trim.clone())),
+            },
+        }))
     }
 }
 
 fn dataset_list() -> String {
-    let lines = DATASETS.map(|d| format!("  {:<14}  {}\n", d.name, d.description));
+    let line = |name: &str, description: &str| format!("  {name:<22}  {description}\n");
+    let prepared = DATASETS.map(|d| line(d.name, d.description));
+    let raw = DISPLACEMENT_DATASETS
+        .each_ref()
+        .map(|d| line(d.name, d.description));
     format!(
-        "Datasets (default {}):\n{}",
+        "Datasets (default {}):\n{}Raw displacements:\n{}",
         DATASETS[0].name,
-        lines.concat()
+        prepared.concat(),
+        raw.concat()
     )
 }
 
 /// `None` if help was requested.
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
-    let mut options = Options {
-        dataset: &DATASETS[0],
-        youngs_modulus: None,
-        formulation: None,
-        kind: None,
-        sensitivity: SensitivityOptions::default(),
-        update: UpdateRule::SELECTIVE,
-        sensitivity_setting: None,
-        starts: Vec::new(),
-        threads: 0,
-        repeats: 20,
-        scalar: false,
-    };
+    let mut data = DataArgs::default();
+    let mut formulation = None;
+    let mut kind = None;
+    let mut sensitivity = SensitivityOptions::default();
+    let mut update = UpdateRule::SELECTIVE;
+    // A setting of the sensitivity-based fields which was given.
+    let mut sensitivity_setting = None;
+    let mut starts = Vec::new();
+    let (mut threads, mut repeats, mut scalar) = (0, 20, false);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
             "--help" | "-h" => return Ok(None),
-            "--scalar" => options.scalar = true,
-            "--threads" => options.threads = parse_count(&value()?)?,
-            "--repeats" => options.repeats = parse_count(&value()?)?,
-            "--formulation" => options.formulation = Some(parse_formulation(&value()?)?),
-            "--youngs-modulus" => options.youngs_modulus = Some(parse_modulus(&value()?)?),
-            "--fields" => options.kind = parse_fields(&value()?)?,
-            "--mesh" => options.sensitivity.elements = parse_mesh(&value()?)?,
-            "--dx" => options.sensitivity.perturbation = parse_number(&value()?)?,
-            "--scale-fraction" => options.sensitivity.scaling_fraction = parse_number(&value()?)?,
-            "--update" => options.update = parse_update(&value()?)?,
-            "--start" => options.starts.push(parse_start(&value()?)?),
+            "--scalar" => scalar = true,
+            "--threads" => threads = parse_count(&value()?)?,
+            "--repeats" => repeats = parse_count(&value()?)?,
+            "--formulation" => formulation = Some(parse_formulation(&value()?)?),
+            "--youngs-modulus" => data.youngs_modulus = Some(parse_modulus(&value()?)?),
+            "--poisson-ratio" => data.poisson_ratio = Some(parse_poisson(&value()?)?),
+            "--thickness" => data.thickness = Some(parse_thickness(&value()?)?),
+            "--smoothing" => data.sigma = Some(parse_sigma(&value()?)?),
+            "--window" => data.matlab_window = Some(parse_window(&value()?)?),
+            "--trim" => data.trim = Some(parse_trim(&value()?)?),
+            "--fields" => kind = parse_fields(&value()?)?,
+            "--mesh" => sensitivity.elements = parse_mesh(&value()?)?,
+            "--dx" => sensitivity.perturbation = parse_number(&value()?)?,
+            "--scale-fraction" => sensitivity.scaling_fraction = parse_number(&value()?)?,
+            "--update" => update = parse_update(&value()?)?,
+            "--start" => starts.push(parse_start(&value()?)?),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
-                options.dataset = Dataset::find(name)
-                    .ok_or_else(|| format!("unknown dataset '{name}'\n{}", dataset_list()))?;
+                if let Some(first) = data.name.replace(name.to_string()) {
+                    return Err(format!("one dataset or folder, not '{first}' and '{name}'"));
+                }
             }
         }
         if ["--mesh", "--dx", "--scale-fraction", "--update"].contains(&arg.as_str()) {
-            options.sensitivity_setting = Some(arg);
+            sensitivity_setting = Some(arg);
         }
     }
-    if let (Some(setting), None) = (&options.sensitivity_setting, options.kind) {
+    if let (Some(setting), None) = (&sensitivity_setting, kind) {
         return Err(format!("{setting} needs --fields total or incremental"));
     }
-    if options.starts.is_empty() {
-        options.starts = DEFAULT_STARTS
+    if starts.is_empty() {
+        starts = DEFAULT_STARTS
             .map(|(y0, h)| LinearHardeningParams { y0, h })
             .to_vec();
     }
-    Ok(Some(options))
+    Ok(Some(Options {
+        source: data.source()?,
+        formulation,
+        kind,
+        sensitivity,
+        update,
+        starts,
+        threads,
+        repeats,
+        scalar,
+    }))
+}
+
+fn parse_poisson(text: &str) -> Result<f64, String> {
+    match parse_number(text)? {
+        nu if nu > -1.0 && nu < 0.5 => Ok(nu),
+        _ => Err(format!(
+            "Poisson's ratio must be between -1 and 0.5, not {text}"
+        )),
+    }
+}
+
+fn parse_thickness(text: &str) -> Result<f64, String> {
+    match parse_number(text)? {
+        t if t > 0.0 => Ok(t),
+        _ => Err(format!("thickness must be positive, not {text}")),
+    }
+}
+
+fn parse_sigma(text: &str) -> Result<Option<f64>, String> {
+    if text == "none" {
+        return Ok(None);
+    }
+    match parse_number(text)? {
+        // The bound keeps the window far inside what memory holds.
+        sigma if sigma > 0.0 && sigma <= 1000.0 => Ok(Some(sigma)),
+        _ => Err(format!(
+            "smoothing must be none or a sigma above 0 and at most 1000, not {text}"
+        )),
+    }
+}
+
+/// `true` for the MATLAB window.
+fn parse_window(text: &str) -> Result<bool, String> {
+    match text {
+        "centred" => Ok(false),
+        "matlab" => Ok(true),
+        _ => Err(format!("unknown window '{text}': use centred or matlab")),
+    }
+}
+
+fn parse_trim(text: &str) -> Result<Option<Trim>, String> {
+    if text == "none" {
+        return Ok(None);
+    }
+    let range = |part: &str| {
+        let (start, end) = part.split_once(':')?;
+        let (start, end) = (start.trim().parse().ok()?, end.trim().parse().ok()?);
+        (start < end).then_some(start..end)
+    };
+    text.split_once(',')
+        .and_then(|(rows, cols)| {
+            Some(Some(Trim {
+                rows: range(rows)?,
+                cols: range(cols)?,
+            }))
+        })
+        .ok_or(format!(
+            "'{text}' is not none or a trim R0:R1,C0:C1 with R0 < R1 and C0 < C1"
+        ))
 }
 
 fn parse_formulation(text: &str) -> Result<Formulation, String> {
@@ -240,61 +466,169 @@ fn time<R, E>(repeats: usize, mut run: impl FnMut() -> Result<R, E>) -> Result<T
     }
 }
 
-/// Everything read from disk. `deformation` is `None` for small strain.
+/// The strain measure of a formulation, over the whole test.
+enum Kinematics {
+    SmallStrain(TimeSeries),
+    LargeDeformation(GradientSeries),
+}
+
+/// Input of the solver.
 struct Input {
-    data: Measurements,
-    deformation: Option<GradientSeries>,
+    coords: Coords,
+    force: Force,
+    kinematics: Kinematics,
+}
+
+impl Input {
+    fn shape(&self) -> ((usize, usize), usize) {
+        match &self.kinematics {
+            Kinematics::SmallStrain(e) => (e.shape, e.ntime()),
+            Kinematics::LargeDeformation(f) => (f.shape, f.ntime()),
+        }
+    }
+
+    /// Uniform tension over the ROI height, with unit virtual displacement.
+    fn uniform_gradient(&self) -> VirtualGradient {
+        let (shape, ntime) = self.shape();
+        VirtualGradient::uniform_tension(shape, ntime, self.coords.calc_roi_height())
+    }
 }
 
 fn load(dataset: &Dataset, formulation: Formulation) -> Result<Input, LoadError> {
     let data = dataset.load()?;
-    let deformation = match formulation {
-        Formulation::SmallStrain => None,
-        Formulation::LargeDeformation => Some(dataset.load_deformation(&data)?),
+    let kinematics = match formulation {
+        Formulation::SmallStrain => Kinematics::SmallStrain(data.strain),
+        Formulation::LargeDeformation => {
+            Kinematics::LargeDeformation(dataset.load_deformation(&data)?)
+        }
     };
-    Ok(Input { data, deformation })
+    Ok(Input {
+        coords: data.coords,
+        force: data.force,
+        kinematics,
+    })
 }
 
-fn prepare(dataset: &Dataset, input: &Input) -> Result<Problem, FastError> {
-    let Input { data, deformation } = input;
-    let fields = [data.uniform_gradient()];
-    let (area, force) = (&data.coords.area, &data.force);
-    match deformation {
-        Some(f) => Problem::large_deformation(dataset.elasticity, f, &fields, area, force),
-        None => Problem::small_strain(dataset.elasticity, &data.strain, &fields, area, force),
+/// `ln V = R ln U R^T`, the strain of the small-strain form. NaN outside.
+fn spatial_log_strain(deformation: &GradientSeries) -> TimeSeries {
+    let (ny, nx) = deformation.shape;
+    let mut out = TimeSeries::new(ny, nx, deformation.ntime());
+    for (f, e) in deformation.time_steps.iter().zip(&mut out.time_steps) {
+        for (y, x) in (0..ny).flat_map(|y| (0..nx).map(move |x| (y, x))) {
+            let (e11, e22, e12) = match Polar::new(f.at_point(y, x)) {
+                Some(Polar {
+                    cos,
+                    sin,
+                    log_stretch: (u11, u22, u12),
+                }) => {
+                    let (c2, s2, cs) = (cos * cos, sin * sin, cos * sin);
+                    (
+                        c2 * u11 + s2 * u22 - 2.0 * cs * u12,
+                        s2 * u11 + c2 * u22 + 2.0 * cs * u12,
+                        cs * (u11 - u22) + (c2 - s2) * u12,
+                    )
+                }
+                None => (f64::NAN, f64::NAN, f64::NAN),
+            };
+            e.set_point(y, x, e11, e22, e12);
+        }
+    }
+    out
+}
+
+/// Deformation gradient, areas and, for small strain, the strain.
+fn fields(
+    raw: &Raw,
+    test: &DisplacementTest,
+    formulation: Formulation,
+) -> Result<Input, DisplacementError> {
+    let (coords, deformation) = specimen_fields(&test.measured, raw.thickness, &raw.gradient)?;
+    let kinematics = match formulation {
+        Formulation::SmallStrain => Kinematics::SmallStrain(spatial_log_strain(&deformation)),
+        Formulation::LargeDeformation => Kinematics::LargeDeformation(deformation),
+    };
+    Ok(Input {
+        coords,
+        force: Force::from_vec(test.force.values.clone()),
+        kinematics,
+    })
+}
+
+/// The input of the solver, and the times to get it.
+struct Loaded {
+    input: Input,
+    load: (f64, f64),
+    /// Only for displacements.
+    fields: Option<(f64, f64)>,
+}
+
+fn read(
+    source: &Source,
+    formulation: Formulation,
+    repeats: usize,
+) -> Result<Loaded, Box<dyn Error>> {
+    match source {
+        Source::Prepared(dataset) => {
+            let loaded = time(repeats, || load(dataset, formulation))?;
+            Ok(Loaded {
+                input: loaded.result,
+                load: (loaded.min, loaded.median),
+                fields: None,
+            })
+        }
+        Source::Displacements(raw) => {
+            let test = time(repeats, || match raw.dataset {
+                Some(dataset) => dataset.load(),
+                None => DisplacementTest::from_folder(&raw.folder),
+            })?;
+            let input = time(repeats, || fields(raw, &test.result, formulation))?;
+            Ok(Loaded {
+                input: input.result,
+                load: (test.min, test.median),
+                fields: Some((input.min, input.median)),
+            })
+        }
     }
 }
 
-fn print_header() {
+fn prepare(elasticity: Elasticity, input: &Input) -> Result<Problem, FastError> {
+    let fields = [input.uniform_gradient()];
+    let (area, force) = (&input.coords.area, &input.force);
+    match &input.kinematics {
+        Kinematics::SmallStrain(e) => Problem::small_strain(elasticity, e, &fields, area, force),
+        Kinematics::LargeDeformation(f) => {
+            Problem::large_deformation(elasticity, f, &fields, area, force)
+        }
+    }
+}
+
+fn print_header(truth: Option<LinearHardeningParams>) {
+    let error = if truth.is_some() { "error" } else { "" };
+    let width = if truth.is_some() { 9 } else { 0 };
     println!(
-        "\n{:<18}{:>10}{:>9}{:>11}{:>9}{:>13}{:>7}{:>9}{:>11}{:>11}",
-        "start (Y0, H)",
-        "Y0",
-        "error",
-        "H",
-        "error",
-        "SSR",
-        "evals",
-        "updates",
-        "min ms",
-        "median ms"
+        "\n{:<18}{:>10}{error:>width$}{:>11}{error:>width$}{:>13}{:>7}{:>9}{:>11}{:>11}",
+        "start (Y0, H)", "Y0", "H", "SSR", "evals", "updates", "min ms", "median ms"
     );
 }
 
 fn print_row(
     start: LinearHardeningParams,
     fit: &Fit,
-    truth: LinearHardeningParams,
+    truth: Option<LinearHardeningParams>,
     (min, median): (f64, f64),
 ) {
-    let percent = |value: f64, truth: f64| format!("{:+.2}%", (value / truth - 1.0) * 100.0);
+    let percent = |value: f64, truth: Option<f64>| {
+        truth.map_or_else(String::new, |truth| {
+            format!("{:>9}", format!("{:+.2}%", (value / truth - 1.0) * 100.0))
+        })
+    };
     println!(
-        "{:<18}{:>10.4}{:>9}{:>11.3}{:>9}{:>13.6}{:>7}{:>9}{:>11.3}{:>11.3}{}",
+        "{:<18}{:>10.4}{}{:>11.3}{}{:>13.6}{:>7}{:>9}{:>11.3}{:>11.3}{}",
         format!("{}, {}", start.y0, start.h),
         fit.params.y0,
-        percent(fit.params.y0, truth.y0),
+        percent(fit.params.y0, truth.map(|t| t.y0)),
         fit.params.h,
-        percent(fit.params.h, truth.h),
+        percent(fit.params.h, truth.map(|t| t.h)),
         fit.ssr,
         fit.evaluations,
         fit.field_updates,
@@ -304,30 +638,68 @@ fn print_row(
     );
 }
 
+fn print_source(raw: &Raw) {
+    let GradientOptions {
+        smoothing, trim, ..
+    } = &raw.gradient;
+    let smoothing = match smoothing {
+        Some(s) => format!(
+            "{} window of {} points, sigma {}",
+            if raw.gradient.spacing == Spacing::Mean {
+                "MATLAB"
+            } else {
+                "centred"
+            },
+            s.window,
+            s.sigma
+        ),
+        None => "none".to_string(),
+    };
+    let trim = trim.as_ref().map_or_else(
+        || "none".to_string(),
+        |t| format!("rows {:?}, columns {:?}", t.rows, t.cols),
+    );
+    println!(
+        "thickness {} mm, smoothing: {smoothing}; trim: {trim}",
+        raw.thickness
+    );
+}
+
 fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     let repeats = options.repeats;
-    let dataset = &options.dataset();
-    let truth = dataset.truth;
+    let source = &options.source;
+    let (elasticity, truth) = (source.elasticity(), source.truth());
 
-    let formulation = options
-        .formulation
-        .unwrap_or_else(|| dataset.default_formulation());
+    let formulation = options.formulation.unwrap_or_else(|| match source {
+        Source::Prepared(dataset) => dataset.default_formulation(),
+        Source::Displacements(_) => Formulation::LargeDeformation,
+    });
 
-    let load = time(repeats, || load(dataset, formulation))?;
-    let input = load.result;
-    let data = &input.data;
-    let prepared = time(repeats, || prepare(dataset, &input))?;
+    let loaded = read(source, formulation, repeats)?;
+    let input = &loaded.input;
+    let prepared = time(repeats, || prepare(elasticity, input))?;
     let problem = prepared.result;
 
-    println!("{}: {}", dataset.name, dataset.description);
+    let description = match source {
+        Source::Prepared(dataset) => Some(dataset.description),
+        Source::Displacements(raw) => raw.description,
+    };
+    println!(
+        "{}: {}",
+        source.name(),
+        description.unwrap_or("raw displacements")
+    );
     println!(
         "{} points x {} steps, ROI height {:.2} mm, E = {}, nu = {}",
         problem.strain().len(),
         problem.strain().ntime(),
-        data.coords.calc_roi_height(),
-        dataset.elasticity.youngs_modulus,
-        dataset.elasticity.poisson_ratio,
+        input.coords.calc_roi_height(),
+        elasticity.youngs_modulus,
+        elasticity.poisson_ratio,
     );
+    if let Source::Displacements(raw) = source {
+        print_source(raw);
+    }
     println!(
         "formulation: {}",
         match formulation {
@@ -335,7 +707,9 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
             Formulation::LargeDeformation => "large deformation",
         }
     );
-    println!("truth: Y0 = {}, H = {} MPa", truth.y0, truth.h);
+    if let Some(truth) = truth {
+        println!("truth: Y0 = {}, H = {} MPa", truth.y0, truth.h);
+    }
     println!(
         "{} threads, {repeats} repeats",
         rayon::current_num_threads()
@@ -350,7 +724,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
                 ..options.sensitivity
             };
             let mesh = time(repeats, || {
-                SensitivityFields::new(&problem, &data.coords, settings)
+                SensitivityFields::new(&problem, &input.coords, settings)
             })?;
             mesh_time = Some((mesh.min, mesh.median));
             println!(
@@ -359,7 +733,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
                 settings.elements, settings.perturbation, settings.scaling_fraction, options.update,
             );
             println!("SSR is scaled, so it has no unit");
-            Some((prepare(dataset, &input)?, mesh.result))
+            Some((prepare(elasticity, input)?, mesh.result))
         }
         None => {
             println!("virtual fields: uniform; SSR in N^2");
@@ -367,7 +741,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         }
     };
 
-    print_header();
+    print_header(truth);
     for &start in &options.starts {
         let lm = LmOptions::default();
         let fit = match &mut sensitivity {
@@ -379,7 +753,13 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         print_row(start, &fit.result, truth, (fit.min, fit.median));
     }
     println!("\n{:<18}{:>11}{:>11}", "", "min ms", "median ms");
-    println!("{:<18}{:>11.3}{:>11.3}", "load", load.min, load.median);
+    println!(
+        "{:<18}{:>11.3}{:>11.3}",
+        "load", loaded.load.0, loaded.load.1
+    );
+    if let Some((min, median)) = loaded.fields {
+        println!("{:<18}{min:>11.3}{median:>11.3}", "F and areas");
+    }
     println!(
         "{:<18}{:>11.3}{:>11.3}",
         "prepare", prepared.min, prepared.median
@@ -390,10 +770,11 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
 
     // FE stress is in the global frame, so it compares with small strain only.
     if formulation == Formulation::SmallStrain
+        && let Source::Prepared(dataset) = source
         && let Some(expected) = dataset.load_fe_stress()?
     {
         let mut history = StressHistory::for_strain(problem.strain());
-        FastVonMises::new(dataset.elasticity, truth)?
+        FastVonMises::new(elasticity, dataset.truth)?
             .stress_into(problem.strain(), &mut history)?;
         let errors = stress_errors(&history.to_time_series(problem.strain()), &expected)?;
         println!("\nstress at the true parameters against FE, MPa");
@@ -404,32 +785,44 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     }
 
     if options.scalar {
-        run_scalar(options, &input)?;
+        run_scalar(options, input)?;
     }
     Ok(())
 }
 
 /// Single runs: each takes seconds.
 fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
-    let Dataset {
-        elasticity, truth, ..
-    } = options.dataset();
-    let data = &input.data;
-    let (strain, field) = match &input.deformation {
-        Some(f) => (
+    let (elasticity, truth) = (options.source.elasticity(), options.source.truth());
+    let coords = &input.coords;
+    // The reference sums over the whole grid, where its stress is zero outside the
+    // specimen, so the area there, NaN from displacements, must be a number.
+    let area = coords.area.mapv(|a| if a.is_finite() { a } else { 0.0 });
+    let coords = &Coords::from_arrays(coords.x.clone(), coords.y.clone(), area);
+    let (strain, field) = match &input.kinematics {
+        Kinematics::LargeDeformation(f) => (
             kinematics::log_strain(f)?.compute_increments(),
-            kinematics::material_virtual_field(f, &data.uniform_gradient())?,
+            kinematics::material_virtual_field(f, &input.uniform_gradient())?,
         ),
-        None => (data.strain.compute_increments(), data.uniform_field()),
+        Kinematics::SmallStrain(e) => {
+            let (ny, nx) = e.shape;
+            let field = create_uniform_c22_virtual_field(
+                ny,
+                nx,
+                e.ntime(),
+                input.force.len(),
+                coords.calc_roi_height(),
+            );
+            (e.compute_increments(), field)
+        }
     };
     let strain = StrainInput::StrainIncr(strain);
     let fields = [field];
     let optimizer = LevenbergMarquardtOptimizer {
-        volume_change: input.deformation.is_some(),
+        volume_change: matches!(input.kinematics, Kinematics::LargeDeformation(_)),
         ..Default::default()
     };
     println!("\nscalar reference, 1 thread, single run");
-    print_header();
+    print_header(truth);
     for &start in &options.starts {
         let mut model = VMPlasticity::with_linear_hardening(
             elasticity.youngs_modulus,
@@ -438,7 +831,7 @@ fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
             start.h,
         );
         let fit = time(1, || {
-            optimizer.optimize(&mut model, &strain, &fields, &data.coords, &data.force)
+            optimizer.optimize(&mut model, &strain, &fields, coords, &input.force)
         })?;
         let result = Fit {
             params: LinearHardeningParams {
