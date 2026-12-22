@@ -13,6 +13,7 @@ pub mod kinematics;
 pub mod loaders;
 pub mod models;
 pub mod optimization;
+pub mod report;
 pub mod vfs;
 
 // Re-export commonly used types

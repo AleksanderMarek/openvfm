@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VFM maps</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.12);
+  --s1: #257de0; --s2: #f47230;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.12);
+    --s1: #338ced; --s2: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px 16px 32px; background: var(--page); color: var(--ink);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 17px; margin: 0 0 2px; }
+h2 { font-size: 14px; margin: 0 0 6px; }
+p { margin: 2px 0; }
+.muted { color: var(--ink2); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
+#head { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: flex-end; margin-bottom: 8px; }
+#head > div:first-child { flex: 1 1 420px; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 1px 10px; text-align: right; }
+th { color: var(--ink2); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+button, select, input { font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 4px; padding: 2px 6px; }
+input[type=number] { width: 7.5em; }
+#stepbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+#step { flex: 1; min-width: 120px; padding: 0; }
+#stepText { min-width: 250px; font-variant-numeric: tabular-nums; }
+#panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.map { position: relative; }
+.map canvas { display: block; width: 100%; }
+.bar { display: block; width: 100%; height: 34px; margin-top: 4px; }
+.readout { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 0; }
+#charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 8px; }
+.chart svg { display: block; width: 100%; height: 190px; overflow: visible; }
+.chart text { fill: var(--ink2); font-size: 11px; }
+.legend span { margin-right: 14px; }
+details { margin-top: 8px; }
+#tables div { max-height: 300px; overflow: auto; }
+</style>
+</head>
+<body>
+<div id="head">
+  <div>
+    <h1 id="title"></h1>
+    <p id="settings"></p>
+    <p id="frame" class="muted"></p>
+  </div>
+  <div>
+    <table id="results"></table>
+    <p id="solver" class="muted"></p>
+  </div>
+</div>
+<div id="stepbar" class="card">
+  <button id="play" type="button">Play</button>
+  <input id="step" type="range" min="1" step="1" aria-label="Load step">
+  <span id="stepText"></span>
+  <span class="muted">← → step, space play</span>
+</div>
+<div id="panels"></div>
+<div id="charts"></div>
+<details class="card" id="tables"><summary>Virtual work as a table</summary><div></div></details>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+};
+const dark = window.matchMedia("(prefers-color-scheme: dark)");
+
+// ---- data ------------------------------------------------------------------
+const bytes = (text) => {
+  const s = atob(text), out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out.buffer;
+};
+const points = new Uint32Array(bytes(D.points));
+const npoints = points.length, ntime = D.force.length;
+const [ny, nx] = D.shape;
+const pointAt = new Int32Array(ny * nx).fill(-1);
+points.forEach((g, i) => { pointAt[g] = i; });
+
+const maps = D.maps.map((m) => ({ ...m, codes: new Uint16Array(bytes(m.data)), data: null }));
+D.maps.forEach((m) => { m.data = ""; });
+// Increments of each total sensitivity; zero at the first step, as in the solver.
+for (const total of maps.filter((m) => m.id.startsWith("sensitivity_"))) {
+  maps.push({ ...total, id: total.id + "_incremental",
+    label: total.label.replace(/total$/, "incremental"), source: total, codes: null });
+}
+maps.sort((a, b) => order(a) - order(b));
+function order(m) {
+  const groups = ["Strain", "Stress", "Plasticity", "Reconstructed", "Virtual", "Stress sensitivity"];
+  let found = 0;
+  groups.forEach((g, i) => { if (m.group.startsWith(g)) found = i; });
+  return found;
+}
+const stepsOf = (m) => (m.source ? ntime : m.lo.length);
+
+/** Values of one map at one load step (0-based), one per valid point. */
+function values(m, t) {
+  const out = new Float64Array(npoints);
+  if (m.source) {
+    if (t === 0) return out;
+    const now = values(m.source, t), before = values(m.source, t - 1);
+    for (let i = 0; i < npoints; i++) out[i] = now[i] - before[i];
+    return out;
+  }
+  const s = m.lo.length === 1 ? 0 : t;
+  const lo = m.lo[s], unit = (m.hi[s] - lo) / 65535, at = s * npoints;
+  for (let i = 0; i < npoints; i++) out[i] = lo + m.codes[at + i] * unit;
+  return out;
+}
+
+// ---- colour ranges ---------------------------------------------------------
+const CLIP = 0.005; // share of the values left outside a robust range, per end
+const cache = new Map();
+
+/** [low, high] of a map over `steps`. Robust: at each step, at most the share
+ *  CLIP of the points lies outside, at either end. */
+function rangeOf(m, steps, robust) {
+  let min = Infinity, max = -Infinity, low = Infinity, high = -Infinity;
+  for (const t of steps) {
+    const v = values(m, t);
+    for (let i = 0; i < v.length; i++) {
+      if (v[i] < min) min = v[i];
+      if (v[i] > max) max = v[i];
+    }
+    if (robust) {
+      if (m.signed) v.forEach((x, i) => { v[i] = Math.abs(x); });
+      v.sort();
+      high = Math.max(high, v[Math.round((1 - CLIP) * (v.length - 1))]);
+      low = Math.min(low, v[Math.round(CLIP * (v.length - 1))]);
+    }
+  }
+  if (!robust) { low = min; high = max; }
+  if (m.signed) {
+    let a = robust ? high : Math.max(Math.abs(min), Math.abs(max));
+    // A map which is zero almost everywhere still needs a scale.
+    if (!(a > 0)) a = Math.max(Math.abs(min), Math.abs(max)) || 1;
+    return [-a, a];
+  }
+  // Plastic strain starts at zero.
+  if (m.id === "peeq") low = 0;
+  if (!(high > low)) high = max > low ? max : low + (Math.abs(low) || 1);
+  return [low, high];
+}
+
+function colourRange(panel, t) {
+  const m = panel.map, mode = panel.mode.value;
+  if (mode === "typed") {
+    let lo = Number.parseFloat(panel.low.value), hi = Number.parseFloat(panel.high.value);
+    if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) return [lo, hi];
+    return panel.last;
+  }
+  const robust = mode.startsWith("robust");
+  if (mode.endsWith("step")) return rangeOf(m, [t], robust);
+  const key = m.id + mode;
+  if (!cache.has(key)) cache.set(key, rangeOf(m, [...Array(stepsOf(m)).keys()], robust));
+  return cache.get(key);
+}
+
+// ---- colour scales ---------------------------------------------------------
+// The same in light and dark mode, so that pictures compare.
+const COLOURS = {
+  signed: ["#0e3d7e", "#2370cd", "#6aabf1", "#b6d5f8", "#eeeeee", "#f7c0bf", "#ee7072", "#c52f31", "#741416"],
+  positive: ["#e8f2fe", "#b6d5f8", "#6aabf1", "#257de0", "#1757ac", "#0a2c5c"],
+  above: "#f2a600", below: "#00b894",
+};
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+function table(stops) {
+  const colours = stops.map(rgb);
+  return Array.from({ length: 512 }, (_, i) => {
+    const x = (i / 511) * (colours.length - 1), k = Math.min(Math.floor(x), colours.length - 2), f = x - k;
+    return colours[k].map((c, j) => Math.round(c + f * (colours[k + 1][j] - c)));
+  });
+}
+
+// ---- geometry --------------------------------------------------------------
+const cellW = Math.abs(D.xAxis[1]), cellH = Math.abs(D.yAxis[1]);
+let c0 = nx, c1 = 0, r0 = ny, r1 = 0;
+for (const g of points) {
+  const r = Math.floor(g / nx), c = g % nx;
+  c0 = Math.min(c0, c); c1 = Math.max(c1, c); r0 = Math.min(r0, r); r1 = Math.max(r1, r);
+}
+const cols = c1 - c0 + 1, rows = r1 - r0 + 1;
+const flipX = D.xAxis[1] < 0, flipY = D.yAxis[1] > 0; // X to the right, Y upwards
+const screenCol = (c) => (flipX ? c1 - c : c - c0);
+const screenRow = (r) => (flipY ? r1 - r : r - r0);
+const coordinate = (axis, i) => axis[0] + axis[1] * i;
+const MARGIN = { left: 42, right: 8, top: 6, bottom: 30 };
+const fmt = (v) => {
+  if (v === 0) return "0";
+  const a = Math.abs(v);
+  return a >= 1e5 || a < 1e-3
+    ? v.toExponential(3).replace(/\.?0+e/, "e")
+    : Number(v.toPrecision(5)).toString();
+};
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function ticks(min, max, count) {
+  const raw = (max - min) / count, base = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * base).find((s) => s >= raw);
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9 * step; v += step) out.push(Number(v.toPrecision(12)));
+  return out;
+}
+
+function fitCanvas(canvas, width, height) {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  canvas.style.height = height + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return ctx;
+}
+
+// ---- panels ----------------------------------------------------------------
+let step = ntime - 1;
+let hover = null; // [row, column] of the grid
+const panels = [];
+
+function makePanel(initial) {
+  const choice = el("select", { "aria-label": "Map" });
+  const groups = new Map();
+  for (const m of maps) {
+    if (!groups.has(m.group)) groups.set(m.group, el("optgroup", { label: m.group }));
+    groups.get(m.group).append(el("option", { value: m.id }, m.label));
+  }
+  choice.append(...groups.values());
+  choice.value = initial;
+  const mode = el("select", { "aria-label": "Colour range" },
+    el("option", { value: "robust-all" }, "All steps, robust"),
+    el("option", { value: "full-all" }, "All steps, min–max"),
+    el("option", { value: "robust-step" }, "This step, robust"),
+    el("option", { value: "full-step" }, "This step, min–max"),
+    el("option", { value: "typed" }, "Typed range"));
+  const low = el("input", { type: "number", step: "any", "aria-label": "Range low" });
+  const high = el("input", { type: "number", step: "any", "aria-label": "Range high" });
+  const mark = el("input", { type: "checkbox" });
+  mark.checked = true;
+  const canvas = el("canvas"), overlay = el("canvas"), bar = el("canvas", { class: "bar" });
+  overlay.style.position = "absolute";
+  overlay.style.left = overlay.style.top = "0";
+  const readout = el("div", { class: "readout" }), clipped = el("div", { class: "muted" });
+  const panel = { choice, mode, low, high, mark, canvas, overlay, bar, readout, clipped,
+    image: el("canvas"), map: maps.find((m) => m.id === initial), last: [-1, 1], shown: null };
+  $("panels").append(el("div", { class: "card" },
+    el("div", { class: "controls" }, choice, mode, low, high, el("label", {}, mark, " mark clipped")),
+    el("div", { class: "map" }, canvas, overlay), bar, readout, clipped));
+  panels.push(panel);
+
+  choice.onchange = () => {
+    panel.map = maps.find((m) => m.id === choice.value);
+    if (mode.value === "typed") mode.value = "robust-all";
+    draw(panel);
+  };
+  mode.onchange = () => {
+    if (mode.value === "typed") { low.value = panel.last[0]; high.value = panel.last[1]; }
+    draw(panel);
+  };
+  for (const input of [low, high]) input.oninput = () => { mode.value = "typed"; draw(panel); };
+  mark.onchange = () => draw(panel);
+  overlay.onmousemove = (e) => {
+    const box = overlay.getBoundingClientRect();
+    const col = Math.floor((e.clientX - box.left - MARGIN.left) / panel.scaleX);
+    const row = Math.floor((e.clientY - box.top - MARGIN.top) / panel.scaleY);
+    hover = col >= 0 && col < cols && row >= 0 && row < rows
+      ? [flipY ? r1 - row : r0 + row, flipX ? c1 - col : c0 + col] : null;
+    panels.forEach(showHover);
+  };
+  overlay.onmouseleave = () => { hover = null; panels.forEach(showHover); };
+}
+
+function draw(panel) {
+  const m = panel.map, width = panel.canvas.parentElement.clientWidth;
+  const v = values(m, step);
+  const [lo, hi] = colourRange(panel, step);
+  panel.last = [lo, hi];
+  panel.shown = v;
+  if (panel.mode.value !== "typed") {
+    panel.low.value = fmt(lo);
+    panel.high.value = fmt(hi);
+  }
+  const colours = COLOURS, lut = table(m.signed ? colours.signed : colours.positive);
+  const above = rgb(colours.above), below = rgb(colours.below);
+
+  // One pixel per grid point, then scaled to millimetres.
+  panel.image.width = cols;
+  panel.image.height = rows;
+  const small = panel.image.getContext("2d"), pixels = small.createImageData(cols, rows);
+  // Quantisation must not count as being outside a full range.
+  const slack = (hi - lo) * 2e-5;
+  let nAbove = 0, nBelow = 0, min = Infinity, max = -Infinity;
+  for (let i = 0; i < npoints; i++) {
+    const g = points[i], x = v[i];
+    min = Math.min(min, x); max = Math.max(max, x);
+    let c = lut[Math.max(0, Math.min(511, Math.round(((x - lo) / (hi - lo)) * 511)))];
+    if (x > hi + slack) { nAbove++; if (panel.mark.checked) c = above; }
+    else if (x < lo - slack) { nBelow++; if (panel.mark.checked) c = below; }
+    const at = 4 * (screenRow(Math.floor(g / nx)) * cols + screenCol(g % nx));
+    pixels.data.set(c, at);
+    pixels.data[at + 3] = 255;
+  }
+  small.putImageData(pixels, 0, 0);
+
+  // The same number of pixels per mm in both directions.
+  const widthMm = cols * cellW, heightMm = rows * cellH;
+  const scale = Math.min((width - MARGIN.left - MARGIN.right) / widthMm, (window.innerHeight * 0.62) / heightMm);
+  const w = widthMm * scale, h = heightMm * scale;
+  panel.scaleX = w / cols;
+  panel.scaleY = h / rows;
+  const total = h + MARGIN.top + MARGIN.bottom;
+  const ctx = fitCanvas(panel.canvas, width, total);
+  panel.overlay.style.width = width + "px";
+  fitCanvas(panel.overlay, width, total);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(panel.image, MARGIN.left, MARGIN.top, w, h);
+
+  ctx.strokeStyle = css("--axis");
+  ctx.fillStyle = css("--ink2");
+  ctx.font = "11px system-ui, sans-serif";
+  const x0 = coordinate(D.xAxis, flipX ? c1 : c0) - cellW / 2;
+  const y0 = coordinate(D.yAxis, flipY ? r0 : r1) - cellH / 2;
+  ctx.beginPath();
+  ctx.moveTo(MARGIN.left - 3, MARGIN.top);
+  ctx.lineTo(MARGIN.left - 3, MARGIN.top + h + 3);
+  ctx.lineTo(MARGIN.left + w, MARGIN.top + h + 3);
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const t of ticks(x0, x0 + widthMm, 7)) {
+    const x = MARGIN.left + (t - x0) * scale;
+    ctx.moveTo(x, MARGIN.top + h + 3); ctx.lineTo(x, MARGIN.top + h + 7);
+    ctx.fillText(t, x, MARGIN.top + h + 8);
+  }
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const t of ticks(y0, y0 + heightMm, 5)) {
+    const y = MARGIN.top + h - (t - y0) * scale;
+    ctx.moveTo(MARGIN.left - 3, y); ctx.lineTo(MARGIN.left - 7, y);
+    ctx.fillText(t, MARGIN.left - 9, y);
+  }
+  ctx.stroke();
+  ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+  ctx.fillText("X, mm", MARGIN.left + w, total);
+  ctx.save();
+  ctx.translate(10, MARGIN.top + h / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("Y, mm", 0, 0);
+  ctx.restore();
+
+  drawBar(panel, lut, lo, hi, width);
+  panel.clipped.replaceChildren(`This step: min ${fmt(min)}, max ${fmt(max)} ${m.unit}. `);
+  if (nAbove || nBelow) {
+    const swatch = (colour) => el("span", { class: "swatch", style: `background:${colour}` });
+    if (panel.mark.checked) {
+      panel.clipped.append("Outside the range: ", swatch(colours.above), `${nAbove} above, `,
+        swatch(colours.below), `${nBelow} below.`);
+    } else {
+      panel.clipped.append(`Outside the range: ${nAbove} above, ${nBelow} below (drawn as the end colours).`);
+    }
+  }
+  showHover(panel);
+}
+
+function drawBar(panel, lut, lo, hi, width) {
+  const ctx = fitCanvas(panel.bar, width, 34);
+  const left = MARGIN.left, w = width - left - 90;
+  for (let i = 0; i < 256; i++) {
+    ctx.fillStyle = `rgb(${lut[2 * i]})`;
+    ctx.fillRect(left + (i * w) / 256, 2, w / 256 + 1, 12);
+  }
+  ctx.fillStyle = css("--ink2");
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textBaseline = "top";
+  for (let i = 0; i <= 4; i++) {
+    ctx.textAlign = i === 0 ? "left" : i === 4 ? "right" : "center";
+    ctx.fillText(fmt(Number((lo + ((hi - lo) * i) / 4).toPrecision(3))), left + (w * i) / 4, 18);
+  }
+  ctx.textAlign = "left";
+  ctx.fillText(panel.map.unit, left + w + 8, 3);
+}
+
+function showHover(panel) {
+  const ctx = panel.overlay.getContext("2d");
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, panel.overlay.width, panel.overlay.height);
+  ctx.restore();
+  if (!hover) { panel.readout.textContent = "Point at the map to read values."; return; }
+  const [row, col] = hover;
+  const x = MARGIN.left + screenCol(col) * panel.scaleX, y = MARGIN.top + screenRow(row) * panel.scaleY;
+  ctx.strokeStyle = css("--ink");
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x - 2, y - 2, panel.scaleX + 4, panel.scaleY + 4);
+  const i = pointAt[row * nx + col];
+  panel.readout.textContent =
+    `X ${coordinate(D.xAxis, col).toFixed(3)} mm, Y ${coordinate(D.yAxis, row).toFixed(3)} mm, ` +
+    `row ${row + 1}, column ${col + 1}: ` +
+    (i < 0 ? "no data" : `${fmt(panel.shown[i])} ${panel.map.unit}`);
+}
+
+// ---- virtual work ----------------------------------------------------------
+const scaled = D.fields !== "uniform";
+const workUnit = scaled ? "scaled, no unit" : "N mm";
+const SVG = "http://www.w3.org/2000/svg";
+const svg = (tag, attrs, text) => {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const charts = [];
+
+function makeChart(title, series) {
+  const legend = el("div", { class: "legend muted" });
+  if (series.length > 1) {
+    for (const s of series) {
+      legend.append(el("span", {}, el("span", { class: "swatch", style: `background:var(${s.colour})` }), s.name));
+    }
+  }
+  const root = svg("svg", { role: "img", "aria-label": title });
+  const readout = el("div", { class: "readout muted" });
+  $("charts").append(el("div", { class: "card chart" }, el("h2", {}, title), legend, root, readout));
+  const chart = { root, readout, series, at: null };
+  charts.push(chart);
+  const stepAt = (e) => {
+    const box = root.getBoundingClientRect();
+    const t = Math.round(((e.clientX - box.left - 62) / (box.width - 74)) * (ntime - 1));
+    return Math.max(0, Math.min(ntime - 1, t));
+  };
+  root.addEventListener("mousemove", (e) => { chart.at = stepAt(e); drawChart(chart); });
+  root.addEventListener("mouseleave", () => { chart.at = null; drawChart(chart); });
+  root.addEventListener("click", (e) => setStep(stepAt(e)));
+}
+
+function drawChart(chart) {
+  const width = chart.root.clientWidth, height = 190;
+  const left = 62, right = 12, top = 8, bottom = 30;
+  const all = chart.series.flatMap((s) => s.values);
+  let min = Math.min(0, ...all), max = Math.max(0, ...all);
+  if (min === max) max = 1;
+  const marks = ticks(min, max, 4);
+  const x = (t) => left + (t / Math.max(1, ntime - 1)) * (width - left - right);
+  const y = (v) => top + ((max - v) / (max - min)) * (height - top - bottom);
+  chart.root.replaceChildren();
+  const line = (x1, y1, x2, y2, stroke, extra = {}) =>
+    chart.root.append(svg("line", { x1, y1, x2, y2, stroke: `var(${stroke})`, ...extra }));
+  for (const v of marks) {
+    line(left, y(v), width - right, y(v), v === 0 ? "--axis" : "--grid");
+    chart.root.append(svg("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, fmt(v)));
+  }
+  for (const t of [1, ...ticks(1, ntime, 8).filter((t) => t > 1)]) {
+    chart.root.append(svg("text", { x: x(t - 1), y: height - 16, "text-anchor": "middle" }, t));
+  }
+  chart.root.append(svg("text", { x: width - right, y: height - 2, "text-anchor": "end" }, "load step"));
+  line(x(step), top, x(step), height - bottom, "--ink2", { "stroke-dasharray": "3 3" });
+  for (const s of chart.series) {
+    chart.root.append(svg("polyline", { fill: "none", stroke: `var(${s.colour})`, "stroke-width": 2,
+      "stroke-dasharray": s.dash || "none", points: s.values.map((v, t) => `${x(t)},${y(v)}`).join(" ") }));
+  }
+  const t = chart.at ?? step;
+  if (chart.at !== null) line(x(t), top, x(t), height - bottom, "--axis");
+  for (const s of chart.series) {
+    chart.root.append(svg("circle", { cx: x(t), cy: y(s.values[t]), r: 4, fill: `var(${s.colour})`,
+      stroke: "var(--surface)", "stroke-width": 2 }));
+  }
+  chart.readout.textContent = `Step ${t + 1}: ` +
+    chart.series.map((s) => `${s.name} ${fmt(s.values[t])}`).join(", ");
+}
+
+// ---- page ------------------------------------------------------------------
+const large = D.formulation === "large";
+const fieldText = { uniform: "uniform virtual field",
+  total: "sensitivity-based virtual fields (total sensitivity)",
+  incremental: "sensitivity-based virtual fields (incremental sensitivity)" }[D.fields];
+document.title = `VFM maps: ${D.dataset}`;
+$("title").textContent = `${D.dataset}: ${D.description}`;
+$("settings").textContent =
+  `${large ? "Large deformation" : "Small strain"}, ${fieldText}, E = ${D.E} MPa, nu = ${D.nu}, ` +
+  `dX = ${D.dx}, ${npoints} points, ${ntime} load steps`;
+$("frame").textContent = (large
+  ? "Strain is ln U and stress is Cauchy stress, both in the material frame, which turns with the rotation R. " +
+    "Virtual strain is sym(Rᵀ G F⁻¹ R) in the same frame. Axes 1, 2 are X, Y of the undeformed specimen. "
+  : "Small-strain formulation: strain, stress and virtual strain in the specimen axes, 1 = X, 2 = Y. ") +
+  "Shear 12 is the tensor component. Maps are on the undeformed specimen; stress, sensitivity and work are at the identified parameters.";
+{
+  const rows = [el("tr", {}, ...["", "identified", "true", "error"].map((h) => el("th", {}, h)))];
+  ["Y0, MPa", "H, MPa"].forEach((name, k) => {
+    const found = D.identified[k], truth = D.truth[k];
+    const error = (found / truth - 1) * 100;
+    rows.push(el("tr", {}, el("td", {}, name), el("td", {}, found.toFixed(3)), el("td", {}, String(truth)),
+      el("td", {}, `${error >= 0 ? "+" : ""}${error.toFixed(2)}%`)));
+  });
+  $("results").append(...rows);
+  $("solver").textContent =
+    `${D.converged ? "Converged" : "NOT CONVERGED"} from (${D.start.join(", ")}) in ${D.evaluations} evaluations` +
+    (scaled ? `, ${D.fieldUpdates} field updates` : "") +
+    `; ${D.fitMs.toFixed(1)} ms, fastest of ${D.runs}. Sum of squared residuals ${fmt(D.ssr)}` +
+    (scaled ? " (scaled)." : " N².");
+}
+
+D.work.forEach((w) => {
+  makeChart(`Virtual work, ${w.label} (${workUnit})`, [
+    { name: "internal", values: w.internal, colour: "--s1" },
+    { name: "external", values: w.external, colour: "--s2", dash: "6 4" },
+  ]);
+  makeChart(`Residual, internal − external, ${w.label} (${workUnit})`,
+    [{ name: "residual", values: w.residual, colour: "--s1" }]);
+});
+{
+  const head = ["step", "force, N", ...D.work.flatMap((w) =>
+    ["internal", "external", "residual"].map((k) => `${k}, ${w.label}`))];
+  const body = D.force.map((f, t) => el("tr", {}, ...[t + 1, fmt(f),
+    ...D.work.flatMap((w) => [w.internal[t], w.external[t], w.residual[t]].map(fmt))]
+    .map((v) => el("td", {}, String(v)))));
+  $("tables").lastElementChild.append(el("table", {}, el("tr", {}, ...head.map((h) => el("th", {}, h))), ...body));
+}
+
+makePanel(scaled ? "virtual_0_22" : "stress_22");
+makePanel(scaled ? `sensitivity_Y0_22${D.fields === "incremental" ? "_incremental" : ""}` : "peeq");
+
+function setStep(t) {
+  step = Math.max(0, Math.min(ntime - 1, t));
+  $("step").value = step + 1;
+  $("stepText").textContent = `Load step ${step + 1} of ${ntime}, force ${fmt(D.force[step])} N`;
+  panels.forEach(draw);
+  charts.forEach(drawChart);
+}
+
+let timer = null;
+function play(on) {
+  if (timer) clearInterval(timer);
+  timer = null;
+  $("play").textContent = on ? "Pause" : "Play";
+  if (!on) return;
+  if (step === ntime - 1) setStep(0);
+  timer = setInterval(() => {
+    if (step === ntime - 1) play(false); else setStep(step + 1);
+  }, 150);
+}
+$("play").onclick = () => play(!timer);
+$("step").max = ntime;
+$("step").oninput = (e) => setStep(Number(e.target.value) - 1);
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey || e.target.type === "number") return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    setStep(step + (e.key === "ArrowRight" ? 1 : -1));
+  } else if (e.key === " " && !["BUTTON", "SELECT", "INPUT", "SUMMARY"].includes(e.target.tagName)) {
+    e.preventDefault();
+    play(!timer);
+  }
+});
+window.addEventListener("resize", () => setStep(step));
+dark.addEventListener("change", () => setStep(step));
+setStep(step);
+</script>
+</body>
+</html>
