@@ -163,10 +163,10 @@ Parameters found, E = 205000, small strain. Every fit from 35 starts (Y0 from 20
 | incremental | 0.3 | 533 / 10171 | -0.0010, +0.009 | +0.099 ± 0.0172 | -0.52 ± 0.123 | +7.83 ± 0.105 | -34.0 ± 0.73 |
 | incremental | 0.5 | 814 / 10171 | -0.0016, +0.013 | +0.075 ± 0.0152 | -0.35 ± 0.109 | +7.51 ± 0.115 | -31.8 ± 0.79 |
 
-- Noise causes bias far more than scatter. Ten times the noise gives 40 to 170 times the bias, for the uniform field too. A likely cause is that noise between load steps acts as real strain increments and accumulates plastic strain (200 microstrain is 41 MPa of elastic stress); this was not tested.
+- Noise causes bias far more than scatter. Ten times the noise gives 40 to 170 times the bias, for the uniform field too. A likely cause is that noise between load steps acts as real strain increments and accumulates plastic strain (200 microstrain is 41 MPa of elastic stress). Tested below, under "How noise causes bias".
 - With dX = 0.15 at 200 microstrain, total sensitivity has less bias and scatter than the uniform field, and incremental sensitivity more, above all in H.
 - A smaller dX does activate fewer points for Y0 with incremental sensitivity (814 to 349 per step), though not steadily, but it did **not** make the fits more sensitive to noise: scatter is smallest at the smallest dX. For H the sensitivity is almost proportional to dX, so the active points do not change.
-- A possible reason: one elastic load step here adds about 46 MPa, more than the window dX Y0 of 31.5 MPa at dX = 0.15, so most points cross the window within a step or two whatever dX is. With finer load steps dX should matter more. Not tested.
+- A possible reason: one elastic load step here adds about 46 MPa, more than the window dX Y0 of 31.5 MPa at dX = 0.15, so most points cross the window within a step or two whatever dX is. With finer load steps dX should matter more, which it does: see "How noise causes bias".
 - At 200 microstrain, 12 of the 360 incremental fits do not reach the step tolerance of 1e-6; all reach 1e-4 and are included. In the two such fits examined, the identification alternates between two parameter sets about 1e-5 apart.
 
 ## Sensitivity-based virtual fields with large deformation
@@ -203,6 +203,8 @@ A Python copy of the MATLAB scheme, with its differences from this code switched
 
 ### Which E fits `full_data`
 
+Settled since: the FE displacements behind the images show E = 200500, see "The FE model behind the images has E = 200500".
+
 | Fields | E | Y0 | H | Residual over external work, field of Y0 / of H |
 |---|---|---|---|---|
 | uniform | 200500 | 211.299 | 1491.64 | 1.65e-3 |
@@ -225,3 +227,201 @@ Internal over external work at the fitted parameters. Sensitivity is zero in ste
 - The parameters say otherwise: H is closer to 1600 with 205000 for all fields. Y0 is closer with 205000 for uniform and total, and with 200500 for incremental.
 - An error of about 1% in strain, area or force shifts the balance of the elastic steps like an error in E, and the strain comes from DIC, so this does not show which E made the data.
 - Incremental fields are by far the most sensitive to E: 4500 MPa moves H by 136 MPa, against 11 for total and 33 for uniform. At 202500 they give 209.97 / 1524.8. The good H at 205000 may therefore be two errors which cancel.
+
+## Displacements from the images
+
+2026-12-22, `scripts/dic`: pyvale 2026.11.2 with the settings of the MatchID job (subset 21, step 8, quadratic, bicubic spline, Gaussian prefilter of 5 pixels, for which pyvale's sigma of 1 was assumed). ZNSSD stands in for MatchID's ANSSD; both ignore brightness and contrast. 50 images take 190 to 210 s on 3 threads, on a busy machine and with writing the CSVs.
+
+- The 50 load steps are images 2 to 51, correlated with image 0. Image 1 is the undeformed model. One pixel is 0.020225 mm; `X` and `Y` are pixel positions times that, so `Y` points **down** the image, and so does `Uy`.
+- `scripts/dic/fe_displacements.py` gives the displacements of the FE model behind the images, on the same points.
+
+Differences on the clean images in pixels, over all 50 steps. Edge points miss at least one of eight neighbours.
+
+| Pair | Component | Interior bias | RMS | Max | Edge RMS | Max |
+|---|---|---|---|---|---|---|
+| pyvale - MatchID | Ux | -0.00001 | 0.0036 | 0.064 | 0.024 | 0.32 |
+| | Uy | 0.00000 | 0.0033 | 0.038 | 0.021 | 0.29 |
+| pyvale - FE | Ux | -0.00002 | 0.0043 | 0.062 | 0.027 | 0.41 |
+| | Uy | -0.00004 | 0.0054 | 0.055 | 0.024 | 0.38 |
+| MatchID - FE | Ux | 0.00000 | 0.0054 | 0.072 | 0.015 | 0.32 |
+| | Uy | -0.00004 | 0.0064 | 0.064 | 0.016 | 0.33 |
+
+pyvale is a little closer to the FE model inside, MatchID on the 710 edge points. With the MATLAB smoothing and E = 205000, the uniform field in large deformation gives Y0 = 210.68, H = 1522.0 from pyvale and 210.53, 1527.7 from MatchID.
+
+### The FE model behind the images has E = 200500
+
+Uniform field, large deformation, on the FE displacements without smoothing:
+
+| E | 199500 | 200000 | 200500 | 201000 | 202000 | 205000 |
+|---|---|---|---|---|---|---|
+| Y0 | 210.26 | 210.17 | **210.07** | 209.98 | 209.81 | 209.30 |
+| H | 1587.4 | 1591.8 | **1596.2** | 1600.6 | 1609.1 | 1633.7 |
+| SSR, N² | 2071 | 568 | **65** | 554 | 4477 | 38967 |
+
+A separate calculation at the integration points of the Abaqus mesh, without the DIC grid, gives 209.90 / 1597.7 and 73 N² with 200500, and 208.94 / 1644.2 and 39600 N² with 205000.
+
+E = 200500, the value in the Abaqus input, fits the force 600 times better than 205000 and returns the true parameters. So the tables below, with E = 205000 to compare with the reports, contain a systematic error, which partly cancels that of smoothing.
+
+### Smoothing alone biases H
+
+`fe` is free of measurement noise, so its error at a given width comes from smoothing (and, at 205000, from E). Uniform field, large deformation, centred window:
+
+| Sigma, points | fe, E = 200500: Y0, H | fe, E = 205000 | pyvale, clean, E = 205000 |
+|---|---|---|---|
+| none | 210.07, 1596.2 | 209.30, 1633.7 | 222.50, 1194.2 |
+| 1 | 209.92, 1574.8 | 209.12, 1613.1 | 210.86, 1554.0 |
+| 2 | 211.15, 1501.8 | 210.38, 1538.7 | 210.73, 1518.4 |
+| 3 | 212.73, 1411.9 | 212.00, 1446.8 | 212.04, 1442.9 |
+| 4 | 214.13, 1323.8 | 213.44, 1357.0 | 213.25, 1364.3 |
+
+At the sigma of 2 used so far, most of the missing H is the effect of smoothing, not of noise.
+
+### Noise of the images
+
+The noise in `noise1pc` has a standard deviation of 1.9 to 2.0 grey levels and grows with brightness (1.1 below grey level 20, 2.6 above 120). **It is the same pattern in every image, fixed to the pixels**: in a window of 500 x 450 pixels, the noise of images 2, 3, 10, 30 and 51 correlates with that of image 1 at 0.86 at the same pixel, and at 0.03 or less along the material once this has moved 2 pixels. Image 0 against the clean image 0 also shows an apparent displacement which varies smoothly (mean 0.031 pixels in y, RMS of the smooth part 0.019 in x). Added independent noise would not do that; the source of the pattern is not recorded.
+
+Displacement noise therefore starts at 0.006 pixels, where reference and image share their noise, and grows to 0.025 as points move over the pattern. From one step to the next it hardly changes (correlation up to 0.97). For comparison, `independent` below is noise with the same dependence on brightness, but drawn anew for every image, the reference included (`correlate.py --noise 0.95 0.039 1` on the clean images).
+
+Noise minus clean, in pixels, interior points. `Constant` is the mean over the load steps.
+
+| Images | Component | Bias | RMS | Constant | Varying |
+|---|---|---|---|---|---|
+| `noise1pc` | Ux | -0.0007 | 0.0218 | 0.0177 | 0.0129 |
+| | Uy | -0.0257 | 0.0356 | 0.0309 | 0.0177 |
+| independent | Ux | +0.0001 | 0.0171 | 0.0122 | 0.0119 |
+| | Uy | +0.0002 | 0.0154 | 0.0110 | 0.0108 |
+
+Strain noise, RMS in microstrain for e11, e22, e12 at all points. `Step to step` is the RMS change between steps over sqrt(2): the part which is independent from step to step.
+
+| Sigma, points | `noise1pc` | step to step | independent | step to step |
+|---|---|---|---|---|
+| none | 1480, 1421, 1024 | 404, 382, 273 | 1618, 1448, 1057 | 1143, 1021, 752 |
+| 1 | 449, 459, 320 | 119, 115, 83 | 485, 430, 321 | 341, 308, 229 |
+| 1.5 | 239, 273, 175 | 62, 61, 43 | 254, 226, 168 | 177, 161, 119 |
+| 2 | 148, 201, 111 | 37, 38, 26 | 152, 136, 100 | 106, 96, 71 |
+| 3 | 81, 155, 65 | 18, 20, 12 | 71, 64, 46 | 49, 44, 33 |
+| 4 | 61, 139, 50 | 10, 14, 7 | 41, 37, 26 | 28, 25, 19 |
+| 6 | 50, 122, 41 | 5, 10, 4 | 19, 17, 12 | 13, 11, 9 |
+
+The smooth part of the `noise1pc` pattern is why its strain noise stops falling with wider windows.
+
+### Identification from the images
+
+`cargo run --release --example dic_study`. E = 205000, dX = 0.15, centred window, Y0 and H. One realisation of each kind of noise.
+
+| Sigma | Images | Uniform, large | Uniform, small | Total, small | Incremental, small |
+|---|---|---|---|---|---|
+| none | clean | 222.50, 1194 | 222.52, 960 | 220.33, 1031 | not converged |
+| | `noise1pc` | 269.73, 625 | 269.55, 404 | 252.71, 978 | not converged |
+| | independent | not converged | not converged | 367.61, 887 | not converged |
+| 1 | clean | 210.86, 1554 | 210.93, 1310 | 210.73, 1308 | 209.88, 1205 |
+| | `noise1pc` | 218.69, 1366 | 218.72, 1125 | 216.24, 1207 | 218.40, 869 |
+| | independent | 244.94, 807 | 244.87, 585 | 239.09, 829 | not converged |
+| 1.5 | clean | 210.24, 1553 | 210.32, 1309 | 209.90, 1313 | 207.75, 1384 |
+| | `noise1pc` | 212.40, 1508 | 212.47, 1264 | 211.09, 1302 | 210.90, 1243 |
+| | independent | 220.90, 1252 | 220.92, 1015 | 218.38, 1118 | 221.73, 803 |
+| 2 | clean | 210.73, 1518 | 210.80, 1274 | 209.85, 1300 | 207.72, 1385 |
+| | `noise1pc` | 211.38, 1513 | 211.45, 1269 | 209.96, 1311 | 209.25, 1309 |
+| | independent | 214.52, 1406 | 214.57, 1165 | 212.75, 1230 | 213.11, 1132 |
+| 3 | clean | 212.04, 1443 | 212.10, 1200 | 210.15, 1258 | 208.50, 1318 |
+| | `noise1pc` | 212.04, 1454 | 212.10, 1211 | 209.83, 1277 | 209.26, 1275 |
+| | independent | 212.79, 1423 | 212.85, 1180 | 210.72, 1244 | 209.39, 1265 |
+| 4 | clean | 213.25, 1364 | 213.30, 1123 | 210.18, 1226 | 208.83, 1264 |
+| | `noise1pc` | 213.11, 1378 | 213.16, 1136 | 209.82, 1244 | 209.43, 1229 |
+| | independent | 213.54, 1356 | 213.58, 1115 | 210.41, 1219 | 209.10, 1242 |
+| 6 | clean | 214.76, 1236 | 214.78, 998 | 209.51, 1191 | 208.29, 1212 |
+| | `noise1pc` | 214.49, 1253 | 214.52, 1015 | 209.16, 1208 | 208.75, 1185 |
+| | independent | 214.86, 1232 | 214.88, 995 | 209.60, 1188 | 208.45, 1200 |
+
+- With the MATLAB smoothing, noise moves the uniform large-deformation fit from (210.68, 1522.0) to (211.36, 1515.9) for `noise1pc`, but to (214.54, 1407.0) for independent noise of the same strain amplitude. How the noise changes between steps matters more than its size.
+- `noise1pc` understates the effect of camera noise, which is mostly independent between images.
+- From sigma 3 on, either noise changes H by at most 4%, while smoothing has already removed 10 to 25% of it with the uniform field.
+- Total sensitivity changes least with smoothing. Small strain biases H by about 240 MPa on this dataset whatever the noise.
+
+## How noise causes bias
+
+2026-12-22, `exact_linear`, small strain, `cargo run --release --example noise_study -- <part> <draws> <microstrain>`.
+
+### Noise with and without changes between steps
+
+200 microstrain, 20 draws. Error ± standard deviation in % of the truth, for Y0, H. Plastic strain is the mean at the last step.
+
+| History | Noise | Plastic strain, % | Uniform | Total | Incremental |
+|---|---|---|---|---|---|
+| 50 steps | none | 2.3444 | -0.01, -0.09 | 0.00, 0.00 | 0.00, -0.02 |
+| | independent | 2.3969 | +7.43 ± 0.03, -22.8 ± 0.2 | +6.48 ± 0.02, -17.2 ± 0.2 | +7.78 ± 0.07, -33.6 ± 0.4 |
+| | constant | 2.3467 | +2.27 ± 0.10, -15.1 ± 0.6 | +1.14 ± 0.05, -6.8 ± 0.2 | +4.62 ± 0.12, -33.2 ± 0.8 |
+| smoothed over time, sigma 1 step | none | 2.3444 | 0.00, -0.19 | -0.08, +0.46 | -2.94, +21.3 |
+| | independent | 2.3557 | +1.21 ± 0.03, -3.6 ± 0.2 | +0.84 ± 0.01, -1.5 ± 0.1 | -0.58 ± 0.07, +7.5 ± 0.5 |
+| sigma 2 steps | none | 2.3447 | +0.12, -1.13 | -0.20, +1.21 | -6.22, +45.0 |
+| | independent | 2.3487 | +0.46 ± 0.03, -1.7 ± 0.2 | +0.04 ± 0.01, +1.1 ± 0.1 | -4.72 ± 0.10, +35.1 ± 0.7 |
+| every 2nd step | none | 2.3443 | +0.04, -0.34 | +0.05, -0.27 | +0.04, -0.22 |
+| | independent | 2.3768 | +4.95 ± 0.04, -17.7 ± 0.3 | +4.01 ± 0.02, -12.1 ± 0.1 | +5.15 ± 0.07, -25.1 ± 0.5 |
+| every 5th step | none | 2.3441 | +0.17, -0.84 | +0.17, -0.86 | +0.26, -1.50 |
+| | independent | 2.3574 | +3.68 ± 0.06, -17.5 ± 0.5 | +2.47 ± 0.03, -9.8 ± 0.2 | +3.47 ± 0.06, -19.6 ± 0.4 |
+| every 10th step | none | 2.3439 | +0.30, -1.18 | +0.31, -1.41 | +0.48, -2.67 |
+| | independent | 2.3494 | +2.14 ± 0.07, -9.6 ± 0.5 | +1.50 ± 0.03, -6.4 ± 0.2 | +2.74 ± 0.14, -15.6 ± 0.8 |
+
+Temporal smoothing fits a line around each step with Gaussian weights. It is the strongest remedy tried for the uniform field and total sensitivity, and harmful for incremental sensitivity, whose maps it blurs even without noise.
+
+### Where the bias comes from
+
+Errors in % at the true parameters, 200 microstrain, 20 draws. `Averaged stress` is the von Mises stress of the stress tensor averaged over the draws.
+
+| Load step | Noise | Internal work | Mises, noisy stress | Mises, averaged stress | H times false plastic strain |
+|---|---|---|---|---|---|
+| 4 | independent | -6.68 | -2.74 | -7.07 | +0.07 |
+| | constant | -4.60 | -0.92 | -4.78 | +0.05 |
+| 10 | independent | -6.52 | -3.61 | -7.25 | +0.11 |
+| | constant | -1.32 | -0.08 | -1.52 | +0.03 |
+| 20 | independent | -4.89 | -2.55 | -5.64 | +0.18 |
+| | constant | -0.44 | -0.04 | -0.64 | +0.02 |
+| 49 | independent | -3.35 | -1.20 | -3.76 | +0.34 |
+| | constant | -0.07 | +0.01 | -0.16 | +0.02 |
+
+- **The hypothesis holds in part.** False plastic strain does accumulate, but its hardening is small and *raises* the stress, which would lower the identified parameters. The model stress is too *low*.
+- The deficit in work follows that of the averaged stress. Noise turns the stress around the yield surface, or takes it inside, and the average of points on a convex surface lies inside it.
+- Constant noise turns the stress once, and plastic flow turns it back: the deficit is gone by the end. It is largest just after yielding, which still gives large errors, above all in H. Noise that changes between steps renews the deflection.
+- With 20 microstrain, constant noise gives H errors like independent noise (-0.32% and -0.35%) and a Y0 error less than half as large (+0.02% and +0.05%).
+
+### Finer load steps and the size of dX
+
+Load steps split by linear interpolation of the strain, 20 microstrain, 10 draws, error in % for Y0, H. Virtual fields and external work come from the true parameters, so without noise every fit returns them to 1e-4 % and all errors are from noise. (With one force for all fields, the incremental fits on interpolated strain were wrong by up to -3.1% and +23% without any noise, since interpolated states are not in equilibrium.) Active: points per step whose Y0 sensitivity exceeds 10% of the largest. Interpolated noise is drawn at the 50 original steps.
+
+| Steps | Fields | dX | Active | Independent | Interpolated | Constant |
+|---|---|---|---|---|---|---|
+| 50 | uniform |  |  | +0.065 ± 0.004, -0.256 ± 0.026 | as independent | +0.030 ± 0.013, -0.199 ± 0.088 |
+| 50 | total | 0.01 | 11288 | +0.043 ± 0.001, -0.092 ± 0.009 | as independent | +0.013 ± 0.006, -0.078 ± 0.030 |
+| 50 | total | 0.15 | 12151 | +0.050 ± 0.001, -0.131 ± 0.010 | as independent | +0.018 ± 0.007, -0.110 ± 0.040 |
+| 50 | total | 0.5 | 13034 | +0.053 ± 0.002, -0.149 ± 0.011 | as independent | +0.021 ± 0.008, -0.124 ± 0.048 |
+| 50 | incremental | 0.01 | 349 | +0.097 ± 0.009, -0.510 ± 0.065 | as independent | +0.084 ± 0.015, -0.602 ± 0.101 |
+| 50 | incremental | 0.05 | 621 | +0.127 ± 0.010, -0.727 ± 0.073 | as independent | +0.115 ± 0.020, -0.822 ± 0.140 |
+| 50 | incremental | 0.15 | 502 | +0.136 ± 0.011, -0.790 ± 0.077 | as independent | +0.123 ± 0.027, -0.884 ± 0.191 |
+| 50 | incremental | 0.3 | 533 | +0.105 ± 0.012, -0.568 ± 0.087 | as independent | +0.083 ± 0.032, -0.597 ± 0.225 |
+| 50 | incremental | 0.5 | 814 | +0.081 ± 0.012, -0.398 ± 0.086 | as independent | +0.058 ± 0.031, -0.417 ± 0.217 |
+| 250 | uniform |  |  | +0.163 ± 0.002, -0.698 ± 0.014 | +0.047 ± 0.004, -0.171 ± 0.026 | +0.025 ± 0.013, -0.165 ± 0.088 |
+| 250 | total | 0.01 | 11199 | +0.128 ± 0.001, -0.381 ± 0.004 | +0.033 ± 0.001, -0.070 ± 0.010 | +0.011 ± 0.006, -0.069 ± 0.029 |
+| 250 | total | 0.15 | 12056 | +0.138 ± 0.001, -0.437 ± 0.005 | +0.037 ± 0.001, -0.096 ± 0.011 | +0.016 ± 0.007, -0.094 ± 0.039 |
+| 250 | total | 0.5 | 12908 | +0.142 ± 0.001, -0.461 ± 0.006 | +0.039 ± 0.002, -0.109 ± 0.012 | +0.017 ± 0.008, -0.105 ± 0.048 |
+| 250 | incremental | 0.01 | 98 | +0.177 ± 0.012, -0.844 ± 0.085 | +0.090 ± 0.011, -0.510 ± 0.082 | +0.114 ± 0.016, -0.827 ± 0.110 |
+| 250 | incremental | 0.05 | 94 | +0.166 ± 0.016, -0.765 ± 0.119 | +0.095 ± 0.015, -0.550 ± 0.108 | +0.120 ± 0.019, -0.867 ± 0.136 |
+| 250 | incremental | 0.15 | 151 | +0.123 ± 0.025, -0.450 ± 0.179 | +0.077 ± 0.022, -0.416 ± 0.158 | +0.083 ± 0.029, -0.599 ± 0.205 |
+| 250 | incremental | 0.3 | 275 | +0.106 ± 0.018, -0.329 ± 0.129 | +0.061 ± 0.020, -0.300 ± 0.145 | +0.055 ± 0.033, -0.401 ± 0.231 |
+| 250 | incremental | 0.5 | 518 | +0.095 ± 0.012, -0.254 ± 0.085 | +0.047 ± 0.015, -0.198 ± 0.105 | +0.037 ± 0.030, -0.272 ± 0.210 |
+| 500 | uniform |  |  | +0.300 ± 0.001, -1.025 ± 0.010 | +0.047 ± 0.004, -0.168 ± 0.026 | +0.025 ± 0.013, -0.164 ± 0.088 |
+| 500 | total | 0.01 | 11187 | +0.250 ± 0.001, -0.621 ± 0.005 | +0.033 ± 0.001, -0.072 ± 0.010 | +0.011 ± 0.006, -0.069 ± 0.029 |
+| 500 | total | 0.15 | 12044 | +0.264 ± 0.001, -0.701 ± 0.005 | +0.037 ± 0.002, -0.097 ± 0.011 | +0.015 ± 0.007, -0.094 ± 0.039 |
+| 500 | total | 0.5 | 12894 | +0.271 ± 0.001, -0.742 ± 0.006 | +0.039 ± 0.002, -0.109 ± 0.012 | +0.017 ± 0.008, -0.105 ± 0.048 |
+| 500 | incremental | 0.01 | 60 | +0.298 ± 0.009, -1.204 ± 0.064 | +0.118 ± 0.015, -0.715 ± 0.105 | +0.146 ± 0.018, -1.064 ± 0.129 |
+| 500 | incremental | 0.05 | 54 | +0.249 ± 0.010, -0.848 ± 0.070 | +0.110 ± 0.018, -0.659 ± 0.131 | +0.135 ± 0.022, -0.978 ± 0.156 |
+| 500 | incremental | 0.15 | 69 | +0.177 ± 0.019, -0.330 ± 0.136 | +0.083 ± 0.026, -0.459 ± 0.190 | +0.078 ± 0.035, -0.569 ± 0.249 |
+| 500 | incremental | 0.3 | 212 | +0.154 ± 0.012, -0.161 ± 0.089 | +0.061 ± 0.023, -0.300 ± 0.166 | +0.048 ± 0.037, -0.348 ± 0.266 |
+| 500 | incremental | 0.5 | 438 | +0.142 ± 0.007, -0.072 ± 0.049 | +0.045 ± 0.016, -0.188 ± 0.115 | +0.032 ± 0.032, -0.229 ± 0.223 |
+
+- **Finer steps make small dX worse for incremental sensitivity, as expected by the author of the method.** With 500 steps, going from dX = 0.5 to 0.01 leaves 60 active points instead of 438, and raises the H error from -0.07% to -1.20% with independent noise and from -0.23% to -1.06% with constant noise. With the original 50 steps there is no such trend.
+- This is bias. Scatter does not grow steadily as dX shrinks: it is largest near dX = 0.15.
+- For total sensitivity dX hardly matters at any number of steps, and small values remain slightly better.
+- More steps with independent noise give more bias (uniform field, H: -0.26% at 50, -0.70% at 250, -1.03% at 500), while interpolated and constant noise do not depend on the number of steps. The number of noisy increments matters, not the number of steps.
+- At 200 microstrain, 5 draws and 250 steps, incremental sensitivity shows the same trend: H errors of -23.5% at dX = 0.01, -14.5% at 0.15 and +3.0% at 0.5 with independent noise. But Y0 is then wrong by 12 to 16%, so no dX is usable.
+
+Not shown: that the same holds when fields are updated during the fit, on real load histories with finer steps, or for large deformation.
