@@ -188,6 +188,26 @@ fn work_matches_stress_history() {
 }
 
 #[test]
+fn time_varying_virtual_strain_scales_each_step() {
+    let d = data();
+    let mut varying = d.field.clone();
+    for (t, step) in varying.strain.time_steps.iter_mut().enumerate() {
+        step.c22 *= 1.0 + t as f64;
+    }
+    let varying = problem_with(&[varying], &d.force).unwrap();
+    let constant = problem();
+    assert!(varying.fields().varies_in_time() && !constant.fields().varies_in_time());
+    let work = |p: &Problem| {
+        model(211.0, 1244.0)
+            .internal_work(p.strain(), p.fields())
+            .unwrap()
+    };
+    for (t, (v, c)) in work(&varying).iter().zip(work(&constant)).enumerate() {
+        assert!((v / (c * (1.0 + t as f64)) - 1.0).abs() < 1e-7);
+    }
+}
+
+#[test]
 fn jacobian_matches_finite_differences() {
     let problem = problem();
     let work = |y0, h| {
@@ -277,10 +297,10 @@ fn rejects_bad_input() {
         let error = FastVonMises::new(elasticity, params(y0, h)).unwrap_err();
         assert_eq!(error, FastError::InvalidParameters);
     }
-    let mut varying = d.field.clone();
-    varying.strain.time_steps[7].c22[[0, 0]] *= 2.0;
-    let error = problem_with(&[varying], &d.force).err();
-    assert_eq!(error, Some(FastError::TimeVaryingVirtualField));
+    let mut infinite = d.field.clone();
+    infinite.strain.time_steps[7].c22.fill(f64::INFINITY);
+    let error = problem_with(&[infinite], &d.force).err();
+    assert!(matches!(error, Some(FastError::NonFinite(_))));
     let short = Force::from_vec(vec![1.0; 3]);
     let error = problem_with(std::slice::from_ref(&d.field), &short).err();
     assert!(matches!(error, Some(FastError::Shape(_))));

@@ -3,10 +3,14 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{DATASETS, Dataset, Measurements, stress_errors};
-use vfm_rust::fast::{FastVonMises, LinearHardeningParams, LmOptions, Problem, StressHistory};
+use vfm_rust::datasets::{DATASETS, Dataset, Formulation, Measurements, stress_errors};
+use vfm_rust::fast::{
+    FastError, FastVonMises, LinearHardeningParams, LmOptions, Problem, StressHistory,
+};
+use vfm_rust::kinematics;
+use vfm_rust::loaders::LoadError;
 use vfm_rust::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::{StrainInput, VirtualField};
+use vfm_rust::{GradientSeries, StrainInput};
 
 const USAGE: &str = "\
 Identify Y0 and H of a von Mises material with linear hardening.
@@ -15,6 +19,8 @@ Usage: vfm_rust [DATASET] [OPTIONS]
 
   --start Y0,H    starting point in MPa; repeat for several
                   [default: 210,1600  120,500  350,4000]
+  --formulation F small (strain) or large (deformation gradient)
+                  [default: large if the dataset has F, else small]
   --threads N     worker threads [default: all logical cores]
   --repeats N     runs behind each min and median time [default: 20]
   --scalar        also run the slow scalar reference
@@ -25,6 +31,8 @@ const DEFAULT_STARTS: [(f64, f64); 3] = [(210.0, 1600.0), (120.0, 500.0), (350.0
 
 struct Options {
     dataset: &'static Dataset,
+    /// `None` for the default of the dataset.
+    formulation: Option<Formulation>,
     starts: Vec<LinearHardeningParams>,
     /// 0 lets rayon choose.
     threads: usize,
@@ -45,6 +53,7 @@ fn dataset_list() -> String {
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
     let mut options = Options {
         dataset: &DATASETS[0],
+        formulation: None,
         starts: Vec::new(),
         threads: 0,
         repeats: 20,
@@ -57,6 +66,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--scalar" => options.scalar = true,
             "--threads" => options.threads = parse_count(&value()?)?,
             "--repeats" => options.repeats = parse_count(&value()?)?,
+            "--formulation" => options.formulation = Some(parse_formulation(&value()?)?),
             "--start" => options.starts.push(parse_start(&value()?)?),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
@@ -71,6 +81,14 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             .to_vec();
     }
     Ok(Some(options))
+}
+
+fn parse_formulation(text: &str) -> Result<Formulation, String> {
+    match text {
+        "small" => Ok(Formulation::SmallStrain),
+        "large" => Ok(Formulation::LargeDeformation),
+        _ => Err(format!("unknown formulation '{text}': use small or large")),
+    }
 }
 
 fn parse_count(text: &str) -> Result<usize, String> {
@@ -119,14 +137,29 @@ fn time<R, E>(repeats: usize, mut run: impl FnMut() -> Result<R, E>) -> Result<T
     }
 }
 
-fn prepare(dataset: &Dataset, data: &Measurements) -> Result<Problem, Box<dyn Error>> {
-    Ok(Problem::new(
-        dataset.elasticity,
-        &data.strain.compute_increments(),
-        &[data.uniform_field()],
-        &data.coords.area,
-        &data.force,
-    )?)
+/// Everything read from disk. `deformation` is `None` for small strain.
+struct Input {
+    data: Measurements,
+    deformation: Option<GradientSeries>,
+}
+
+fn load(dataset: &Dataset, formulation: Formulation) -> Result<Input, LoadError> {
+    let data = dataset.load()?;
+    let deformation = match formulation {
+        Formulation::SmallStrain => None,
+        Formulation::LargeDeformation => Some(dataset.load_deformation(&data)?),
+    };
+    Ok(Input { data, deformation })
+}
+
+fn prepare(dataset: &Dataset, input: &Input) -> Result<Problem, FastError> {
+    let Input { data, deformation } = input;
+    let fields = [data.uniform_gradient()];
+    let (area, force) = (&data.coords.area, &data.force);
+    match deformation {
+        Some(f) => Problem::large_deformation(dataset.elasticity, f, &fields, area, force),
+        None => Problem::small_strain(dataset.elasticity, &data.strain, &fields, area, force),
+    }
 }
 
 fn print_header() {
@@ -167,9 +200,14 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     } = *options;
     let truth = dataset.truth;
 
-    let load = time(repeats, || dataset.load())?;
-    let data = load.result;
-    let prepared = time(repeats, || prepare(dataset, &data))?;
+    let formulation = options
+        .formulation
+        .unwrap_or_else(|| dataset.default_formulation());
+
+    let load = time(repeats, || load(dataset, formulation))?;
+    let input = load.result;
+    let data = &input.data;
+    let prepared = time(repeats, || prepare(dataset, &input))?;
     let problem = prepared.result;
 
     println!("{}: {}", dataset.name, dataset.description);
@@ -180,6 +218,13 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         data.coords.calc_roi_height(),
         dataset.elasticity.youngs_modulus,
         dataset.elasticity.poisson_ratio,
+    );
+    println!(
+        "formulation: {}",
+        match formulation {
+            Formulation::SmallStrain => "small strain",
+            Formulation::LargeDeformation => "large deformation",
+        }
     );
     println!("truth: Y0 = {}, H = {} MPa", truth.y0, truth.h);
     println!(
@@ -212,7 +257,10 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         "prepare", prepared.min, prepared.median
     );
 
-    if let Some(expected) = dataset.load_fe_stress()? {
+    // FE stress is in the global frame, so it compares with small strain only.
+    if formulation == Formulation::SmallStrain
+        && let Some(expected) = dataset.load_fe_stress()?
+    {
         let mut history = StressHistory::for_strain(problem.strain());
         FastVonMises::new(dataset.elasticity, truth)?
             .stress_into(problem.strain(), &mut history)?;
@@ -225,18 +273,30 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     }
 
     if options.scalar {
-        run_scalar(options, data)?;
+        run_scalar(options, &input)?;
     }
     Ok(())
 }
 
 /// Single runs: each takes seconds.
-fn run_scalar(options: &Options, data: Measurements) -> Result<(), Box<dyn Error>> {
+fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
     let Dataset {
         elasticity, truth, ..
     } = *options.dataset;
-    let fields: [VirtualField; 1] = [data.uniform_field()];
-    let strain = StrainInput::StrainIncr(data.strain.compute_increments());
+    let data = &input.data;
+    let (strain, field) = match &input.deformation {
+        Some(f) => (
+            kinematics::log_strain(f)?.compute_increments(),
+            kinematics::material_virtual_field(f, &data.uniform_gradient())?,
+        ),
+        None => (data.strain.compute_increments(), data.uniform_field()),
+    };
+    let strain = StrainInput::StrainIncr(strain);
+    let fields = [field];
+    let optimizer = LevenbergMarquardtOptimizer {
+        volume_change: input.deformation.is_some(),
+        ..Default::default()
+    };
     println!("\nscalar reference, 1 thread, single run");
     print_header();
     for &start in &options.starts {
@@ -247,13 +307,7 @@ fn run_scalar(options: &Options, data: Measurements) -> Result<(), Box<dyn Error
             start.h,
         );
         let fit = time(1, || {
-            LevenbergMarquardtOptimizer::default().optimize(
-                &mut model,
-                &strain,
-                &fields,
-                &data.coords,
-                &data.force,
-            )
+            optimizer.optimize(&mut model, &strain, &fields, &data.coords, &data.force)
         })?;
         let params = LinearHardeningParams {
             y0: fit.result.parameters[0],

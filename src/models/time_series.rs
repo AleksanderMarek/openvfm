@@ -2,6 +2,7 @@
 
 use super::Tensor2D;
 use crate::loaders::{LoadError, read_2d_array_from_csv};
+use ndarray::Array2;
 use rayon::prelude::*;
 use std::path::Path;
 
@@ -103,43 +104,55 @@ impl TimeSeries {
     ///
     /// Files are read and parsed in parallel on the current rayon thread pool.
     pub fn from_folder(folder: &Path) -> Result<Self, LoadError> {
-        let ntime = count_csv_files(&folder.join("c11"))?;
-        if ntime == 0 {
-            return Err(LoadError::inconsistent(folder, "no time steps"));
-        }
-        for component in ["c22", "c12"] {
-            let dir = folder.join(component);
-            if count_csv_files(&dir)? != ntime {
-                return Err(LoadError::inconsistent(
-                    &dir,
-                    "number of steps differs from c11",
-                ));
-            }
-        }
-        let time_steps = (0..ntime)
-            .into_par_iter()
-            .map(|t| {
-                let read =
-                    |c: &str| read_2d_array_from_csv(&folder.join(c).join(format!("{t}.csv")));
-                let (c11, c22, c12) = (read("c11")?, read("c22")?, read("c12")?);
-                if c22.dim() != c11.dim() || c12.dim() != c11.dim() {
-                    return Err(LoadError::inconsistent(
-                        folder,
-                        "components differ in shape",
-                    ));
-                }
-                Ok(Tensor2D::from_components(c11, c22, c12))
-            })
-            .collect::<Result<Vec<_>, LoadError>>()?;
-        let shape = time_steps[0].shape();
-        if time_steps.iter().any(|s| s.shape() != shape) {
-            return Err(LoadError::inconsistent(
-                folder,
-                "time steps differ in shape",
-            ));
-        }
+        let (steps, shape) = read_component_steps(folder, ["c11", "c22", "c12"])?;
+        let time_steps = steps
+            .into_iter()
+            .map(|[c11, c22, c12]| Tensor2D::from_components(c11, c22, c12))
+            .collect();
         Ok(Self { time_steps, shape })
     }
+}
+
+/// The components of each time step, and the grid shape they share.
+type ComponentSteps<const N: usize> = (Vec<[Array2<f64>; N]>, (usize, usize));
+
+/// Read `<folder>/<component>/<step>.csv` in parallel, with steps numbered from 0.
+pub(super) fn read_component_steps<const N: usize>(
+    folder: &Path,
+    components: [&str; N],
+) -> Result<ComponentSteps<N>, LoadError> {
+    let ntime = count_csv_files(&folder.join(components[0]))?;
+    if ntime == 0 {
+        return Err(LoadError::inconsistent(folder, "no time steps"));
+    }
+    for component in components {
+        let dir = folder.join(component);
+        if count_csv_files(&dir)? != ntime {
+            return Err(LoadError::inconsistent(
+                &dir,
+                "components differ in number of steps",
+            ));
+        }
+    }
+    let steps = (0..ntime)
+        .into_par_iter()
+        .map(|t| {
+            let mut grids = components.map(|_| Array2::zeros((0, 0)));
+            for (grid, component) in grids.iter_mut().zip(components) {
+                let file = folder.join(component).join(format!("{t}.csv"));
+                *grid = read_2d_array_from_csv(&file)?;
+            }
+            Ok(grids)
+        })
+        .collect::<Result<Vec<_>, LoadError>>()?;
+    let shape = steps[0][0].dim();
+    if steps.iter().flatten().any(|grid| grid.dim() != shape) {
+        return Err(LoadError::inconsistent(
+            folder,
+            "components or time steps differ in shape",
+        ));
+    }
+    Ok((steps, shape))
 }
 
 fn count_csv_files(dir: &Path) -> Result<usize, LoadError> {

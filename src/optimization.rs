@@ -16,6 +16,7 @@ use nalgebra::{DMatrix, DVector, Dyn, U1, VecStorage, Vector};
 use crate::constitutive::ConstitutiveModel;
 use crate::constitutive::vm_plasticity::VMPlasticity;
 use crate::cost_func::compute_residuals;
+use crate::kinematics::apply_elastic_volume_change;
 use crate::models::{Coords, Force, StrainInput, VirtualField};
 
 /// Finite-difference step in normalised parameters.
@@ -80,6 +81,7 @@ struct Problem<'a> {
     virtual_fields: &'a [VirtualField],
     coords: &'a Coords,
     force: &'a Force,
+    volume_change: bool,
     scales: Vec<f64>,
     /// Current parameters, normalised.
     current: DVector<f64>,
@@ -120,10 +122,17 @@ impl Problem<'_> {
 
         evaluator.model.set_parameters(&params).ok()?;
         let start = Instant::now();
-        let stress = evaluator.model.calc_stress(self.strain);
+        let mut stress = evaluator.model.calc_stress(self.strain);
         evaluator.stress_time += start.elapsed();
         evaluator.stress_evaluations += 1;
 
+        if self.volume_change {
+            let (e, nu) = (
+                evaluator.model.youngs_modulus,
+                evaluator.model.poisson_ratio,
+            );
+            apply_elastic_volume_change(&mut stress, e, nu);
+        }
         let residuals = DVector::from_vec(compute_residuals(
             &stress,
             self.virtual_fields,
@@ -186,6 +195,9 @@ pub struct LevenbergMarquardtOptimizer {
     pub max_iterations: usize,
     /// Used as `ftol`, `xtol` and `gtol`.
     pub tolerance: f64,
+    /// Multiply stress by the elastic volume change J in the internal work, for
+    /// large deformation (see [`crate::kinematics`]).
+    pub volume_change: bool,
 }
 
 impl Default for LevenbergMarquardtOptimizer {
@@ -193,6 +205,7 @@ impl Default for LevenbergMarquardtOptimizer {
         Self {
             max_iterations: 100,
             tolerance: 1e-8,
+            volume_change: false,
         }
     }
 }
@@ -245,6 +258,7 @@ impl LevenbergMarquardtOptimizer {
             virtual_fields,
             coords,
             force,
+            volume_change: self.volume_change,
             scales,
             current,
         };
@@ -310,6 +324,7 @@ mod tests {
             virtual_fields: &virtual_fields,
             coords: &coords,
             force: &force,
+            volume_change: false,
             scales: vec![200.0, 1000.0],
             current: DVector::from_vec(vec![1.0, 1.0]),
         };
