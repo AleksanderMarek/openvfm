@@ -1,4 +1,4 @@
-//! Deformation gradient from displacements.
+//! Deformation gradient and point areas from displacements.
 
 use std::sync::OnceLock;
 
@@ -6,10 +6,10 @@ use ndarray::Array2;
 use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::displacement::{
     DeformationField, DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, Trim,
-    deformation_gradient,
+    cell_areas, deformation_gradient, specimen_fields,
 };
 use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
-use vfm_rust::{GradientSeries, VirtualGradient};
+use vfm_rust::{Force, GradientSeries, VirtualGradient};
 
 const PITCH: (f64, f64) = (0.2, 0.15);
 /// Grid with a notch in the left side and a hole.
@@ -252,6 +252,160 @@ fn bad_input_is_an_error() {
     ));
 }
 
+const THICKNESS: f64 = 1.5;
+
+/// A grid with the given coordinates of columns and rows, NaN where `hole`.
+fn grid(xs: &[f64], ys: &[f64], hole: impl Fn(usize, usize) -> bool) -> (Array2<f64>, Array2<f64>) {
+    let shape = (ys.len(), xs.len());
+    let fill = |of: &dyn Fn(usize, usize) -> f64| {
+        Array2::from_shape_fn(shape, |(r, c)| if hole(r, c) { f64::NAN } else { of(r, c) })
+    };
+    (fill(&|_, c| xs[c]), fill(&|r, _| ys[r]))
+}
+
+#[test]
+fn uniform_grid_gives_every_point_a_full_cell() {
+    let expected = PITCH.0 * PITCH.1 * THICKNESS;
+    for downwards in [1.0, -1.0] {
+        let data = synthetic(downwards, |x, y| (x, y));
+        let area = cell_areas(&data.x, &data.y, THICKNESS, None).unwrap();
+        let mut count = 0;
+        for ((row, col), &a) in area.indexed_iter() {
+            if outside(row, col) {
+                assert!(a.is_nan());
+            } else {
+                // Also at the outline, the notch and the hole.
+                assert!((a - expected).abs() < 1e-12, "{a} at ({row}, {col})");
+                count += 1;
+            }
+        }
+        let total: f64 = area.iter().filter(|a| !a.is_nan()).sum();
+        assert!((total - count as f64 * expected).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn non_uniform_grid_gives_cells_between_the_midpoints() {
+    let xs = [0.0, 1.0, 3.0, 3.5, 6.0];
+    let widths = [1.0, 1.5, 1.25, 1.5, 2.5];
+    let ys = [10.0, 9.0, 6.0, 5.0];
+    let heights = [1.0, 2.0, 2.0, 1.0];
+    for reverse in [false, true] {
+        let mut ys = ys;
+        let mut heights = heights;
+        if reverse {
+            ys.reverse();
+            heights.reverse();
+        }
+        let (x, y) = grid(&xs, &ys, |_, _| false);
+        let area = cell_areas(&x, &y, THICKNESS, None).unwrap();
+        for ((r, c), &a) in area.indexed_iter() {
+            assert!((a - widths[c] * heights[r] * THICKNESS).abs() < 1e-12);
+        }
+        // The cells tile a rectangle reaching half the end pitches outwards.
+        let total = (6.0 - 0.0 + 0.5 + 1.25) * (10.0 - 5.0 + 0.5 + 0.5) * THICKNESS;
+        assert!((area.sum() - total).abs() < 1e-12);
+
+        // Without its neighbour at column 2, column 1 takes the pitch on the
+        // other side, and so does column 3.
+        let (x, y) = grid(&xs, &ys, |r, c| r == 0 && c == 2);
+        let area = cell_areas(&x, &y, THICKNESS, None).unwrap();
+        assert!((area[[0, 1]] - 1.0 * heights[0] * THICKNESS).abs() < 1e-12);
+        assert!((area[[0, 3]] - 2.5 * heights[0] * THICKNESS).abs() < 1e-12);
+        assert!(area[[0, 2]].is_nan());
+    }
+}
+
+#[test]
+fn bad_area_input_is_an_error() {
+    let good = synthetic(-1.0, |x, y| (x, y));
+    let areas = |data: &Displacements, thickness, trim: Option<&Trim>| {
+        cell_areas(&data.x, &data.y, thickness, trim).map(|_| ())
+    };
+    for thickness in [0.0, -1.5, f64::NAN, f64::INFINITY] {
+        assert!(matches!(
+            areas(&good, thickness, None),
+            Err(DisplacementError::Options(_))
+        ));
+        assert!(specimen_fields(&good, thickness, &GradientOptions::default()).is_err());
+    }
+    let outside_grid = Trim {
+        rows: 0..31,
+        cols: 0..36,
+    };
+    assert!(matches!(
+        areas(&good, 1.5, Some(&outside_grid)),
+        Err(DisplacementError::Options(_))
+    ));
+    assert!(matches!(
+        cell_areas(&good.x, &Array2::zeros((3, 3)), 1.5, None),
+        Err(DisplacementError::Shape(_))
+    ));
+
+    // A point with no neighbour in its row, unless it is trimmed off.
+    let mut data = good.clone();
+    for col in [4, 6] {
+        data.x[[2, col]] = f64::NAN;
+    }
+    assert_eq!(
+        areas(&data, 1.5, None),
+        Err(DisplacementError::Isolated { row: 2, col: 5 })
+    );
+    let trim = Trim {
+        rows: 3..30,
+        cols: 0..36,
+    };
+    assert_eq!(areas(&data, 1.5, Some(&trim)), Ok(()));
+
+    // A rotated grid.
+    let mut data = good.clone();
+    data.y = &data.y + &(&data.x * 0.1);
+    assert!(matches!(
+        areas(&data, 1.5, None),
+        Err(DisplacementError::Grid { .. })
+    ));
+
+    // A coordinate which turns back, and repeated coordinates.
+    for x in [[0.0, 2.0, 1.0, 3.0], [1.0; 4]] {
+        let (x, y) = grid(&x, &[0.0, 1.0, 2.0], |_, _| false);
+        assert!(matches!(
+            cell_areas(&x, &y, 1.5, None),
+            Err(DisplacementError::Grid { .. })
+        ));
+    }
+}
+
+#[test]
+fn specimen_fields_are_trimmed_together_after_computing() {
+    let data = synthetic(-1.0, |x, y| (1.01 * x, 0.99 * y));
+    let trim = Trim {
+        rows: 2..27,
+        cols: 3..36,
+    };
+    let options = GradientOptions {
+        trim: Some(trim),
+        ..Default::default()
+    };
+    let (coords, deformation) = specimen_fields(&data, THICKNESS, &options).unwrap();
+    assert_eq!(coords.shape(), (25, 33));
+    assert_eq!(coords.area.dim(), (25, 33));
+    assert_eq!(deformation.shape, (25, 33));
+    let full = cell_areas(&data.x, &data.y, THICKNESS, None).unwrap();
+    for ((r, c), a) in coords.area.indexed_iter() {
+        assert_eq!(a.to_bits(), full[[r + 2, c + 3]].to_bits());
+    }
+
+    // The kept edge takes its pitch from the points trimmed off, not its own
+    // side only.
+    let (x, y) = grid(&[0.0, 1.0, 4.0], &[0.0, 1.0, 2.0], |_, _| false);
+    let trim = Trim {
+        rows: 0..3,
+        cols: 1..3,
+    };
+    let area = cell_areas(&x, &y, 1.0, Some(&trim)).unwrap();
+    assert_eq!(area[[0, 0]], 2.0);
+}
+
 // The image deformation dataset, against the F which MATLAB computed from it.
 
 const COMPONENTS: [&str; 4] = ["F11", "F12", "F21", "F22"];
@@ -460,5 +614,116 @@ fn identification_from_displacements() {
     ] {
         let fit = identify(label, &computed(smoothing, spacing).deformation);
         assert!((fit.0 - stored.0).abs() < 0.2 && (fit.1 - stored.1).abs() < 5.0);
+    }
+}
+
+/// Outline points of the trimmed grid are those without all four neighbours in
+/// the untrimmed one.
+#[test]
+fn areas_agree_with_the_stored_ones() {
+    let field = computed(Smoothing::matlab(2.0), Spacing::Mean);
+    let raw = &images().raw;
+    let trim = Trim {
+        rows: 1..108,
+        cols: 1..206,
+    };
+    let area = cell_areas(&raw.x, &raw.y, THICKNESS, Some(&trim)).unwrap();
+    let stored = &images().measured.coords.area;
+    assert_eq!(area.dim(), stored.dim());
+
+    // [maximum, sum of squares, points] of the relative difference.
+    let mut sums = [[0.0_f64; 3]; 2];
+    let mut totals = [0.0; 2];
+    for ((row, col), &a) in area.indexed_iter() {
+        assert_eq!(a.is_nan(), field.x[[row, col]].is_nan());
+        if a.is_nan() {
+            continue;
+        }
+        let b = stored[[row, col]];
+        let error = (a - b).abs() / b;
+        let region = &mut sums[usize::from(!is_interior(row, col))];
+        region[0] = region[0].max(error);
+        region[1] += error * error;
+        region[2] += 1.0;
+        totals[0] += a;
+        totals[1] += b;
+    }
+    for ([max, squares, count], name) in sums.into_iter().zip(["interior", "edge"]) {
+        println!(
+            "area: {name} ({count} points) relative max {max:.2e}, rms {:.2e}",
+            (squares / count).sqrt()
+        );
+        // The coordinates are exported with six significant digits and the
+        // areas with six decimals.
+        assert!(max < 5e-4);
+    }
+    println!(
+        "area: total {:.6} computed, {:.6} stored, relative difference {:.2e}",
+        totals[0],
+        totals[1],
+        totals[0] / totals[1] - 1.0
+    );
+    assert!((totals[0] / totals[1] - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn identification_from_displacements_coordinates_force_and_thickness() {
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/full_data_displacement");
+    let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
+    let options = GradientOptions {
+        smoothing: Some(Smoothing::matlab(2.0)),
+        spacing: Spacing::Mean,
+        trim: Some(Trim {
+            rows: 1..108,
+            cols: 1..206,
+        }),
+    };
+    let (coords, deformation) = specimen_fields(&images().raw, THICKNESS, &options).unwrap();
+    let height = coords.calc_roi_height();
+
+    let identify = |label: &str, height: f64| {
+        let field =
+            VirtualGradient::uniform_tension(deformation.shape, deformation.ntime(), height);
+        let elasticity = Elasticity {
+            youngs_modulus: 205_000.0,
+            poisson_ratio: 0.3,
+        };
+        let fit =
+            Problem::large_deformation(elasticity, &deformation, &[field], &coords.area, &force)
+                .unwrap()
+                .identify(
+                    LinearHardeningParams {
+                        y0: 150.0,
+                        h: 3000.0,
+                    },
+                    &LmOptions::default(),
+                )
+                .unwrap();
+        assert!(fit.converged);
+        println!(
+            "{label}, H_roi {height:.4}: Y0 {:.3}, H {:.2}, SSR {:.1}",
+            fit.params.y0, fit.params.h, fit.ssr
+        );
+        (fit.params.y0, fit.params.h, fit.ssr)
+    };
+
+    // With the stored areas these settings give 210.528, 1527.71 and 11731.
+    // The stored areas, rounded to six decimals, are 3.5e-6 larger in total,
+    // which the sum of squared residuals is sensitive enough to show.
+    let fit = identify("computed F and area", height);
+    assert!((fit.0 - 210.528).abs() < 0.01);
+    assert!((fit.1 - 1527.71).abs() < 0.1);
+    assert!((fit.2 - 11731.0).abs() < 10.0);
+
+    let pitch = height / deformation.shape.0 as f64;
+    println!("ROI height {height:.6}, pitch {pitch:.6}");
+    for (label, height) in [
+        ("one pitch less", height - pitch),
+        ("one pitch more", height + pitch),
+        ("1% less", 0.99 * height),
+        ("1% more", 1.01 * height),
+    ] {
+        identify(label, height);
     }
 }
