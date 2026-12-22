@@ -6,6 +6,7 @@
 // Shared modules available to all code
 pub mod constitutive;
 pub mod cost_func;
+pub mod datasets;
 pub mod fast;
 pub mod loaders;
 pub mod models;

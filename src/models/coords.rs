@@ -4,7 +4,7 @@ use std::path::Path;
 
 use ndarray::Array2;
 
-use crate::loaders::read_2d_array_from_csv;
+use crate::loaders::{LoadError, read_2d_array_from_csv};
 
 /// Coords: 2D grid coordinates (X, Y).
 ///
@@ -60,11 +60,15 @@ impl Coords {
         (shape[0], shape[1])
     }
 
-    pub fn from_files(x_file: &Path, y_file: &Path, area_file: &Path) -> Self {
-        let x = read_2d_array_from_csv(x_file);
-        let y = read_2d_array_from_csv(y_file);
-        let area = read_2d_array_from_csv(area_file);
-        Self::from_arrays(x, y, area)
+    pub fn from_files(x_file: &Path, y_file: &Path, area_file: &Path) -> Result<Self, LoadError> {
+        let x = read_2d_array_from_csv(x_file)?;
+        let same_shape = |file: &Path| match read_2d_array_from_csv(file)? {
+            a if a.dim() == x.dim() => Ok(a),
+            _ => Err(LoadError::inconsistent(file, "shape differs from X")),
+        };
+        let y = same_shape(y_file)?;
+        let area = same_shape(area_file)?;
+        Ok(Self::from_arrays(x, y, area))
     }
 
     /// Calculate the ROI (Region of Interest) height.

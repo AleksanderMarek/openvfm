@@ -1,14 +1,13 @@
 //! The fast kernel against the scalar reference, on real data.
 
-use std::path::Path;
 use std::sync::OnceLock;
 
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
+use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain,
     Problem, StressHistory,
 };
-use vfm_rust::vfs::create_uniform_c22_virtual_field;
 use vfm_rust::{Coords, Force, Tensor2D, TimeSeries, VirtualField};
 
 const E: f64 = 200_000.0;
@@ -25,27 +24,12 @@ struct Data {
 fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
     DATA.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/full_data");
-        let strain = TimeSeries::from_folder(&dir.join("strain"));
-        let coords = Coords::from_files(
-            &dir.join("X.csv"),
-            &dir.join("Y.csv"),
-            &dir.join("area.csv"),
-        );
-        let force = Force::from_csv(&dir.join("FGlob.csv"));
-        let (ny, nx) = strain.shape;
-        let field = create_uniform_c22_virtual_field(
-            ny,
-            nx,
-            strain.ntime(),
-            force.len(),
-            coords.calc_roi_height(),
-        );
+        let data = Dataset::find("full_data").unwrap().load().unwrap();
         Data {
-            increments: strain.compute_increments(),
-            coords,
-            force,
-            field,
+            increments: data.strain.compute_increments(),
+            field: data.uniform_field(),
+            coords: data.coords,
+            force: data.force,
         }
     })
 }

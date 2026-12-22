@@ -3,16 +3,14 @@
 //! `cargo run --release --example bench_fast [-- quick]`
 
 use std::hint::black_box;
-use std::path::Path;
 use std::time::Instant;
 
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
+use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Elasticity, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain, Problem,
     StressHistory,
 };
-use vfm_rust::vfs::create_uniform_c22_virtual_field;
-use vfm_rust::{Coords, Force, TimeSeries};
 
 /// Run `f` for `warmup + repeats` times and print min and median of the repeats.
 fn bench<R>(name: &str, repeats: usize, mut f: impl FnMut() -> R) {
@@ -41,24 +39,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quick = std::env::args().any(|a| a == "quick");
 
     let start = Instant::now();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/full_data");
-    let strain = TimeSeries::from_folder(&dir.join("strain"));
-    let coords = Coords::from_files(
-        &dir.join("X.csv"),
-        &dir.join("Y.csv"),
-        &dir.join("area.csv"),
-    );
-    let force = Force::from_csv(&dir.join("FGlob.csv"));
+    let data = Dataset::find("full_data")
+        .ok_or("unknown dataset")?
+        .load()?;
     println!(
         "file loading: {:.1} ms (once)",
         start.elapsed().as_secs_f64() * 1e3
     );
 
-    let increments = strain.compute_increments();
-    let (ny, nx) = strain.shape;
-    let height = coords.calc_roi_height();
-    let field = create_uniform_c22_virtual_field(ny, nx, strain.ntime(), force.len(), height);
-    let fields = [field];
+    let increments = data.strain.compute_increments();
+    let fields = [data.uniform_field()];
 
     let elasticity = Elasticity::new(200_000.0, 0.3);
     let start_params = LinearHardeningParams {
@@ -66,12 +56,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         h: 1600.0,
     };
     let model = FastVonMises::new(elasticity, start_params)?;
-    let problem = Problem::new(elasticity, &increments, &fields, &coords.area, &force)?;
+    let problem = Problem::new(
+        elasticity,
+        &increments,
+        &fields,
+        &data.coords.area,
+        &data.force,
+    )?;
     println!(
         "{} valid points of {}, {} steps, backend {:?}\n",
         problem.strain().len(),
-        ny * nx,
-        strain.ntime(),
+        data.coords.area.len(),
+        increments.ntime(),
         Backend::detect()
     );
 

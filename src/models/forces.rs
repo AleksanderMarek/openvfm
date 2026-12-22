@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::loaders::read_1d_array_from_csv;
+use crate::loaders::{LoadError, read_1d_array_from_csv};
 
 /// F: Force or load data as a vector.
 ///
@@ -67,9 +67,8 @@ impl Force {
         self.values.is_empty()
     }
 
-    pub fn from_csv(file: &Path) -> Self {
-        let values = read_1d_array_from_csv(file);
-        Self::from_vec(values)
+    pub fn from_csv(file: &Path) -> Result<Self, LoadError> {
+        read_1d_array_from_csv(file).map(Self::from_vec)
     }
 }
 

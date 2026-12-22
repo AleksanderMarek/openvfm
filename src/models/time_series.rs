@@ -1,9 +1,8 @@
 //! TimeSeries: Collection of Tensor2D across time steps.
 
 use super::Tensor2D;
-use crate::loaders::read_2d_array_from_csv;
-use ndarray::Array2;
-use std::collections::HashMap;
+use crate::loaders::{LoadError, read_2d_array_from_csv};
+use rayon::prelude::*;
 use std::path::Path;
 
 /// TimeSeries: Collection of Tensor2D, one per time step.
@@ -75,7 +74,6 @@ impl TimeSeries {
             };
         }
 
-        let (ny, nx) = self.shape;
         let mut increments = Vec::with_capacity(ntime);
 
         // First time step: increment is the first strain value itself
@@ -101,63 +99,55 @@ impl TimeSeries {
         }
     }
 
-    pub fn from_folder(folder: &Path) -> Self {
-        let mut data: HashMap<String, Vec<Array2<f64>>> = HashMap::new();
-        for comp in ["c11", "c22", "c12"] {
-            data.insert(comp.to_string(), Vec::new());
-
-            // Collect and filter CSV files
-            let mut csv_files: Vec<_> = folder
-                .join(comp)
-                .read_dir()
-                .unwrap()
-                .filter_map(|entry| {
-                    let entry = entry.ok()?;
-                    let path = entry.path();
-                    if path.extension()?.to_str()? == "csv" {
-                        Some(entry)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-
-            // Sort by filename (numerically)
-            csv_files.sort_by(|a, b| {
-                let a_name = a.file_name().to_string_lossy().to_string();
-                let b_name = b.file_name().to_string_lossy().to_string();
-                // Extract numeric part from filename (e.g., "0.csv" -> 0, "10.csv" -> 10)
-                let a_num: u32 = a_name.trim_end_matches(".csv").parse().unwrap_or(0);
-                let b_num: u32 = b_name.trim_end_matches(".csv").parse().unwrap_or(0);
-                a_num.cmp(&b_num)
-            });
-
-            // Process sorted CSV files
-            for file in csv_files {
-                let array = read_2d_array_from_csv(&file.path());
-                data.get_mut(comp).unwrap().push(array);
+    /// Read `<folder>/{c11,c22,c12}/<step>.csv`, with steps numbered from 0.
+    ///
+    /// Files are read and parsed in parallel on the current rayon thread pool.
+    pub fn from_folder(folder: &Path) -> Result<Self, LoadError> {
+        let ntime = count_csv_files(&folder.join("c11"))?;
+        if ntime == 0 {
+            return Err(LoadError::inconsistent(folder, "no time steps"));
+        }
+        for component in ["c22", "c12"] {
+            let dir = folder.join(component);
+            if count_csv_files(&dir)? != ntime {
+                return Err(LoadError::inconsistent(
+                    &dir,
+                    "number of steps differs from c11",
+                ));
             }
         }
-
-        // Determine number of time steps from the first component
-        let ntime = data.get("c11").unwrap().len();
-        let data_shape = data.get("c11").unwrap().first().unwrap().shape();
-        let shape = (data_shape[0], data_shape[1]);
-
-        // Build TimeSeries: one Tensor2D per time step
-        let mut time_steps = Vec::with_capacity(ntime);
-        let c11_data = data.get("c11").unwrap();
-        let c22_data = data.get("c22").unwrap();
-        let c12_data = data.get("c12").unwrap();
-        for t in 0..ntime {
-            let c11 = c11_data[t].clone();
-            let c22 = c22_data[t].clone();
-            let c12 = c12_data[t].clone();
-            time_steps.push(Tensor2D::from_components(c11, c22, c12));
+        let time_steps = (0..ntime)
+            .into_par_iter()
+            .map(|t| {
+                let read =
+                    |c: &str| read_2d_array_from_csv(&folder.join(c).join(format!("{t}.csv")));
+                let (c11, c22, c12) = (read("c11")?, read("c22")?, read("c12")?);
+                if c22.dim() != c11.dim() || c12.dim() != c11.dim() {
+                    return Err(LoadError::inconsistent(
+                        folder,
+                        "components differ in shape",
+                    ));
+                }
+                Ok(Tensor2D::from_components(c11, c22, c12))
+            })
+            .collect::<Result<Vec<_>, LoadError>>()?;
+        let shape = time_steps[0].shape();
+        if time_steps.iter().any(|s| s.shape() != shape) {
+            return Err(LoadError::inconsistent(
+                folder,
+                "time steps differ in shape",
+            ));
         }
-
-        Self { time_steps, shape }
+        Ok(Self { time_steps, shape })
     }
+}
+
+fn count_csv_files(dir: &Path) -> Result<usize, LoadError> {
+    let entries = std::fs::read_dir(dir).map_err(|e| LoadError::io(dir, e))?;
+    Ok(entries
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "csv"))
+        .count())
 }
 
 #[cfg(test)]

@@ -25,12 +25,14 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 
 ## Data
 
-- `data/full_data`: von Mises, linear hardening, from `deformation_vonMises_linear_imageDef.mat` (synthetic image deformation). 107 x 205 grid, 16896 valid points, 50 load steps; NaN marks points outside the specimen.
+- `src/datasets.rs` lists the datasets with their location, E, nu and true parameters. `cargo run --release -- <dataset>` identifies one and reports accuracy and time (`--help` for options).
+- `data/exact_linear`, the main accuracy benchmark: exact FE strain, stress and force, small strain, from `vonMises_exact_linear.mat`. 102 x 183 grid, 13670 valid points, 50 load steps, ROI height 20.4 mm. The uniform virtual field gives Y0 = 209.974, H = 1598.58, sum of squared residuals 4.52 N². FE strain and FE stress disagree at 30 points on the notch edges (see `docs/perf-log.md`).
+- `data/full_data`: von Mises, linear hardening, from `deformation_vonMises_linear_imageDef.mat` (synthetic image deformation). 107 x 205 grid, 16896 valid points, 50 load steps.
+- Layout: `X.csv`, `Y.csv`, `area.csv`, `FGlob.csv`, `strain/{c11,c22,c12}/<step>.csv` and, for `exact_linear`, `stress/` in the same form. Empty cells and NaN mark points outside the specimen.
 - Strain `c12` is tensor shear, so engineering shear is `2 * c12`.
 - `area` includes the 1.5 mm thickness, so virtual work needs no further thickness factor.
 - Data files are local only: git ignores everything in `data/` except `.gitkeep`. Manifests, checksums and remote hosting are deferred.
-- `scripts/export_data` produces the CSVs from a `.mat` file: `uv run scripts/export_data/export_data.py <input.mat> <output-dir>`.
-- `vonMises_exact_linear.mat` (not exported yet; ask the user for it) holds exact FE strains, stresses and forces: 13670 points x 50 steps, small strain, ROI height 20.4 mm, `area` already includes thickness. The uniform virtual field recovers Y0 = 209.97, H = 1598.6 from it.
+- `scripts/export_data` produces the CSVs from either `.mat` file (ask the user for them): `uv run scripts/export_data/export_data.py <input.mat> <output-dir>`.
 - Large deformation in the MATLAB original: Hencky strain, stress update in the frame rotated by `Rmatdef`, then first Piola-Kirchhoff stress P = J F^-1 sigma, with J = det(F_2D) (1 + eps33).
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
 - `reference/matlab` holds the original algorithms: stress update, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.

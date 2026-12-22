@@ -111,7 +111,7 @@ impl StrainInput {
     /// Get strain increments (computes if needed)
     pub fn get_strain_increment(&self) -> &TimeSeries {
         match self {
-            StrainInput::Strain(s) => {
+            StrainInput::Strain(_) => {
                 // Would need to compute - but we can't store it
                 // Better to use StrainWithIncrement if you need both
                 panic!("Cannot get increments from Strain - use StrainWithIncrement");
