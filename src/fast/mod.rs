@@ -64,8 +64,6 @@ pub enum FastError {
     /// Y0 must be positive and H non-negative.
     InvalidParameters,
     InvalidOption(&'static str),
-    /// Not available for this kind of problem.
-    Unsupported(&'static str),
     /// The virtual mesh could not be built.
     Mesh(MeshError),
 }
@@ -78,7 +76,7 @@ impl std::fmt::Display for FastError {
             Self::Empty => write!(f, "no valid points, time steps or virtual fields"),
             Self::NonPositiveVolume => write!(f, "deformation gradient with det F <= 0"),
             Self::InvalidParameters => write!(f, "Y0 must be positive and H non-negative"),
-            Self::InvalidOption(what) | Self::Unsupported(what) => f.write_str(what),
+            Self::InvalidOption(what) => f.write_str(what),
             Self::Mesh(error) => write!(f, "{error}"),
         }
     }

@@ -4,4 +4,4 @@ pub mod mesh;
 
 // Re-export commonly used functions
 pub use manual::create_uniform_c22_virtual_field;
-pub use mesh::{MeshError, VirtualMesh};
+pub use mesh::{MeshError, Target, VirtualMesh};

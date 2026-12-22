@@ -11,11 +11,12 @@
 //!
 //! # Projection
 //! A tensor map `T` becomes the nodal displacements `u` which minimise the sum
-//! over all data points of `|B u - T|²`, with the rows of `B` giving e11, e22 and
-//! the *engineering* shear 2 e12, and `T` giving T11, T22 and the tensor component
-//! T12. Conditions are built into `B`. Displacements which the data do not
-//! determine, in elements without points, take the minimum-norm value, as with a
-//! pseudo-inverse.
+//! over all data points of `|B u - T|²`. What the rows of `B` give is chosen with
+//! [`Target`]: for small strain e11, e22 and the *engineering* shear 2 e12, against
+//! T11, T22 and the tensor component T12; for large deformation the gradient
+//! components G11, G12, G21 and G22, each against that of a non-symmetric map.
+//! Conditions are built into `B`. Displacements which the data do not determine, in
+//! elements without points, take the minimum-norm value, as with a pseudo-inverse.
 //!
 //! In an element the gradient `G_ij = du_i/dX_j` is linear in the local
 //! coordinates `s` (along x) and `r` (along y), both from 0 to 1:
@@ -26,9 +27,7 @@
 //! ```
 //!
 //! so a map enters the projection, and the work of a stress, only through eight
-//! [`Moments`] per element. That makes both cheap. Large deformation needs the
-//! same moments of a non-symmetric map, and another normal matrix (a row for each
-//! of G12 and G21 instead of their sum).
+//! [`Moments`] per element. That makes both cheap.
 
 use nalgebra::{DMatrix, SymmetricEigen};
 
@@ -46,6 +45,16 @@ pub type Moments = [[f64; 2]; 4];
 /// With the benchmark data the smallest real one is 3e-7 of the largest, and the
 /// others are rounding errors around 1e-16.
 const RANK_TOLERANCE: f64 = 1e-11;
+
+/// What a projection matches to a map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// e11, e22 and 2 e12, to a symmetric map: Cauchy stress and small strain.
+    Strain,
+    /// Every component of the gradient, to a map which need not be symmetric: first
+    /// Piola-Kirchhoff stress and large deformation.
+    Gradient,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MeshError {
@@ -93,7 +102,12 @@ pub struct VirtualMesh {
 impl VirtualMesh {
     /// Mesh of `[along x, along y]` elements over the grid. `points` are the
     /// row-major indices of the data points, which all count equally.
-    pub fn new(coords: &Coords, points: &[usize], elements: [usize; 2]) -> Result<Self, MeshError> {
+    pub fn new(
+        coords: &Coords,
+        points: &[usize],
+        elements: [usize; 2],
+        target: Target,
+    ) -> Result<Self, MeshError> {
         let x = seed_nodes(&cell_corners(coords.x.t())?, elements[0])?;
         let y = seed_nodes(&cell_corners(coords.y.view())?, elements[1])?;
         let (free, nfree) = free_dofs(elements);
@@ -105,7 +119,7 @@ impl VirtualMesh {
             rank: 0,
             inverse: DMatrix::zeros(0, 0),
         };
-        (mesh.inverse, mesh.rank) = pseudo_inverse(mesh.normal_matrix(coords, points))?;
+        (mesh.inverse, mesh.rank) = pseudo_inverse(mesh.normal_matrix(coords, points, target))?;
         Ok(mesh)
     }
 
@@ -232,7 +246,7 @@ impl VirtualMesh {
     }
 
     /// `B' B` over the free degrees of freedom.
-    fn normal_matrix(&self, coords: &Coords, points: &[usize]) -> DMatrix<f64> {
+    fn normal_matrix(&self, coords: &Coords, points: &[usize], target: Target) -> DMatrix<f64> {
         let mut normal = DMatrix::zeros(self.nfree, self.nfree);
         // Sums of 1, s, r, s², s r and r² are all that is needed from the points.
         let mut sums = vec![[0.0; 6]; self.nelements()];
@@ -260,15 +274,21 @@ impl VirtualMesh {
                 u[column] = 1.0;
                 let [g11, g12, g21, g22] = self.gradient(&u, e);
                 u[column] = 0.0;
-                // Shear: (g12 + g21) + s-slope of g12 + r-slope of g21.
-                let (c, cs, cr) = (g12[0] + g21[0], g12[1], g21[1]);
-                let shear = c * n + cs * s + cr * r;
-                let moments = [
-                    [g11[0] * n + g11[1] * r, g11[0] * r + g11[1] * rr],
-                    [shear, c * s + cs * ss + cr * sr],
-                    [shear, c * r + cs * sr + cr * rr],
-                    [g22[0] * n + g22[1] * s, g22[0] * s + g22[1] * ss],
-                ];
+                let along_r = |g: [f64; 2]| [g[0] * n + g[1] * r, g[0] * r + g[1] * rr];
+                let along_s = |g: [f64; 2]| [g[0] * n + g[1] * s, g[0] * s + g[1] * ss];
+                let shear = match target {
+                    Target::Strain => {
+                        // (g12 + g21) + s-slope of g12 + r-slope of g21.
+                        let (c, cs, cr) = (g12[0] + g21[0], g12[1], g21[1]);
+                        let sum = c * n + cs * s + cr * r;
+                        [
+                            [sum, c * s + cs * ss + cr * sr],
+                            [sum, c * r + cs * sr + cr * rr],
+                        ]
+                    }
+                    Target::Gradient => [along_s(g12), along_r(g21)],
+                };
+                let moments = [along_r(g11), shear[0], shear[1], along_s(g22)];
                 self.add_forces(&moments, e, &mut forces);
                 for &row in &dofs {
                     if let Some(free_row) = self.free[row] {
@@ -468,7 +488,7 @@ mod tests {
     #[test]
     fn mesh_covers_the_grid_with_nodes_on_cell_corners() {
         let (coords, points) = plate();
-        let mesh = VirtualMesh::new(&coords, &points, [4, 5]).unwrap();
+        let mesh = VirtualMesh::new(&coords, &points, [4, 5], Target::Strain).unwrap();
         assert_eq!((mesh.elements(), mesh.nnodes()), ([4, 5], 30));
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} {b}");
         // The empty first column belongs to the mesh.
@@ -491,7 +511,7 @@ mod tests {
     fn projection_recovers_a_field_of_the_mesh() {
         let (coords, points) = plate();
         // Every element holds data, so all displacements are determined.
-        let mesh = VirtualMesh::new(&coords, &points, [4, 5]).unwrap();
+        let mesh = VirtualMesh::new(&coords, &points, [4, 5], Target::Strain).unwrap();
         assert_eq!(mesh.rank(), mesh.nfree);
         let u = admissible(&mesh);
         let [g11, g12, g21, g22] = gradient_grids(&mesh, &coords, &u);
@@ -507,7 +527,7 @@ mod tests {
     fn projection_satisfies_boundary_conditions() {
         let (coords, points) = plate();
         // More elements than the hole can fill: some displacements are free.
-        let mesh = VirtualMesh::new(&coords, &points, [12, 16]).unwrap();
+        let mesh = VirtualMesh::new(&coords, &points, [12, 16], Target::Strain).unwrap();
         assert!(mesh.rank() < mesh.nfree);
         let map = coords.x.mapv(|x| (3.0 * x).cos());
         let other = coords.y.mapv(|y| (2.0 * y).sin() + 1.0);
@@ -534,7 +554,7 @@ mod tests {
                 coords.set_point(i, j, 0.1 * j as f64, up * 0.1 * i as f64);
             }
             let points: Vec<usize> = (0..600).collect();
-            let mesh = VirtualMesh::new(&coords, &points, [4, 5]).unwrap();
+            let mesh = VirtualMesh::new(&coords, &points, [4, 5], Target::Strain).unwrap();
             let u = admissible(&mesh);
             let g22 = &gradient_grids(&mesh, &coords, &u)[3];
             let internal = 150.0 * g22.sum() * 0.01;
@@ -550,14 +570,16 @@ mod tests {
     #[test]
     fn unusable_input_is_an_error() {
         let (coords, points) = plate();
-        let new = |points: &[usize], elements| VirtualMesh::new(&coords, points, elements).err();
+        let new = |points: &[usize], elements| {
+            VirtualMesh::new(&coords, points, elements, Target::Strain).err()
+        };
         assert_eq!(new(&points, [0, 5]), Some(MeshError::Size));
         assert_eq!(new(&points, [4, 50]), Some(MeshError::Size));
         assert_eq!(new(&[], [4, 5]), Some(MeshError::NoData));
         let mut folded = Coords::new(40, 31);
         folded.x.assign(&coords.x);
         folded.y.fill(1.0);
-        let folded = VirtualMesh::new(&folded, &points, [4, 5]).err();
+        let folded = VirtualMesh::new(&folded, &points, [4, 5], Target::Strain).err();
         assert_eq!(folded, Some(MeshError::IrregularGrid));
     }
 }

@@ -24,7 +24,7 @@ pub struct Problem {
     /// One value per time step.
     pub(super) force: Vec<f64>,
     /// Include the factor J in the internal work.
-    volume_change: bool,
+    pub(super) volume_change: bool,
     large_deformation: bool,
 }
 

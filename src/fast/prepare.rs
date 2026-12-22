@@ -450,6 +450,12 @@ impl Mapping {
         &self.area
     }
 
+    /// `[block][time][P1, P2, Q1, Q2][point]` of the deformation gradient; empty
+    /// for small strain.
+    pub(super) fn stretch(&self) -> &[Stored] {
+        &self.stretch
+    }
+
     /// Overwrite `out` with the weights of `fields`, reusing its memory.
     ///
     /// After an error `out` is empty, and does not match any strain.
@@ -582,8 +588,9 @@ fn small_strain_weights(g: &Block<NG>, area: &[f64; BLOCK]) -> Block<NC> {
     w
 }
 
-/// The part of `W = sym(R^T G F^-1 R)` which depends on `F`, for one block.
-struct BlockMap {
+/// The part of `W = sym(R^T G F^-1 R)`, and of its transpose
+/// `P = R s R^T F^-T`, which depends on `F`, for one block.
+pub(super) struct BlockMap {
     /// `P` and `Q` of `F`.
     f: Block<NG>,
     /// `v = Q conj(P) / |P|²`
@@ -594,7 +601,7 @@ struct BlockMap {
 
 impl BlockMap {
     #[inline(always)]
-    fn new(stretch: &[Stored], area: &[f64; BLOCK]) -> Self {
+    pub(super) fn new(stretch: &[Stored], area: &[f64; BLOCK]) -> Self {
         let mut f = [[0.0; BLOCK]; NG];
         for (f, stored) in f.iter_mut().zip(stretch.chunks_exact(BLOCK)) {
             for (f, s) in f.iter_mut().zip(stored) {
@@ -635,6 +642,43 @@ impl BlockMap {
         }
         w
     }
+
+    /// First Piola-Kirchhoff stress `[P11, P12, P21, P22]` over `J`, times area, from
+    /// `(s11, s22, s12)` in the material frame. `P : G = s : W` for every `G`.
+    ///
+    /// The Cauchy stress is `mean z + dev R² conj(z)`, with `dev = (s11 - s22) / 2 +
+    /// i s12` and `R² = P² / |P|²` in the complex numbers of the module docs, and
+    /// `F^-T` is `(P, -Q)` over `2 det F`.
+    ///
+    /// # Safety
+    /// As for [`SimdTask::run`], with `at + S::LANES <= BLOCK`.
+    #[inline(always)]
+    pub(super) unsafe fn first_piola<S: Simd>(&self, s: [S; NC], at: usize) -> [S; NG] {
+        // SAFETY: every array holds BLOCK values.
+        let (p1, p2, q1, q2, v1, v2, scale) = unsafe {
+            (
+                S::load(self.f[0].as_ptr().add(at)),
+                S::load(self.f[1].as_ptr().add(at)),
+                S::load(self.f[2].as_ptr().add(at)),
+                S::load(self.f[3].as_ptr().add(at)),
+                S::load(self.v[0].as_ptr().add(at)),
+                S::load(self.v[1].as_ptr().add(at)),
+                S::load(self.scale.as_ptr().add(at)),
+            )
+        };
+        let half = S::splat(0.5);
+        let mean = (s[0] + s[1]) * half;
+        let dev = (s[0] - s[1]) * half;
+        // w = dev P
+        let w1 = dev * p1 - s[2] * p2;
+        let w2 = dev * p2 + s[2] * p1;
+        // Result in the same form: mean P - w conj(v), and w - mean Q.
+        let rp1 = scale * (mean * p1 - (w1 * v1 + w2 * v2));
+        let rp2 = scale * (mean * p2 - (w2 * v1 - w1 * v2));
+        let rq1 = scale * (w1 - mean * q1);
+        let rq2 = scale * (w2 - mean * q2);
+        [rp1 + rq1, rq2 - rp2, rp2 + rq2, rp1 - rq1]
+    }
 }
 
 #[cfg(test)]
@@ -647,6 +691,43 @@ mod tests {
             let z = f64::sqrt(z2);
             assert!((atanh_ratio(z2) * z / z.atanh() - 1.0).abs() < 1e-15);
         }
+    }
+
+    #[test]
+    fn first_piola_stress_agrees_with_matrices() {
+        type M = nalgebra::Matrix2<f64>;
+        // Values which are exact in f32, as F is stored.
+        let f = M::new(1.25, -0.375, 0.5, 0.875);
+        let s = M::new(120.0, -45.0, -45.0, 210.0);
+        let g = M::new(0.3, -1.1, 0.7, 0.2);
+        let r = Polar::new([f.m11, f.m12, f.m21, f.m22]).unwrap().rotation();
+        let area = 0.02;
+        let p = r * s * r.transpose() * f.try_inverse().unwrap().transpose() * area;
+        let fill =
+            |values: &[f64]| -> Vec<[f64; BLOCK]> { values.iter().map(|&v| [v; BLOCK]).collect() };
+        let stretch = [f.m11 + f.m22, f.m21 - f.m12, f.m11 - f.m22, f.m21 + f.m12];
+        let stretch: Vec<Stored> = fill(&stretch).concat().iter().map(|&v| v as _).collect();
+        let map = BlockMap::new(&stretch, &[area; BLOCK]);
+        // SAFETY: the portable type needs no CPU feature.
+        let actual = unsafe {
+            map.first_piola(
+                [s.m11, s.m22, s.m12].map(<simd::Portable as Simd>::splat),
+                0,
+            )
+        };
+        let actual = actual.map(|v| v.sum() / 4.0);
+        for (a, e) in actual.iter().zip([p.m11, p.m12, p.m21, p.m22]) {
+            assert!((a - e).abs() < 1e-13, "{actual:?} {p}");
+        }
+        // The same work as the weights give.
+        let w = map.weights(&fill(&[g.m11, g.m12, g.m21, g.m22]).try_into().unwrap());
+        let variables = [
+            0.5 * (s.m11 + s.m22),
+            0.5 * SQRT_3 * (s.m22 - s.m11),
+            SQRT_3 * s.m12,
+        ];
+        let work: f64 = w.iter().zip(variables).map(|(w, s)| w[0] * s).sum();
+        assert!((work - p.dot(&g)).abs() < 1e-13);
     }
 
     #[test]

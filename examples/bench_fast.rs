@@ -93,20 +93,27 @@ fn bench_sensitivity(data: &Measurements) -> Result<(), Box<dyn std::error::Erro
     let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
     let uniform = [data.uniform_gradient()];
     let (area, force) = (&data.coords.area, &data.force);
-    let mut problem =
-        Problem::small_strain(dataset.elasticity, &data.strain, &uniform, area, force)?;
+    let material = dataset.elasticity;
+    let f = dataset.load_deformation(data)?;
+    let mut small = Problem::small_strain(material, &data.strain, &uniform, area, force)?;
+    let mut large = Problem::large_deformation(material, &f, &uniform, area, force)?;
     let options = SensitivityOptions::default();
-    for threads in [1, 4, 8] {
+    let cases = [1, 4, 8].map(|n| [(n, "small"), (n, "large")]).concat();
+    for (threads, formulation) in cases {
+        let problem = match formulation {
+            "small" => &mut small,
+            _ => &mut large,
+        };
         pool(threads).install(|| -> Result<(), FastError> {
-            let name = |what: &str| format!("{what}, {threads} threads");
+            let name = |what: &str| format!("{what}, {formulation}, {threads} threads");
             bench(&name("build virtual mesh"), 50, || {
-                SensitivityFields::new(&problem, &data.coords, options)
+                SensitivityFields::new(problem, &data.coords, options)
             });
-            let mut fields = SensitivityFields::new(&problem, &data.coords, options)?;
-            bench(&name("update 2 sensitivity fields"), 100, || {
+            let mut fields = SensitivityFields::new(problem, &data.coords, options)?;
+            bench(&name("update 2 SB fields"), 100, || {
                 problem.update_sensitivity_fields(&mut fields, dataset.truth)
             });
-            bench(&name("evaluate 2 sensitivity fields"), 200, || {
+            bench(&name("evaluate 2 SB fields"), 200, || {
                 problem.evaluate(dataset.truth)
             });
             println!();

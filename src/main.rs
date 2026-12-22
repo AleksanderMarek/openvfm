@@ -21,10 +21,11 @@ Usage: vfm_rust [DATASET] [OPTIONS]
   --start Y0,H    starting point in MPa; repeat for several
                   [default: 210,1600  120,500  350,4000]
   --formulation F small (strain) or large (deformation gradient)
-                  [default: large if the dataset has F, else small; small with
-                  sensitivity-based virtual fields, which need it]
+                  [default: large if the dataset has F, else small]
   --fields F      virtual fields: uniform, or sensitivity-based from the total or
                   incremental stress sensitivity [default: uniform]
+  --youngs-modulus E
+                  in MPa [default: that of the dataset]
   --threads N     worker threads [default: all logical cores]
   --repeats N     runs behind each min and median time [default: 20]
   --scalar        also run the slow scalar reference
@@ -46,6 +47,8 @@ const DEFAULT_STARTS: [(f64, f64); 3] = [(210.0, 1600.0), (120.0, 500.0), (350.0
 
 struct Options {
     dataset: &'static Dataset,
+    /// `None` for that of the dataset.
+    youngs_modulus: Option<f64>,
     /// `None` for the default of the dataset.
     formulation: Option<Formulation>,
     /// `None` for the uniform virtual field.
@@ -62,6 +65,17 @@ struct Options {
     scalar: bool,
 }
 
+impl Options {
+    /// The chosen dataset, with the chosen Young's modulus.
+    fn dataset(&self) -> Dataset {
+        let mut dataset = *self.dataset;
+        if let Some(e) = self.youngs_modulus {
+            dataset.elasticity.youngs_modulus = e;
+        }
+        dataset
+    }
+}
+
 fn dataset_list() -> String {
     let lines = DATASETS.map(|d| format!("  {:<14}  {}\n", d.name, d.description));
     format!(
@@ -75,6 +89,7 @@ fn dataset_list() -> String {
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
     let mut options = Options {
         dataset: &DATASETS[0],
+        youngs_modulus: None,
         formulation: None,
         kind: None,
         sensitivity: SensitivityOptions::default(),
@@ -93,6 +108,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--threads" => options.threads = parse_count(&value()?)?,
             "--repeats" => options.repeats = parse_count(&value()?)?,
             "--formulation" => options.formulation = Some(parse_formulation(&value()?)?),
+            "--youngs-modulus" => options.youngs_modulus = Some(parse_modulus(&value()?)?),
             "--fields" => options.kind = parse_fields(&value()?)?,
             "--mesh" => options.sensitivity.elements = parse_mesh(&value()?)?,
             "--dx" => options.sensitivity.perturbation = parse_number(&value()?)?,
@@ -143,6 +159,13 @@ fn parse_number(text: &str) -> Result<f64, String> {
     match text.trim().parse() {
         Ok(v) if f64::is_finite(v) => Ok(v),
         _ => Err(format!("'{text}' is not a number")),
+    }
+}
+
+fn parse_modulus(text: &str) -> Result<f64, String> {
+    match parse_number(text)? {
+        e if e > 0.0 => Ok(e),
+        _ => Err(format!("Young's modulus must be positive, not {text}")),
     }
 }
 
@@ -282,15 +305,13 @@ fn print_row(
 }
 
 fn run(options: &Options) -> Result<(), Box<dyn Error>> {
-    let Options {
-        dataset, repeats, ..
-    } = *options;
+    let repeats = options.repeats;
+    let dataset = &options.dataset();
     let truth = dataset.truth;
 
-    let formulation = options.formulation.unwrap_or_else(|| match options.kind {
-        Some(_) => Formulation::SmallStrain,
-        None => dataset.default_formulation(),
-    });
+    let formulation = options
+        .formulation
+        .unwrap_or_else(|| dataset.default_formulation());
 
     let load = time(repeats, || load(dataset, formulation))?;
     let input = load.result;
@@ -392,7 +413,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
 fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
     let Dataset {
         elasticity, truth, ..
-    } = *options.dataset;
+    } = options.dataset();
     let data = &input.data;
     let (strain, field) = match &input.deformation {
         Some(f) => (

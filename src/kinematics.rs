@@ -9,6 +9,7 @@
 //! P : G = J s : W,   W = sym(R^T G F^-1 R)
 //! ```
 //!
+//! where `P = J R s R^T F^-T`, and `P_ij` belongs to `G_ij = du_i/dX_j`.
 //! With `ln U` for the strain and `W` for the virtual strain, a large-deformation
 //! problem has the form of a small-strain one, plus the factor `J`.
 //!
