@@ -33,7 +33,12 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - `vonMises_exact_linear.mat` (not exported yet; ask the user for it) holds exact FE strains, stresses and forces: 13670 points x 50 steps, small strain, ROI height 20.4 mm, `area` already includes thickness. The uniform virtual field recovers Y0 = 209.97, H = 1598.6 from it.
 - Large deformation in the MATLAB original: Hencky strain, stress update in the frame rotated by `Rmatdef`, then first Piola-Kirchhoff stress P = J F^-1 sigma, with J = det(F_2D) (1 + eps33).
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
-- `reference/matlab/vonMises.m` is the original algorithm.
+- `reference/matlab` holds the original algorithms: stress update, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
+
+## Formulation decisions
+
+- **Large deformation is data preparation.** From F = R U, the solver receives increments of ln U (material frame), and the virtual work weights are mapped through F and R so that they give first Piola-Kirchhoff work. The stress update is the same as for small strain. J = exp((1 - 2 nu) / E * (s11 + s22)) corrects for elastic volume change. A Python prototype gave Y0 = 210.60, H = 1524.9 on `data/full_data` with the uniform virtual field and E = 205000.
+- **The stress sensitivity perturbation is a tuning parameter** (`dX`, 15% in MATLAB), kept as a finite perturbation. Its size sets how many points near the yield transition are activated in the virtual fields, especially with incremental sensitivity: too small leaves few points and residuals sensitive to noise, too large blurs where the information is encoded. The optimiser's Jacobian is separate and uses exact derivatives.
 
 ## Constraints
 
