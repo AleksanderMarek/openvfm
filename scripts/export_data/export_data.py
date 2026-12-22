@@ -14,6 +14,10 @@ with empty cells outside the specimen.
 
 With F, the stored strain is checked to be ln V, and the stored rotation to be
 R^T, where F = V R.
+
+A raw DIC file, holding Ux and Uy but no deformation, gives X, Y, FGlob and
+Ux/<step>.csv, Uy/<step>.csv on the untrimmed grid. X and Y keep full precision
+there, since the deformation gradient is differentiated from them.
 """
 
 import argparse
@@ -46,6 +50,20 @@ def point_steps(
     return steps
 
 
+def write_displacements(data: dict, output: Path) -> None:
+    output.mkdir(exist_ok=True, parents=True)
+    for name in ("X", "Y"):
+        cells = np.where(np.isnan(data[name]), "", data[name])
+        np.savetxt(output / f"{name}.csv", cells, delimiter=",", fmt="%s")
+    pd.DataFrame(data["FGlob"]).to_csv(output / "FGlob.csv", index=False, header=False)
+    for name in ("Ux", "Uy"):
+        values = data[name]  # (rows, columns, steps)
+        steps = [values[:, :, t] for t in range(values.shape[2])]
+        write_steps(output / name, steps)
+    print(f"displacements: {data['X'].shape} grid, {values.shape[2]} steps")
+    print(f"written to {output}")
+
+
 def check_kinematics(deformation: np.void) -> None:
     """Compare ln V and R from F = V R with the strain and rotation in the file."""
 
@@ -72,6 +90,9 @@ def main() -> None:
     args = parser.parse_args()
 
     data = loadmat(args.input)
+    if "Ux" in data and "deformation" not in data:
+        write_displacements(data, args.output)
+        return
     info = data["dataInfo"][0, 0]
     shape = info["X"].shape
     # The image dataset keeps area at the top level, the FE dataset in dataInfo.
