@@ -90,6 +90,23 @@ One step of each kind on `full_data`, from `bench_fast -- quick`:
 - Packing weights became faster for all virtual fields: the check for NaN is now vectorised (three large fields took 21.7 ms on 1 thread).
 - The constant uniform field is as fast as before. From (120, 500), old and new build in alternation, 6 runs of 25 each, minimum in ms: `exact_linear` 23.83 before and 23.82 after on 1 thread, 5.18 and 5.50 on 8; `full_data` 31.21 and 31.74 on 1 thread, 7.03 and 7.03 on 8. Run medians overlap.
 
+### Sensitivity-based virtual fields, large deformation
+
+2026-12-22, `full_data`, E = 205000, same command and settings, large deformation by default. Three passes of 5 repeats: minimum of all / median of the pass medians, in ms. Two other agents were computing (load average 4.4 to 6.2 besides this), so **these times are high**: just before, one update and one evaluation with small strain took 1.5 times as long on 1 thread as in the table above.
+
+| Fields, update | From (120, 500), 1 thread | 4 threads | 8 threads | Work | From (350, 4000), 8 threads | Work | MATLAB 2020 |
+|---|---|---|---|---|---|---|---|
+| total, every | 189 / 207 | 85 / 97 | 69 / 80 | 7 + 3 | 66 / 79 | 7 + 3 | |
+| total, selective | 169 / 222 | 62 / 113 | 60 / 96 | 8 + 3 | 62 / 83 | 7 + 3 | 3 min 28 s |
+| incremental, every | 495 / 609 | 164 / 297 | 201 / 252 | 23 + 11 | 187 / 234 | 21 + 10 | |
+| incremental, selective | 344 / 437 | 173 / 197 | 145 / 159 | 17 + 7 | 129 / 144 | 14 + 6 | 6 min 07 s |
+
+MATLAB ran on another machine and from other starts, (260.98, 9502.22) for total and (162.06, 4387.44) for incremental. From those, selective updating needs 8 + 3 and 19 + 8 here.
+
+- One update of two fields on 1 thread takes 28.8 ms, against 20.8 ms for small strain in the same run (`bench_fast -- quick`); an evaluation 9.0 against 8.1 ms. The extra is the first Piola-Kirchhoff stress of three histories, with J.
+- Closures given to `array::map` in the SIMD code are compiled without AVX-512: the first version of the update took 140 ms.
+- Nothing else became slower. Old and new build in fine alternation from (120, 500), 1 thread, 14 runs each, minimum / median in ms: uniform small 31.8 / 38.6 before, 32.4 / 38.0 after; uniform large 35.1 / 41.2 and 35.1 / 40.8; total small 135.6 / 162.1 and 133.9 / 158.7; total on `exact_linear` 108.0 / 127.7 and 106.6 / 126.8. On 8 threads (8 runs) no consistent difference either.
+
 ## Findings from the fast CPU version
 
 - Single-thread gains: a new return-mapping formulation 6.5x, AVX-512 6.5x, contiguous memory layout 1.14x, removing dynamic dispatch 1.02x. The Newton solve was the bottleneck, not the memory layout.
@@ -151,3 +168,60 @@ Parameters found, E = 205000, small strain. Every fit from 35 starts (Y0 from 20
 - A smaller dX does activate fewer points for Y0 with incremental sensitivity (814 to 349 per step), though not steadily, but it did **not** make the fits more sensitive to noise: scatter is smallest at the smallest dX. For H the sensitivity is almost proportional to dX, so the active points do not change.
 - A possible reason: one elastic load step here adds about 46 MPa, more than the window dX Y0 of 31.5 MPa at dX = 0.15, so most points cross the window within a step or two whatever dX is. With finer load steps dX should matter more. Not tested.
 - At 200 microstrain, 12 of the 360 incremental fits do not reach the step tolerance of 1e-6; all reach 1e-4 and are included. In the two such fits examined, the identification alternates between two parameter sets about 1e-5 apart.
+
+## Sensitivity-based virtual fields with large deformation
+
+`full_data`, E = 205000. Every fit from five starts, (210, 1600), (120, 500), (350, 4000), (260.98, 9502.22) and (162.06, 4387.44), converged to the values given within 0.002 MPa, for both update rules.
+
+| Fields | Y0 | H | MATLAB Y0 | MATLAB H |
+|---|---|---|---|---|
+| total | 209.888 | 1547.76 | 209.90 | 1547.32 |
+| incremental | 208.453 | 1607.12 | 208.49 | 1605.34 |
+
+An independent Python identification gives 209.888 / 1547.76 and 208.453 / 1607.11.
+
+### Transposed stress in MATLAB
+
+First Piola-Kirchhoff work is `P_ij G_ij` with `P = J σ F^-T` and `G_ij = du_i/dX_j`. `stressPullback.m` computes `J F^-1 σ`, the transpose of P, and `generateVirtualMesh.m` pairs its component 12 with `du_1/dX_2`. So MATLAB sums `P21 G12 + P12 G21`, both in the work and in the projection of the sensitivity. This is not in equilibrium with the force when P is not symmetric. The uniform field has only `G22` and is not affected.
+
+A Python copy of the MATLAB scheme, with its differences from this code switched on one at a time (total, then incremental):
+
+| Scheme | Y0 | H | Y0 | H |
+|---|---|---|---|---|
+| this code | 209.888 | 1547.76 | 208.453 | 1607.11 |
+| + stress turned with the rotation of the next step | 209.914 | 1546.60 | 208.459 | 1607.24 |
+| + stress of elastic points left in the material frame | 209.889 | 1547.70 | 208.458 | 1606.84 |
+| + J = det(F_2D) (1 + eps33) | 209.875 | 1550.10 | 208.449 | 1608.88 |
+| + transposed P | 209.887 | 1545.91 | 208.460 | 1604.66 |
+| + scale computed at every evaluation | 209.888 | 1547.79 | 208.478 | 1605.76 |
+| all of them | 209.901 | 1547.02 | 208.493 | 1604.91 |
+| all but the transposed P | 209.902 | 1548.91 | 208.485 | 1607.40 |
+| reports | 209.90 | 1547.32 | 208.49 | 1605.34 |
+
+- With everything on, the copy is within 0.5 MPa of the reports in H. Without the transposition it is 1.6 and 2.1 MPa away, so the reports most likely contain it. Its effect is 0.15% of H here; with larger shear or rotation it would grow.
+- Elastic points: `vonMises.m` stores their stress before turning it to global axes.
+
+### Which E fits `full_data`
+
+| Fields | E | Y0 | H | Residual over external work, field of Y0 / of H |
+|---|---|---|---|---|
+| uniform | 200500 | 211.299 | 1491.64 | 1.65e-3 |
+| uniform | 205000 | 210.600 | 1524.92 | 1.61e-3 |
+| total | 200500 | 210.186 | 1536.45 | 0.71e-3 / 1.34e-3 |
+| total | 205000 | 209.888 | 1547.76 | 1.02e-3 / 1.23e-3 |
+| incremental | 200500 | 210.965 | 1471.36 | 1.75e-3 / 4.02e-3 |
+| incremental | 205000 | 208.453 | 1607.12 | 8.70e-3 / 0.97e-3 |
+
+Internal over external work at the fitted parameters. Sensitivity is zero in step 0. "Weight" is the external work of the step over the largest one.
+
+| Step | Uniform, 200500 / 205000 | Total, Y0 field (weight at 205000) | Incremental, Y0 field (weight at 205000) |
+|---|---|---|---|
+| 0 | 0.9892 / 1.0114 | | |
+| 1 | 0.9905 / 1.0125 | 0.9934 / 1.0122 (0.01) | 0.9940 / 1.0113 (0.05) |
+| 2 | 0.9904 / 1.0089 | 0.9977 / 1.0129 (0.31) | 0.9992 / 1.0118 (0.98) |
+| 3 | 0.9959 / 1.0004 | 0.9976 / 1.0014 (0.68) | 0.9981 / 0.9962 (1.00) |
+
+- Over a scan from 196000 to 207500 the sum of squared residuals is lowest near E = 202800 (uniform), 201800 (total) and 201400 (incremental), from parabolas through three points. Of the two candidates, the sensitivity-based residuals fit 200500 better, incremental 6 times in the sum of squares; the uniform field does not separate them.
+- The parameters say otherwise: H is closer to 1600 with 205000 for all fields. Y0 is closer with 205000 for uniform and total, and with 200500 for incremental.
+- An error of about 1% in strain, area or force shifts the balance of the elastic steps like an error in E, and the strain comes from DIC, so this does not show which E made the data.
+- Incremental fields are by far the most sensitive to E: 4500 MPa moves H by 136 MPa, against 11 for total and 33 for uniform. At 202500 they give 209.97 / 1524.8. The good H at 205000 may therefore be two errors which cancel.
