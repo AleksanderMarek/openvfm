@@ -1,3 +1,4 @@
+use crate::constitutive::IdentifiableModel;
 use crate::constitutive::hardening::Hardening;
 use crate::models::{StrainInput, Stress, TimeSeries};
 use ndarray::Array2;
@@ -416,5 +417,19 @@ impl crate::constitutive::ConstitutiveModel for VMPlasticity {
         // Return total number of constitutive parameters (including fixed ones)
         // For documentation: E, ν are fixed; only hardening params are optimized
         2 + self.num_optimizable_parameters()
+    }
+}
+
+impl IdentifiableModel for VMPlasticity {
+    fn elasticity(&self) -> (f64, f64) {
+        (self.youngs_modulus, self.poisson_ratio)
+    }
+
+    fn identified_parameters(&self) -> Vec<f64> {
+        self.get_parameters()
+    }
+
+    fn set_identified_parameters(&mut self, params: &[f64]) -> Result<(), String> {
+        self.set_parameters(params)
     }
 }

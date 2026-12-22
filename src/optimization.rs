@@ -1,10 +1,11 @@
-//! Levenberg-Marquardt identification of the hardening parameters.
+//! Levenberg-Marquardt identification of the parameters of a constitutive model.
 //!
 //! E and nu are held fixed. The solver works in normalised parameters
 //! `p_i / |p_i,start|`; the Jacobian is a central difference in that space.
 //!
 //! Admissible parameters: all finite, the first one positive, the rest
-//! non-negative (holds for every hardening law in [`crate::constitutive::hardening`]).
+//! non-negative (holds for every hardening law in [`crate::constitutive::hardening`]),
+//! and accepted by the model.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -13,11 +14,10 @@ use std::time::{Duration, Instant};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt, TerminationReason};
 use nalgebra::{DMatrix, DVector, Dyn, U1, VecStorage, Vector};
 
-use crate::constitutive::ConstitutiveModel;
-use crate::constitutive::vm_plasticity::VMPlasticity;
+use crate::constitutive::{ConstitutiveModel, IdentifiableModel};
 use crate::cost_func::compute_residuals;
 use crate::kinematics::apply_elastic_volume_change;
-use crate::models::{Coords, Force, StrainInput, VirtualField};
+use crate::models::{Coords, Force, StrainInput, Stress, VirtualField};
 
 /// Finite-difference step in normalised parameters.
 const FD_STEP: f64 = 1e-4;
@@ -27,7 +27,8 @@ const FD_STEP: f64 = 1e-4;
 const PENALTY_RESIDUAL: f64 = 1e12;
 
 pub struct OptimizationResult {
-    /// Identified parameters, in the order of `VMPlasticity::get_parameters`.
+    /// Identified parameters, in the order of
+    /// [`IdentifiableModel::identified_parameters`].
     pub parameters: Vec<f64>,
     /// Sum of squared residuals.
     pub cost: f64,
@@ -68,15 +69,72 @@ impl fmt::Display for IdentificationError {
 
 impl std::error::Error for IdentificationError {}
 
-struct Evaluator<'a> {
-    model: &'a mut VMPlasticity,
+/// A model with some parameters held at their current values, so that only the
+/// `free` ones are identified.
+pub struct FreeParameters<'a, M> {
+    model: &'a mut M,
+    free: Vec<usize>,
+}
+
+impl<'a, M: IdentifiableModel> FreeParameters<'a, M> {
+    /// `free` holds indices into [`IdentifiableModel::identified_parameters`].
+    /// `None` if it is empty, or if an index is repeated or out of range.
+    pub fn new(model: &'a mut M, free: &[usize]) -> Option<Self> {
+        let count = model.identified_parameters().len();
+        let distinct = free.iter().enumerate().all(|(k, i)| !free[..k].contains(i));
+        let valid = !free.is_empty() && distinct && free.iter().all(|&i| i < count);
+        valid.then(|| Self {
+            model,
+            free: free.to_vec(),
+        })
+    }
+}
+
+impl<M: IdentifiableModel> ConstitutiveModel for FreeParameters<'_, M> {
+    fn calc_stress(&self, strain: &StrainInput) -> Stress {
+        self.model.calc_stress(strain)
+    }
+
+    fn num_parameters(&self) -> usize {
+        self.model.num_parameters()
+    }
+}
+
+impl<M: IdentifiableModel> IdentifiableModel for FreeParameters<'_, M> {
+    fn elasticity(&self) -> (f64, f64) {
+        self.model.elasticity()
+    }
+
+    fn identified_parameters(&self) -> Vec<f64> {
+        let all = self.model.identified_parameters();
+        self.free.iter().map(|&i| all[i]).collect()
+    }
+
+    fn set_identified_parameters(&mut self, params: &[f64]) -> Result<(), String> {
+        if params.len() != self.free.len() {
+            return Err(format!(
+                "expected {} parameters, got {}",
+                self.free.len(),
+                params.len()
+            ));
+        }
+        let mut all = self.model.identified_parameters();
+        for (&i, &p) in self.free.iter().zip(params) {
+            all[i] = p;
+        }
+        self.model.set_identified_parameters(&all)
+    }
+}
+
+struct Evaluator<'a, M> {
+    model: &'a mut M,
     cache: Vec<(Vec<f64>, DVector<f64>)>,
     stress_evaluations: usize,
     stress_time: Duration,
 }
 
-struct Problem<'a> {
-    evaluator: RefCell<Evaluator<'a>>,
+struct Problem<'a, M> {
+    evaluator: RefCell<Evaluator<'a, M>>,
     strain: &'a StrainInput,
     virtual_fields: &'a [VirtualField],
     coords: &'a Coords,
@@ -94,7 +152,7 @@ fn is_admissible(params: &[f64]) -> bool {
         .all(|(i, &p)| p.is_finite() && (p > 0.0 || (i > 0 && p == 0.0)))
 }
 
-impl Problem<'_> {
+impl<M: IdentifiableModel> Problem<'_, M> {
     fn actual(&self, normalised: &DVector<f64>) -> Vec<f64> {
         normalised
             .iter()
@@ -120,17 +178,14 @@ impl Problem<'_> {
             return Some(r.clone());
         }
 
-        evaluator.model.set_parameters(&params).ok()?;
+        evaluator.model.set_identified_parameters(&params).ok()?;
         let start = Instant::now();
         let mut stress = evaluator.model.calc_stress(self.strain);
         evaluator.stress_time += start.elapsed();
         evaluator.stress_evaluations += 1;
 
         if self.volume_change {
-            let (e, nu) = (
-                evaluator.model.youngs_modulus,
-                evaluator.model.poisson_ratio,
-            );
+            let (e, nu) = evaluator.model.elasticity();
             apply_elastic_volume_change(&mut stress, e, nu);
         }
         let residuals = DVector::from_vec(compute_residuals(
@@ -147,7 +202,7 @@ impl Problem<'_> {
     }
 }
 
-impl LeastSquaresProblem<f64, Dyn, Dyn> for Problem<'_> {
+impl<M: IdentifiableModel> LeastSquaresProblem<f64, Dyn, Dyn> for Problem<'_, M> {
     type ResidualStorage = VecStorage<f64, Dyn, U1>;
     type JacobianStorage = VecStorage<f64, Dyn, Dyn>;
     type ParameterStorage = VecStorage<f64, Dyn, U1>;
@@ -211,11 +266,11 @@ impl Default for LevenbergMarquardtOptimizer {
 }
 
 impl LevenbergMarquardtOptimizer {
-    /// Identify the hardening parameters, starting from those held by `model`.
+    /// Identify the parameters, starting from those held by `model`.
     /// On success `model` is left holding the identified parameters.
-    pub fn optimize(
+    pub fn optimize<M: IdentifiableModel>(
         &self,
-        model: &mut VMPlasticity,
+        model: &mut M,
         strain: &StrainInput,
         virtual_fields: &[VirtualField],
         coords: &Coords,
@@ -235,7 +290,7 @@ impl LevenbergMarquardtOptimizer {
             return Err(IdentificationError::DimensionMismatch);
         }
 
-        let start = model.get_parameters();
+        let start = model.identified_parameters();
         if !is_admissible(&start) {
             return Err(IdentificationError::InadmissibleStart(start));
         }
@@ -283,7 +338,7 @@ impl LevenbergMarquardtOptimizer {
         let evaluator = problem.evaluator.into_inner();
         evaluator
             .model
-            .set_parameters(&parameters)
+            .set_identified_parameters(&parameters)
             .map_err(|_| IdentificationError::InadmissibleStart(parameters.clone()))?;
 
         Ok(OptimizationResult {
@@ -301,6 +356,7 @@ impl LevenbergMarquardtOptimizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constitutive::vm_plasticity::VMPlasticity;
     use crate::models::TimeSeries;
 
     #[test]

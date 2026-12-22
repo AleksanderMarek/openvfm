@@ -39,7 +39,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - Large deformation in the MATLAB original: Hencky strain, stress update in the frame rotated by `Rmatdef`, then first Piola-Kirchhoff stress P = J F^-1 sigma, with J = det(F_2D) (1 + eps33).
 - `cargo run --release --example view -- <dataset>` writes an HTML page of full-field maps to `target/view/` (options as for identification, see `examples/view.rs`). `src/report.rs` collects and stores the values, `examples/view/template.html` draws them.
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
-- `reference/matlab` holds the original algorithms: stress update, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
+- `reference/matlab` holds the original algorithms: von Mises and Hill48 stress updates, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
 
 ## Formulation decisions
 
@@ -47,6 +47,8 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - **Virtual fields are displacement gradients** (`VirtualGradient`): non-symmetric, constant or varying in time. `Problem::set_virtual_fields` replaces them without preparing the strain again.
 - **The stress sensitivity perturbation is a tuning parameter** (`dX`, 15% in MATLAB), kept as a finite perturbation. Its size sets how many points near the yield transition are activated in the virtual fields, especially with incremental sensitivity: too small leaves few points and residuals sensitive to noise, too large blurs where the information is encoded. The optimiser's Jacobian is separate and uses exact derivatives.
 - **Sensitivity-based virtual fields, small strain only so far** (`SensitivityFields`, `Problem::identify_with_sensitivity`; `--fields total|incremental`). Fields and residual scales are computed at one parameter set and held until the next update; the Jacobian treats them as constant. `src/vfs/mesh.rs` has the virtual mesh and projection, `src/fast/sensitivity.rs` the rest. `tests/sbvf_reference.py` is an independent Python version and writes the test fixture. Expected at E = 205000: `full_data` total 209.844 / 1301.19, incremental 208.301 / 1369.27 (MATLAB: 209.84 / 1301.37 and 208.33 / 1367.88); `exact_linear` 209.990 / 1599.96 and 210.007 / 1599.65.
+- **Hill48** (`src/constitutive/hill_plasticity.rs`, scalar reference): parameters are the hardening law's, then the yield stresses `s22`, `s33`, `s12`. The rolling yield stress `s11` is `Y(0)`; MATLAB's separate `s11` with Swift hardening is redundant (`from_matlab_swift` converts). The material angle runs from the horizontal axis to the rolling direction, while tension is vertical: 0 degrees loads along the transverse direction.
+- **One Hill48 test with the uniform field determines about three parameter combinations**, of five (linear) or six (Swift), and has several minima. Do not read a small residual as identified parameters; `tests/hill_plasticity.rs` has the numbers, and more in its ignored `study_*` tests.
 
 ## Constraints
 
