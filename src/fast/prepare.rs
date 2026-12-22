@@ -545,6 +545,17 @@ struct PackWeights<'a, F: ?Sized> {
 impl<F: FieldSource + ?Sized> SimdTask for PackWeights<'_, F> {
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
+        // Two loops, because a turn that may happen slows down the one without.
+        match self.turn {
+            None => self.pack::<false>(Turn::NONE),
+            Some(turn) => self.pack::<true>(turn),
+        }
+    }
+}
+
+impl<F: FieldSource + ?Sized> PackWeights<'_, F> {
+    #[inline(always)]
+    fn pack<const TURN: bool>(self, turn: Turn) {
         let nfields = self.fields.count();
         // Stays 0 for finite weights and becomes NaN otherwise. One sum per point,
         // so that the compiler can vectorise it.
@@ -555,8 +566,13 @@ impl<F: FieldSource + ?Sized> SimdTask for PackWeights<'_, F> {
                     .try_into()
                     .expect("BLOCK values");
                 let at = b * self.steps + t;
-                let map = (!self.stretch.is_empty())
-                    .then(|| BlockMap::new(&self.stretch[at * NG * BLOCK..][..NG * BLOCK], area));
+                // A closure would be compiled without the instruction set of `S`.
+                let map = if self.stretch.is_empty() {
+                    None
+                } else {
+                    let stretch = &self.stretch[at * NG * BLOCK..][..NG * BLOCK];
+                    Some(BlockMap::new(stretch, area))
+                };
                 let out = &mut self.out[at * nfields * NC * BLOCK..][..nfields * NC * BLOCK];
                 for (field, out) in out.chunks_exact_mut(NC * BLOCK).enumerate() {
                     let g = self.fields.gradient(field, t, self.first_block + b, points);
@@ -564,7 +580,7 @@ impl<F: FieldSource + ?Sized> SimdTask for PackWeights<'_, F> {
                         Some(map) => map.weights(&g),
                         None => small_strain_weights(&g, area),
                     };
-                    if let Some(turn) = self.turn {
+                    if TURN {
                         turn_weights(&mut w, turn);
                     }
                     for w in &w {
