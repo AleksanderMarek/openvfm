@@ -7,8 +7,8 @@
 The model is placed in the image by the three alignment points of its `.mtind`
 file, as an affine map. Load step t is nodal report t + 1. Values between nodes are
 interpolated with a C1 cubic. Displacements are given in pixels times the mm per
-pixel of the job, which is what DIC measures: a pixel is 0.17% longer in the model
-along x, and 0.06% shorter along y.
+pixel of the job, which is what DIC measures: in the model, a pixel is 0.16%
+shorter along x and 0.06% longer along y.
 """
 
 import argparse
