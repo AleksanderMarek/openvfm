@@ -10,6 +10,7 @@ The user has a PhD in VFM and wrote the MATLAB original. Speak to them as a doma
 - **Subagents implement every feature in full**: code, tests and measurements. Use `opus` for numerical kernels, solver maths and GPU work; use `sonnet` for well-specified plumbing, tooling and refactors.
 - A brief states the goal, the files owned, the acceptance criteria and the known facts. Agents running at the same time own disjoint files.
 - The orchestrator reruns the tests and headline benchmark itself before reporting a feature as done.
+- Subagents work in their own git worktree and commit to its branch. The orchestrator verifies, merges to `master`, pushes directly (no pull requests while the user works alone) and closes the ticket.
 - If you were given a brief, you are a subagent: implement it yourself.
 
 ## Correctness gate
