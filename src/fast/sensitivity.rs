@@ -32,22 +32,21 @@
 //! [`mesh`](crate::vfs::mesh)). One pass over the points gives three stress
 //! histories and their sums; a second writes the weights in the packed layout.
 
+use std::marker::PhantomData;
+
 use rayon::prelude::*;
 
-use super::identify::{Problem, levenberg_marquardt};
-use super::kernel::{Constants, NP, StressTask, exp_small};
-use super::layout::{BLOCK, NC, Stored};
+use super::identify::{Evaluation, Objective, Problem, evaluate_all, levenberg_marquardt};
+use super::kernel::{Material, StressTask, exp_small};
+use super::layout::{BLOCK, NC, Stored, Turn};
 use super::prepare::{Block, BlockMap, FieldSource, NG};
 use super::simd::{self, Backend, Simd, SimdTask};
-use super::{Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions};
+use super::{Bounds, FastError, Fit, LinearHardeningParams, LmOptions, Parameters};
 use crate::models::{Coords, Gradient2D, GradientSeries, VirtualGradient};
 use crate::vfs::mesh::{ElementGradient, Location, Moments, Target, VirtualMesh};
 
 /// Blocks handed to a thread at a time.
 const BLOCKS_PER_TASK: usize = super::BLOCKS_PER_TASK;
-
-/// Stress at the current parameters, and with each of them perturbed.
-const NSTRESS: usize = 1 + NP;
 
 /// Sums per symmetric map: s11, r s11, s22, s s22, s12, s s12, r s12.
 const NM: usize = 7;
@@ -90,7 +89,7 @@ impl Default for SensitivityOptions {
 pub enum UpdateRule {
     /// After every accepted step.
     EveryIteration,
-    /// Once the next step would change both parameters by less than `tolerance`,
+    /// Once the next step would change every parameter by less than `tolerance`,
     /// relative to their values. Each update then divides `tolerance` by
     /// `tightening`.
     Selective { tolerance: f64, tightening: f64 },
@@ -191,9 +190,13 @@ impl Task {
 /// `out` is `[slot][time][map]`. The maps are the stress times area, then the total
 /// sensitivity to each parameter: Cauchy stress for small strain, and first
 /// Piola-Kirchhoff stress for large deformation.
-struct MomentTask<'a> {
-    constants: [Constants; NSTRESS],
+///
+/// `NSTRESS` is one more than the number of parameters: the stress at the current
+/// ones, and with each of them perturbed.
+struct MomentTask<'a, M, const NSTRESS: usize> {
+    materials: [M; NSTRESS],
     ntime: usize,
+    turn: Option<Turn>,
     task: &'a Task,
     strain: &'a [Stored],
     area: &'a [f64],
@@ -204,7 +207,7 @@ struct MomentTask<'a> {
     out: &'a mut [[Moments; NSTRESS]],
 }
 
-impl SimdTask for MomentTask<'_> {
+impl<M: Material, const NSTRESS: usize> SimdTask for MomentTask<'_, M, NSTRESS> {
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
         let step_len = NC * BLOCK;
@@ -214,14 +217,15 @@ impl SimdTask for MomentTask<'_> {
         let mut maps = [[[0.0; BLOCK]; NG]; NSTRESS];
         let blocks = self.strain.chunks_exact(block_len);
         for (b, (strain, area)) in blocks.zip(self.area.chunks_exact(BLOCK)).enumerate() {
-            for (constants, out) in self
-                .constants
+            for (material, out) in self
+                .materials
                 .into_iter()
                 .zip(stress.chunks_exact_mut(block_len))
             {
                 let task = StressTask {
-                    constants,
+                    material,
                     ntime: self.ntime,
+                    turn: self.turn,
                     strain,
                     out,
                 };
@@ -235,7 +239,7 @@ impl SimdTask for MomentTask<'_> {
                     let stress = &stress[t * step_len..];
                     // SAFETY: as for this function.
                     unsafe {
-                        piola_maps::<S>(
+                        piola_maps::<S, NSTRESS>(
                             stress,
                             block_len,
                             stretch,
@@ -246,7 +250,7 @@ impl SimdTask for MomentTask<'_> {
                     };
                     for part in self.task.parts_of(b) {
                         // SAFETY: as for this function.
-                        let sums = unsafe { part.moments::<S>(&maps) };
+                        let sums = unsafe { part.moments::<S, NSTRESS>(&maps) };
                         add(&mut self.out[part.slot * self.ntime + t], &sums);
                     }
                     continue;
@@ -304,7 +308,7 @@ impl SimdTask for MomentTask<'_> {
 }
 
 #[inline(always)]
-fn add(total: &mut [Moments; NSTRESS], sums: &[Moments; NSTRESS]) {
+fn add<const N: usize>(total: &mut [Moments; N], sums: &[Moments; N]) {
     for (a, b) in total.as_flattened_mut().iter_mut().zip(sums.as_flattened()) {
         a[0] += b[0];
         a[1] += b[1];
@@ -320,13 +324,13 @@ fn add(total: &mut [Moments; NSTRESS], sums: &[Moments; NSTRESS]) {
 /// # Safety
 /// As for [`SimdTask::run`].
 #[inline(always)]
-unsafe fn piola_maps<S: Simd>(
+unsafe fn piola_maps<S: Simd, const N: usize>(
     stress: &[f64],
     block_len: usize,
     stretch: &[Stored],
     area: &[f64],
     volume_rate: f64,
-    maps: &mut [Block<NG>; NSTRESS],
+    maps: &mut [Block<NG>; N],
 ) {
     let map = BlockMap::new(stretch, &[1.0; BLOCK]);
     let volume_rate = S::splat(volume_rate);
@@ -366,8 +370,8 @@ impl Part {
     /// # Safety
     /// As for [`SimdTask::run`].
     #[inline(always)]
-    unsafe fn moments<S: Simd>(&self, maps: &[Block<NG>; NSTRESS]) -> [Moments; NSTRESS] {
-        let mut sums = [[[S::splat(0.0); 2]; NG]; NSTRESS];
+    unsafe fn moments<S: Simd, const N: usize>(&self, maps: &[Block<NG>; N]) -> [Moments; N] {
+        let mut sums = [[[S::splat(0.0); 2]; NG]; N];
         for g in self.start / S::LANES..self.end.div_ceil(S::LANES) {
             let at = g * S::LANES;
             // SAFETY: at + LANES <= BLOCK, the size of every array.
@@ -385,7 +389,7 @@ impl Part {
                 }
             }
         }
-        let mut out = [Moments::default(); NSTRESS];
+        let mut out = [Moments::default(); N];
         for (out, sums) in out.as_flattened_mut().iter_mut().zip(sums.as_flattened()) {
             *out = [sums[0].sum(), sums[1].sum()];
         }
@@ -403,13 +407,14 @@ fn symmetric(m: [f64; NM]) -> Moments {
 struct MeshFields<'a> {
     tasks: &'a [Task],
     /// `[time][element][field]`
-    gradients: &'a [[ElementGradient; NP]],
+    gradients: &'a [ElementGradient],
     nelements: usize,
+    nfields: usize,
 }
 
 impl FieldSource for MeshFields<'_> {
     fn count(&self) -> usize {
-        NP
+        self.nfields
     }
 
     fn is_constant(&self) -> bool {
@@ -419,9 +424,10 @@ impl FieldSource for MeshFields<'_> {
     #[inline(always)]
     fn gradient(&self, field: usize, t: usize, block: usize, _points: &[usize]) -> Block<NG> {
         let mut out = [[0.0; BLOCK]; NG];
-        let gradients = &self.gradients[t * self.nelements..][..self.nelements];
+        let per_step = self.nelements * self.nfields;
+        let gradients = &self.gradients[t * per_step..][..per_step];
         for part in self.tasks[block / BLOCKS_PER_TASK].parts_of(block % BLOCKS_PER_TASK) {
-            let c = &gradients[part.element][field];
+            let c = &gradients[part.element * self.nfields + field];
             // One component at a time, which the compiler vectorises.
             let locals = [&part.r, &part.s, &part.r, &part.s];
             for ((out, c), local) in out.iter_mut().zip(c).zip(locals) {
@@ -435,10 +441,10 @@ impl FieldSource for MeshFields<'_> {
 }
 
 /// Generator of sensitivity-based virtual fields for one [`Problem`], one field for
-/// each of Y0 and H, and the last fields it made.
+/// each parameter in the order of [`Parameters::NAMES`], and the last fields it made.
 ///
 /// The mesh projection is factorised once, here.
-pub struct SensitivityFields {
+pub struct SensitivityFields<M = LinearHardeningParams> {
     options: SensitivityOptions,
     mesh: VirtualMesh,
     tasks: Vec<Task>,
@@ -447,11 +453,37 @@ pub struct SensitivityFields {
     large_deformation: bool,
     /// `[field][time][degree of freedom]`, not scaled.
     displacements: Vec<f64>,
-    scales: [f64; NP],
+    scales: Vec<f64>,
+    parameters: PhantomData<M>,
 }
 
 impl SensitivityFields {
+    /// Fields for von Mises with linear hardening, one each for Y0 and H.
     pub fn new(
+        problem: &Problem,
+        coords: &Coords,
+        options: SensitivityOptions,
+    ) -> Result<Self, FastError> {
+        Self::for_model(problem, coords, options)
+    }
+
+    /// The last fields on the grid, before scaling, for inspection and plots.
+    /// Points without coordinates are NaN.
+    pub fn to_gradients(&self, coords: &Coords) -> [VirtualGradient; 2] {
+        std::array::from_fn(|field| self.to_gradient(field, coords))
+    }
+
+    /// Factor on the residuals of each field.
+    pub fn scales(&self) -> [f64; 2] {
+        [self.scales[0], self.scales[1]]
+    }
+}
+
+impl<M: Parameters> SensitivityFields<M> {
+    const NP: usize = M::NAMES.len();
+
+    /// Fields for any material: `SensitivityFields::<HillParams<_>>::for_model(...)`.
+    pub fn for_model(
         problem: &Problem,
         coords: &Coords,
         options: SensitivityOptions,
@@ -497,13 +529,14 @@ impl SensitivityFields {
             .collect();
         Ok(Self {
             options,
-            displacements: vec![0.0; NP * strain.ntime * mesh.ndofs()],
+            displacements: vec![0.0; Self::NP * strain.ntime * mesh.ndofs()],
             mesh,
             tasks,
             npoints: points.len(),
             ntime: strain.ntime,
             large_deformation: problem.is_large_deformation(),
-            scales: [1.0; NP],
+            scales: vec![1.0; Self::NP],
+            parameters: PhantomData,
         })
     }
 
@@ -515,71 +548,78 @@ impl SensitivityFields {
         &self.mesh
     }
 
-    /// Factor on the residuals of each field.
-    pub fn scales(&self) -> [f64; NP] {
-        self.scales
+    /// Factor on the residuals of one field.
+    pub fn scale(&self, field: usize) -> f64 {
+        self.scales[field]
     }
 
     /// Virtual displacements of the mesh nodes (see [`VirtualMesh::node`]), before
-    /// scaling. Field 0 belongs to Y0 and field 1 to H.
+    /// scaling. Each field belongs to the parameter with the same index.
     pub fn displacements(&self, field: usize, step: usize) -> &[f64] {
-        assert!(field < NP && step < self.ntime);
+        assert!(field < Self::NP && step < self.ntime);
         let n = self.mesh.ndofs();
         &self.displacements[(field * self.ntime + step) * n..][..n]
     }
 
-    /// The last fields on the grid, before scaling, for inspection and plots.
+    /// One of the last fields on the grid, before scaling, for inspection and plots.
     /// Points without coordinates are NaN.
-    pub fn to_gradients(&self, coords: &Coords) -> [VirtualGradient; NP] {
+    pub fn to_gradient(&self, field: usize, coords: &Coords) -> VirtualGradient {
         let (ny, nx) = coords.shape();
-        std::array::from_fn(|field| {
-            let mut displacement = Vec::with_capacity(self.ntime);
-            let time_steps = (0..self.ntime)
-                .map(|t| {
-                    let u = self.displacements(field, t);
-                    displacement.push(self.mesh.edge_displacement(u));
-                    let mut step = Gradient2D::uniform(ny, nx, [f64::NAN; 4]);
-                    for (i, j) in (0..ny).flat_map(|i| (0..nx).map(move |j| (i, j))) {
-                        let (x, y) = coords.at_point(i, j);
-                        if x.is_finite() && y.is_finite() {
-                            let Location { element, s, r } = self.mesh.locate(x, y);
-                            let c = self.mesh.gradient(u, element);
-                            let local = [r, s, r, s];
-                            step.set_point(
-                                i,
-                                j,
-                                std::array::from_fn(|k| c[k][0] + c[k][1] * local[k]),
-                            );
-                        }
+        let mut displacement = Vec::with_capacity(self.ntime);
+        let time_steps = (0..self.ntime)
+            .map(|t| {
+                let u = self.displacements(field, t);
+                displacement.push(self.mesh.edge_displacement(u));
+                let mut step = Gradient2D::uniform(ny, nx, [f64::NAN; 4]);
+                for (i, j) in (0..ny).flat_map(|i| (0..nx).map(move |j| (i, j))) {
+                    let (x, y) = coords.at_point(i, j);
+                    if x.is_finite() && y.is_finite() {
+                        let Location { element, s, r } = self.mesh.locate(x, y);
+                        let c = self.mesh.gradient(u, element);
+                        let local = [r, s, r, s];
+                        step.set_point(i, j, std::array::from_fn(|k| c[k][0] + c[k][1] * local[k]));
                     }
-                    step
-                })
-                .collect();
-            VirtualGradient {
-                gradient: GradientSeries {
-                    time_steps,
-                    shape: (ny, nx),
-                },
-                displacement,
-            }
-        })
+                }
+                step
+            })
+            .collect();
+        VirtualGradient {
+            gradient: GradientSeries {
+                time_steps,
+                shape: (ny, nx),
+            },
+            displacement,
+        }
     }
 
     /// Stress and total sensitivity as moments, `[map][time][element]`.
-    fn moments(&self, problem: &Problem, params: LinearHardeningParams) -> Vec<Moments> {
-        let Elasticity {
-            youngs_modulus: e,
-            poisson_ratio: nu,
-        } = problem.elasticity;
-        let LinearHardeningParams { y0, h } = params;
-        let low = 1.0 - self.options.perturbation;
-        let constants =
-            [(y0, h), (low * y0, h), (y0, low * h)].map(|(y0, h)| Constants::new(e, nu, y0, h));
+    fn moments(&self, problem: &Problem, params: M) -> Result<Vec<Moments>, FastError> {
+        match Self::NP {
+            2 => self.moments_of::<3>(problem, params),
+            5 => self.moments_of::<6>(problem, params),
+            6 => self.moments_of::<7>(problem, params),
+            _ => unreachable!("no material has this number of parameters"),
+        }
+    }
+
+    fn moments_of<const NSTRESS: usize>(
+        &self,
+        problem: &Problem,
+        params: M,
+    ) -> Result<Vec<Moments>, FastError> {
+        let reference = params.material(problem.elasticity)?;
+        let mut materials = [reference; NSTRESS];
+        for (i, material) in materials[1..].iter_mut().enumerate() {
+            *material =
+                perturbed(params, i, self.options.perturbation)?.material(problem.elasticity)?;
+        }
+        // `ln J` per unit of `s11 + s22`, which is `2 a`.
         let volume_rate = if problem.volume_change {
-            constants[0].volume_per_trace()
+            0.5 * reference.volume_rate()
         } else {
             0.0
         };
+        let turn = problem.strain.turn();
         let (strain, area) = (&problem.strain.data, problem.mapping.area());
         let stretch = problem.mapping.stretch();
         let ntime = self.ntime;
@@ -597,8 +637,9 @@ impl SensitivityFields {
                 simd::dispatch(
                     backend,
                     MomentTask {
-                        constants,
+                        materials,
                         ntime,
+                        turn,
                         task,
                         strain,
                         area,
@@ -625,8 +666,35 @@ impl SensitivityFields {
                 }
             }
         }
-        total
+        Ok(total)
     }
+}
+
+/// `params` with parameter `i` lower by the fraction `size`.
+///
+/// Hill48 parameters close to the limit of convexity can leave it that way. Then the
+/// parameter goes up instead, or if that fails too by half as much, and so on. The sign
+/// and size of the change drop out of the scaled residuals.
+fn perturbed<M: Parameters>(params: M, i: usize, size: f64) -> Result<M, FastError> {
+    let value = params.values()[i];
+    if value == 0.0 {
+        return Err(FastError::InvalidOption(
+            "a parameter which is zero has no relative perturbation, so no sensitivity",
+        ));
+    }
+    let with = |change: f64| {
+        let mut values = params.values();
+        values[i] = (1.0 + change) * value;
+        M::from_values(values)
+    };
+    (0..10)
+        .flat_map(|halvings| {
+            let size = size * 0.5_f64.powi(halvings);
+            [-size, size]
+        })
+        .map(with)
+        .find(M::is_admissible)
+        .ok_or(FastError::NotConvex)
 }
 
 /// Differences between consecutive load steps, in place; the first becomes zero.
@@ -659,18 +727,12 @@ impl Problem {
     ///
     /// Residuals are scaled, hence dimensionless, from here on, with the scale also
     /// taken at `params`.
-    pub fn update_sensitivity_fields(
+    pub fn update_sensitivity_fields<M: Parameters>(
         &mut self,
-        fields: &mut SensitivityFields,
-        params: LinearHardeningParams,
+        fields: &mut SensitivityFields<M>,
+        params: M,
     ) -> Result<(), FastError> {
-        // Checks the parameters.
-        FastVonMises::new(self.elasticity, params)?;
-        if params.h == 0.0 {
-            return Err(FastError::InvalidOption(
-                "H = 0 has no relative perturbation, so no sensitivity",
-            ));
-        }
+        let np = M::NAMES.len();
         let ntime = fields.ntime;
         if fields.npoints != self.strain.len()
             || ntime != self.strain.ntime
@@ -682,7 +744,7 @@ impl Problem {
         }
         let mesh = &fields.mesh;
         let (ne, ndofs) = (mesh.nelements(), mesh.ndofs());
-        let mut moments = fields.moments(self, params);
+        let mut moments = fields.moments(self, params)?;
         let (stress, sensitivity) = moments.split_at_mut(ntime * ne);
         if fields.options.kind == SensitivityKind::Incremental {
             for maps in sensitivity.chunks_exact_mut(ntime * ne) {
@@ -691,15 +753,15 @@ impl Problem {
         }
         let displacements = mesh.project(sensitivity);
 
-        let mut gradients = vec![[ElementGradient::default(); NP]; ntime * ne];
-        let mut external = vec![0.0; ntime * NP];
-        let mut scales = [1.0; NP];
+        let mut gradients = vec![ElementGradient::default(); ntime * ne * np];
+        let mut external = vec![0.0; ntime * np];
+        let mut scales = vec![1.0; np];
         for (field, u) in displacements.chunks_exact(ntime * ndofs).enumerate() {
             let mut work = vec![0.0; ntime];
             for (t, u) in u.chunks_exact(ndofs).enumerate() {
                 for e in 0..ne {
                     let gradient = mesh.gradient(u, e);
-                    gradients[t * ne + e][field] = gradient;
+                    gradients[(t * ne + e) * np + field] = gradient;
                     for (g, m) in gradient
                         .iter()
                         .flatten()
@@ -708,19 +770,19 @@ impl Problem {
                         work[t] += g * m;
                     }
                 }
-                external[t * NP + field] = self.force[t] * mesh.edge_displacement(u);
+                external[t * np + field] = self.force[t] * mesh.edge_displacement(u);
             }
             scales[field] = scale(&work, fields.options.scaling_fraction);
         }
-        for gradient in &mut gradients {
-            for (gradient, scale) in gradient.iter_mut().zip(scales) {
+        for gradients in gradients.chunks_exact_mut(np) {
+            for (gradient, scale) in gradients.iter_mut().zip(&scales) {
                 for v in gradient.iter_mut().flatten() {
                     *v *= scale;
                 }
             }
         }
-        for step in external.chunks_exact_mut(NP) {
-            for (v, scale) in step.iter_mut().zip(scales) {
+        for step in external.chunks_exact_mut(np) {
+            for (v, scale) in step.iter_mut().zip(&scales) {
                 *v *= scale;
             }
         }
@@ -728,6 +790,7 @@ impl Problem {
             tasks: &fields.tasks,
             gradients: &gradients,
             nelements: ne,
+            nfields: np,
         };
         self.replace_fields(&source, external)?;
         fields.displacements = displacements;
@@ -741,43 +804,77 @@ impl Problem {
     ///
     /// The sum of squared residuals refers to those fields, so it only compares with
     /// that of other fits with some care.
-    pub fn identify_with_sensitivity(
+    pub fn identify_with_sensitivity<M: Parameters>(
         &mut self,
-        fields: &mut SensitivityFields,
-        start: LinearHardeningParams,
+        fields: &mut SensitivityFields<M>,
+        start: M,
         options: &LmOptions,
         rule: UpdateRule,
-    ) -> Result<Fit, FastError> {
+    ) -> Result<Fit<M>, FastError> {
+        Updating::new(vec![(self, fields)], rule)?.identify(start, None, options)
+    }
+}
+
+/// Identify one set of parameters from several tests, each with sensitivity-based
+/// virtual fields of its own, see [`Problem::identify_with_sensitivity`]. The fields of
+/// all tests are updated together.
+pub fn identify_tests_with_sensitivity<M: Parameters>(
+    tests: &mut [(Problem, SensitivityFields<M>)],
+    start: M,
+    bounds: Option<&Bounds<M>>,
+    options: &LmOptions,
+    rule: UpdateRule,
+) -> Result<Fit<M>, FastError> {
+    let tests = tests.iter_mut().map(|(problem, fields)| (problem, fields));
+    Updating::new(tests.collect(), rule)?.identify(start, bounds, options)
+}
+
+/// The frozen problems, and how to update them.
+struct Updating<'a, M> {
+    tests: Vec<(&'a mut Problem, &'a mut SensitivityFields<M>)>,
+    rule: UpdateRule,
+}
+
+impl<'a, M: Parameters> Updating<'a, M> {
+    fn new(
+        tests: Vec<(&'a mut Problem, &'a mut SensitivityFields<M>)>,
+        rule: UpdateRule,
+    ) -> Result<Self, FastError> {
         if !rule.is_valid() {
             return Err(FastError::InvalidOption(
                 "selective updating needs a tolerance above 0 and tightening of at least 1",
             ));
         }
-        self.update_sensitivity_fields(fields, start)?;
-        let mut objective = Updating {
-            problem: self,
-            fields,
-            rule,
-        };
-        levenberg_marquardt(&mut objective, start, options)
+        Ok(Self { tests, rule })
+    }
+
+    fn update_fields(&mut self, params: M) -> Result<(), FastError> {
+        self.tests
+            .iter_mut()
+            .try_for_each(|(problem, fields)| problem.update_sensitivity_fields(fields, params))
+    }
+
+    fn identify(
+        mut self,
+        start: M,
+        bounds: Option<&Bounds<M>>,
+        options: &LmOptions,
+    ) -> Result<Fit<M>, FastError> {
+        // Where the iteration begins.
+        let start = bounds.map_or(start, |bounds| bounds.clamp(start));
+        self.update_fields(start)?;
+        levenberg_marquardt(&mut self, start, bounds, options)
     }
 }
 
-/// The frozen problem, and how to update it.
-struct Updating<'a> {
-    problem: &'a mut Problem,
-    fields: &'a mut SensitivityFields,
-    rule: UpdateRule,
-}
-
-impl super::identify::Objective for Updating<'_> {
-    fn evaluate(&self, params: LinearHardeningParams) -> Result<super::Evaluation, FastError> {
-        self.problem.evaluate(params)
+impl<M: Parameters> Objective<M> for Updating<'_, M> {
+    fn evaluate(&self, params: M) -> Result<Evaluation<M>, FastError> {
+        evaluate_all(self.tests.iter().map(|(problem, _)| &**problem), params)
     }
 
     /// Without hardening the perturbation of H, and so its field, would vanish.
-    fn lowest_h(&self, h: f64) -> f64 {
-        0.1 * h
+    fn needs_positive(&self) -> bool {
+        true
     }
 
     /// With noise, the fields go on asking for steps of about 1e-6 when the sum of
@@ -789,7 +886,7 @@ impl super::identify::Objective for Updating<'_> {
 
     fn update(
         &mut self,
-        params: LinearHardeningParams,
+        params: M,
         step_tolerance: f64,
         step_below: &dyn Fn(f64) -> bool,
     ) -> Result<bool, FastError> {
@@ -804,8 +901,7 @@ impl super::identify::Objective for Updating<'_> {
             }
             *tolerance /= *tightening;
         }
-        self.problem
-            .update_sensitivity_fields(self.fields, params)?;
+        self.update_fields(params)?;
         Ok(true)
     }
 }

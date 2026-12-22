@@ -1,9 +1,11 @@
-//! Identification of (Y0, H) by Levenberg-Marquardt with exact derivatives.
+//! Identification of material parameters by Levenberg-Marquardt with exact derivatives.
 
-use super::layout::Stored;
+use super::kernel::{MAX_PARAMS, SQRT_3};
+use super::layout::{BLOCK, NC, Stored, Turn};
 use super::prepare::{self, FieldGrids, FieldSource, Mapping};
 use super::{
-    Elasticity, FastError, FastVonMises, LinearHardeningParams, PackedStrain, PackedVirtualFields,
+    Bounds, Elasticity, FastError, FastModel, LinearHardeningParams, PackedStrain,
+    PackedVirtualFields, Parameters,
 };
 use crate::models::{Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use ndarray::Array2;
@@ -26,16 +28,19 @@ pub struct Problem {
     /// Include the factor J in the internal work.
     pub(super) volume_change: bool,
     large_deformation: bool,
+    /// See [`Problem::set_balanced_stress`]. `[block][time][a, b, c][point]`, in the
+    /// stress variables of the kernel and material axes.
+    balanced_stress: Option<Vec<f64>>,
 }
 
 /// Residuals (internal - external work) and derivatives at one parameter set.
-pub struct Evaluation {
+pub struct Evaluation<M: Parameters = LinearHardeningParams> {
     pub residuals: Vec<f64>,
-    /// `[d/dY0, d/dH]` of each residual.
-    pub jacobian: Vec<[f64; 2]>,
+    /// Derivatives of each residual, in the order of [`Parameters::NAMES`].
+    pub jacobian: Vec<M::Values>,
 }
 
-impl Evaluation {
+impl<M: Parameters> Evaluation<M> {
     /// Sum of squared residuals.
     pub fn ssr(&self) -> f64 {
         self.residuals.iter().map(|r| r * r).sum()
@@ -45,7 +50,7 @@ impl Evaluation {
 #[derive(Clone, Copy, Debug)]
 pub struct LmOptions {
     pub max_evaluations: usize,
-    /// Stop when the next step would change both parameters by less than this
+    /// Stop when the next step would change every parameter by less than this
     /// relative amount.
     pub step_tolerance: f64,
 }
@@ -60,8 +65,8 @@ impl Default for LmOptions {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Fit {
-    pub params: LinearHardeningParams,
+pub struct Fit<M = LinearHardeningParams> {
+    pub params: M,
     pub ssr: f64,
     /// Model evaluations used (each includes the Jacobian).
     pub evaluations: usize,
@@ -143,7 +148,76 @@ impl Problem {
             external: Vec::new(),
             volume_change: false,
             large_deformation: false,
+            balanced_stress: None,
         })
+    }
+
+    /// Set the angle from the horizontal specimen axis to the rolling direction,
+    /// counter-clockwise, in degrees. It is 0 at first; a new angle replaces it.
+    ///
+    /// Strain and weights are turned here, so anisotropy costs no rotation later.
+    pub fn with_material_angle(mut self, degrees: f64) -> Result<Self, FastError> {
+        let before = self.strain.material_angle();
+        self.strain = self.strain.with_material_angle(degrees)?;
+        if let Some(turn) = Turn::degrees(degrees - before) {
+            turn.apply(&mut self.fields.data);
+        }
+        // Its axes would be wrong.
+        self.balanced_stress = None;
+        Ok(self)
+    }
+
+    /// For synthetic tests: add the internal work of a known stress history to the
+    /// external work, for the present virtual fields and all later ones.
+    ///
+    /// By the principle of virtual work, the external work of a specimen in
+    /// equilibrium equals the internal work of its true stress for *every* admissible
+    /// virtual field. Stress reconstructed with another material on a measured strain
+    /// field is not in equilibrium: force times displacement then only balances one
+    /// field, and any other would see a model error. This replaces that force by the
+    /// work which equilibrium would give. The force of the problem still
+    /// counts, so set it to zero, or to its noise.
+    ///
+    /// `stress` is the Cauchy stress in specimen axes, on the measurement grid; for
+    /// large deformation in the frame which turns with `R`, and with the factor J.
+    pub fn set_balanced_stress(&mut self, stress: &TimeSeries) -> Result<(), FastError> {
+        let strain = &self.strain;
+        if stress.shape != strain.shape || stress.ntime() != strain.ntime {
+            return Err(FastError::Shape("balanced stress and strain differ"));
+        }
+        let nx = strain.shape.1;
+        let turn = strain.turn().unwrap_or(Turn::NONE);
+        let mut packed = vec![0.0; strain.data.len()];
+        let step_len = NC * BLOCK;
+        for (n, &g) in strain.grid_index.iter().enumerate() {
+            let (block, point) = (n / BLOCK, n % BLOCK);
+            for (t, s) in stress.time_steps.iter().enumerate() {
+                let (s11, s22, s12) = s.at_point(g / nx, g % nx);
+                let (b, c) = (0.5 * SQRT_3 * (s22 - s11), SQRT_3 * s12);
+                let values = [
+                    0.5 * (s11 + s22),
+                    turn.cos * b - turn.sin * c,
+                    turn.sin * b + turn.cos * c,
+                ];
+                let at = (block * strain.ntime + t) * step_len + point;
+                for (k, v) in values.into_iter().enumerate() {
+                    if !v.is_finite() {
+                        return Err(FastError::NonFinite("balanced stress"));
+                    }
+                    packed[at + k * BLOCK] = v;
+                }
+            }
+        }
+        if let Some(old) = self.balanced_stress.take() {
+            for (e, w) in self.external.iter_mut().zip(self.fields.work_of(&old)) {
+                *e -= w;
+            }
+        }
+        for (e, w) in self.external.iter_mut().zip(self.fields.work_of(&packed)) {
+            *e += w;
+        }
+        self.balanced_stress = Some(packed);
+        Ok(())
     }
 
     /// Switch the factor `J`, the elastic volume change, on or off.
@@ -202,6 +276,11 @@ impl Problem {
         self.mapping
             .pack_fields(fields, &self.strain, &mut self.fields)?;
         self.external = external;
+        if let Some(stress) = &self.balanced_stress {
+            for (e, w) in self.external.iter_mut().zip(self.fields.work_of(stress)) {
+                *e += w;
+            }
+        }
         Ok(())
     }
 
@@ -227,9 +306,8 @@ impl Problem {
         Ok(())
     }
 
-    pub fn evaluate(&self, params: LinearHardeningParams) -> Result<Evaluation, FastError> {
-        let model =
-            FastVonMises::new(self.elasticity, params)?.with_volume_change(self.volume_change);
+    pub fn evaluate<M: Parameters>(&self, params: M) -> Result<Evaluation<M>, FastError> {
+        let model = FastModel::new(self.elasticity, params)?.with_volume_change(self.volume_change);
         let (mut residuals, jacobian) =
             model.internal_work_and_jacobian(&self.strain, &self.fields)?;
         for (r, e) in residuals.iter_mut().zip(&self.external) {
@@ -242,21 +320,53 @@ impl Problem {
     }
 
     /// Minimise the sum of squared residuals from `start`.
-    pub fn identify(
+    pub fn identify<M: Parameters>(
         &self,
-        start: LinearHardeningParams,
+        start: M,
         options: &LmOptions,
-    ) -> Result<Fit, FastError> {
-        levenberg_marquardt(&mut Fixed(self), start, options)
+    ) -> Result<Fit<M>, FastError> {
+        identify_tests(std::slice::from_ref(self), start, None, options)
     }
 }
 
-/// What [`levenberg_marquardt`] minimises.
-pub(super) trait Objective {
-    fn evaluate(&self, params: LinearHardeningParams) -> Result<Evaluation, FastError>;
+/// Identify one set of parameters from several tests, for example with different
+/// material angles. Every residual counts equally.
+///
+/// Without bounds, steps are only kept from leaving the admissible parameters.
+pub fn identify_tests<M: Parameters>(
+    tests: &[Problem],
+    start: M,
+    bounds: Option<&Bounds<M>>,
+    options: &LmOptions,
+) -> Result<Fit<M>, FastError> {
+    levenberg_marquardt(&mut Fixed(tests), start, bounds, options)
+}
 
-    /// Lowest H to try next, from the current value.
-    fn lowest_h(&self, h: f64) -> f64;
+/// Residuals of all tests, one after the other.
+pub(super) fn evaluate_all<'a, M: Parameters>(
+    tests: impl Iterator<Item = &'a Problem>,
+    params: M,
+) -> Result<Evaluation<M>, FastError> {
+    let mut all: Option<Evaluation<M>> = None;
+    for test in tests {
+        let part = test.evaluate(params)?;
+        match &mut all {
+            None => all = Some(part),
+            Some(all) => {
+                all.residuals.extend(part.residuals);
+                all.jacobian.extend(part.jacobian);
+            }
+        }
+    }
+    all.ok_or(FastError::Empty)
+}
+
+/// What [`levenberg_marquardt`] minimises.
+pub(super) trait Objective<M: Parameters> {
+    fn evaluate(&self, params: M) -> Result<Evaluation<M>, FastError>;
+
+    /// Whether parameters which may be zero must stay positive all the same.
+    fn needs_positive(&self) -> bool;
 
     /// Relative increase of the sum of squares which still counts as none.
     fn slack(&self) -> f64;
@@ -266,22 +376,22 @@ pub(super) trait Objective {
     /// relative size; `step_tolerance` is the size which ends the iteration.
     fn update(
         &mut self,
-        params: LinearHardeningParams,
+        params: M,
         step_tolerance: f64,
         step_below: &dyn Fn(f64) -> bool,
     ) -> Result<bool, FastError>;
 }
 
 /// Virtual fields which do not depend on the parameters.
-struct Fixed<'a>(&'a Problem);
+struct Fixed<'a>(&'a [Problem]);
 
-impl Objective for Fixed<'_> {
-    fn evaluate(&self, params: LinearHardeningParams) -> Result<Evaluation, FastError> {
-        self.0.evaluate(params)
+impl<M: Parameters> Objective<M> for Fixed<'_> {
+    fn evaluate(&self, params: M) -> Result<Evaluation<M>, FastError> {
+        evaluate_all(self.0.iter(), params)
     }
 
-    fn lowest_h(&self, _h: f64) -> f64 {
-        0.0
+    fn needs_positive(&self) -> bool {
+        false
     }
 
     fn slack(&self) -> f64 {
@@ -290,7 +400,7 @@ impl Objective for Fixed<'_> {
 
     fn update(
         &mut self,
-        _params: LinearHardeningParams,
+        _params: M,
         _step_tolerance: f64,
         _step_below: &dyn Fn(f64) -> bool,
     ) -> Result<bool, FastError> {
@@ -298,12 +408,23 @@ impl Objective for Fixed<'_> {
     }
 }
 
-pub(super) fn levenberg_marquardt(
-    objective: &mut impl Objective,
-    start: LinearHardeningParams,
+/// With `bounds`, parameters which lie on a bound and want to leave stay there while
+/// the others move.
+pub(super) fn levenberg_marquardt<M: Parameters>(
+    objective: &mut impl Objective<M>,
+    start: M,
+    bounds: Option<&Bounds<M>>,
     options: &LmOptions,
-) -> Result<Fit, FastError> {
+) -> Result<Fit<M>, FastError> {
     let mut params = start;
+    if let Some(bounds) = bounds {
+        if !bounds.is_valid() {
+            return Err(FastError::InvalidOption(
+                "each lower bound must be below the upper one",
+            ));
+        }
+        params = bounds.clamp(params);
+    }
     let mut current = objective.evaluate(params)?;
     let mut ssr = current.ssr();
     let mut evaluations = 1;
@@ -314,11 +435,12 @@ pub(super) fn levenberg_marquardt(
     let mut moved = false;
 
     while evaluations < options.max_evaluations {
-        let Some([dy, dh]) = damped_step(&current, damping) else {
+        let Some(step) = bounded_step(&current, &params, bounds, damping) else {
             break; // The data do not depend on one of the parameters.
         };
+        let values = params.values();
         let step_below = |tolerance: f64| {
-            dy.abs() <= tolerance * params.y0.abs() && dh.abs() <= tolerance * params.h.abs()
+            (step.iter().zip(values.as_ref())).all(|(d, v)| d.abs() <= tolerance * v.abs())
         };
         if moved && objective.update(params, options.step_tolerance, &step_below)? {
             current = objective.evaluate(params)?;
@@ -334,10 +456,14 @@ pub(super) fn levenberg_marquardt(
             converged = damping < 1e-2;
             break;
         }
-        // Keep the trial point physical.
-        let trial = LinearHardeningParams {
-            y0: (params.y0 + dy).max(0.1 * params.y0),
-            h: (params.h + dh).max(objective.lowest_h(params.h)),
+        let positive = objective.needs_positive();
+        let Some(trial) = trial_point(&params, step, bounds, positive) else {
+            damping = (damping * 10.0).max(1e-8);
+            // Every step leaves the admissible parameters.
+            if damping > MAX_DAMPING {
+                break;
+            }
+            continue;
         };
         let next = objective.evaluate(trial)?;
         evaluations += 1;
@@ -359,19 +485,141 @@ pub(super) fn levenberg_marquardt(
     })
 }
 
-/// Solve `(J'J + damping diag(J'J)) step = -J'r`.
-fn damped_step(eval: &Evaluation, damping: f64) -> Option<[f64; 2]> {
-    let (mut a, mut b, mut c, mut gy, mut gh) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    for (r, [jy, jh]) in eval.residuals.iter().zip(&eval.jacobian) {
-        a += jy * jy;
-        b += jy * jh;
-        c += jh * jh;
-        gy += jy * r;
-        gh += jh * r;
+const MAX_DAMPING: f64 = 1e20;
+
+type Vector = [f64; MAX_PARAMS];
+
+/// Parameters after a step, kept physical and inside the bounds. `None` if no part of
+/// the step is admissible.
+fn trial_point<M: Parameters>(
+    params: &M,
+    step: Vector,
+    bounds: Option<&Bounds<M>>,
+    needs_positive: bool,
+) -> Option<M> {
+    let mut length = 1.0;
+    for _ in 0..30 {
+        let mut values = params.values();
+        for (i, v) in values.as_mut().iter_mut().enumerate() {
+            let floor = if M::may_vanish(i) && !needs_positive {
+                0.0
+            } else {
+                0.1 * *v
+            };
+            *v = (*v + length * step[i]).max(floor);
+        }
+        let mut trial = M::from_values(values);
+        if let Some(bounds) = bounds {
+            trial = bounds.clamp(trial);
+        }
+        trial = trial.repaired();
+        if let Some(bounds) = bounds {
+            trial = bounds.clamp(trial);
+        }
+        if trial.is_admissible() {
+            return Some(trial);
+        }
+        length *= 0.5;
     }
-    a *= 1.0 + damping;
-    c *= 1.0 + damping;
-    let det = a * c - b * b;
-    // Also false for NaN.
-    (det > 1e-14 * a * c).then(|| [(b * gh - c * gy) / det, (b * gy - a * gh) / det])
+    None
+}
+
+/// Damped step in which no parameter on a bound leaves it.
+fn bounded_step<M: Parameters>(
+    eval: &Evaluation<M>,
+    params: &M,
+    bounds: Option<&Bounds<M>>,
+    damping: f64,
+) -> Option<Vector> {
+    let n = M::NAMES.len();
+    let normal = NormalEquations::new(eval);
+    let mut free = [true; MAX_PARAMS];
+    let Some(bounds) = bounds else {
+        return normal.step(damping, &free, n);
+    };
+    let values = params.values();
+    let (lower, upper) = (bounds.lower.values(), bounds.upper.values());
+    let outward = |i: usize, change: f64| {
+        (values[i] <= lower[i] && change < 0.0) || (values[i] >= upper[i] && change > 0.0)
+    };
+    loop {
+        // Those whose own step would leave go one round at a time, as the steps of the
+        // others change with them.
+        let step = normal.step(damping, &free, n)?;
+        let mut leaving = false;
+        for i in 0..n {
+            if free[i] && outward(i, step[i]) {
+                free[i] = false;
+                leaving = true;
+            }
+        }
+        if !leaving {
+            return Some(step);
+        }
+        if !free[..n].contains(&true) {
+            return Some([0.0; MAX_PARAMS]);
+        }
+    }
+}
+
+/// `J'J` and `J'r`.
+struct NormalEquations {
+    matrix: [Vector; MAX_PARAMS],
+    gradient: Vector,
+}
+
+impl NormalEquations {
+    fn new<M: Parameters>(eval: &Evaluation<M>) -> Self {
+        let mut out = Self {
+            matrix: [[0.0; MAX_PARAMS]; MAX_PARAMS],
+            gradient: [0.0; MAX_PARAMS],
+        };
+        for (r, row) in eval.residuals.iter().zip(&eval.jacobian) {
+            let row = row.as_ref();
+            for (i, a) in row.iter().enumerate() {
+                out.gradient[i] += a * r;
+                for (m, b) in out.matrix[i].iter_mut().zip(&row[..=i]) {
+                    *m += a * b;
+                }
+            }
+        }
+        out
+    }
+
+    /// Solve `(J'J + damping diag(J'J)) step = -J'r` for the free parameters by
+    /// Cholesky factorisation, scaled to a unit diagonal. `None` if it is singular.
+    fn step(&self, damping: f64, free: &[bool; MAX_PARAMS], n: usize) -> Option<Vector> {
+        let active: Vec<usize> = (0..n).filter(|&i| free[i]).collect();
+        let scale = |i: usize| (self.matrix[i][i] * (1.0 + damping)).sqrt();
+        let mut factor = [[0.0; MAX_PARAMS]; MAX_PARAMS];
+        let mut y = [0.0; MAX_PARAMS];
+        for (a, &i) in active.iter().enumerate() {
+            for (b, &j) in active[..=a].iter().enumerate() {
+                let entry = if a == b {
+                    1.0
+                } else {
+                    self.matrix[i][j] / (scale(i) * scale(j))
+                };
+                let sum: f64 = (0..b).map(|k| factor[a][k] * factor[b][k]).sum();
+                let rest = entry - sum;
+                factor[a][b] = if a == b {
+                    if rest.is_nan() || rest <= 1e-14 {
+                        return None;
+                    }
+                    rest.sqrt()
+                } else {
+                    rest / factor[b][b]
+                };
+            }
+            let sum: f64 = (0..a).map(|k| factor[a][k] * y[k]).sum();
+            y[a] = (-self.gradient[i] / scale(i) - sum) / factor[a][a];
+        }
+        let mut step = [0.0; MAX_PARAMS];
+        for (a, &i) in active.iter().enumerate().rev() {
+            let sum: f64 = (a + 1..active.len()).map(|k| factor[k][a] * y[k]).sum();
+            y[a] = (y[a] - sum) / factor[a][a];
+            step[i] = y[a] / scale(i);
+        }
+        Some(step)
+    }
 }

@@ -22,7 +22,7 @@ use ndarray::Array2;
 use rayon::prelude::*;
 
 use super::kernel::SQRT_3;
-use super::layout::{BLOCK, NC, PackedStrain, PackedVirtualFields, Stored};
+use super::layout::{BLOCK, NC, PackedStrain, PackedVirtualFields, Stored, Turn};
 use super::simd::{self, Backend, Simd, SimdTask};
 use super::{BLOCKS_PER_TASK, FastError};
 use crate::kinematics::Polar;
@@ -318,6 +318,7 @@ fn pack<const N: usize>(
         grid_index,
         shape,
         ntime,
+        material_angle: 0.0,
     };
     Ok((strain, stretch))
 }
@@ -479,10 +480,12 @@ impl Mapping {
             .resize(strain.nblocks() * steps * nfields * NC * BLOCK, 0.0);
 
         let backend = Backend::detect();
+        let turn = strain.turn();
         let run = |task: usize, points, area, stretch, out| {
             let mut non_finite = false;
             let task = PackWeights {
                 fields,
+                turn,
                 first_block: task * BLOCKS_PER_TASK,
                 points,
                 area,
@@ -527,6 +530,8 @@ impl Mapping {
 /// Packs the weights of a run of whole blocks.
 struct PackWeights<'a, F: ?Sized> {
     fields: &'a F,
+    /// To material axes.
+    turn: Option<Turn>,
     first_block: usize,
     points: &'a [usize],
     area: &'a [f64],
@@ -555,10 +560,13 @@ impl<F: FieldSource + ?Sized> SimdTask for PackWeights<'_, F> {
                 let out = &mut self.out[at * nfields * NC * BLOCK..][..nfields * NC * BLOCK];
                 for (field, out) in out.chunks_exact_mut(NC * BLOCK).enumerate() {
                     let g = self.fields.gradient(field, t, self.first_block + b, points);
-                    let w = match &map {
+                    let mut w = match &map {
                         Some(map) => map.weights(&g),
                         None => small_strain_weights(&g, area),
                     };
+                    if let Some(turn) = self.turn {
+                        turn_weights(&mut w, turn);
+                    }
                     for w in &w {
                         for (p, v) in probe.iter_mut().zip(w) {
                             *p += v * 0.0;
@@ -586,6 +594,14 @@ fn small_strain_weights(g: &Block<NG>, area: &[f64; BLOCK]) -> Block<NC> {
         w[2][i] = a * (g[1][i] + g[2][i]) * INV_SQRT_3;
     }
     w
+}
+
+#[inline(always)]
+fn turn_weights(w: &mut Block<NC>, Turn { cos, sin }: Turn) {
+    let [_, d, g] = w;
+    for (d, g) in d.iter_mut().zip(g) {
+        (*d, *g) = (cos * *d - sin * *g, sin * *d + cos * *g);
+    }
 }
 
 /// The part of `W = sym(R^T G F^-1 R)`, and of its transpose
