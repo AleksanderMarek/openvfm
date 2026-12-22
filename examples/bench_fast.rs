@@ -9,7 +9,7 @@ use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, Problem,
-    StressHistory,
+    SensitivityFields, SensitivityOptions, StressHistory,
 };
 
 /// Run `f` for `warmup + repeats` times and print min and median of the repeats.
@@ -88,6 +88,34 @@ fn bench_preparation(data: &Measurements) -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// Building the virtual mesh, and one update of sensitivity-based virtual fields.
+fn bench_sensitivity(data: &Measurements) -> Result<(), Box<dyn std::error::Error>> {
+    let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
+    let uniform = [data.uniform_gradient()];
+    let (area, force) = (&data.coords.area, &data.force);
+    let mut problem =
+        Problem::small_strain(dataset.elasticity, &data.strain, &uniform, area, force)?;
+    let options = SensitivityOptions::default();
+    for threads in [1, 4, 8] {
+        pool(threads).install(|| -> Result<(), FastError> {
+            let name = |what: &str| format!("{what}, {threads} threads");
+            bench(&name("build virtual mesh"), 50, || {
+                SensitivityFields::new(&problem, &data.coords, options)
+            });
+            let mut fields = SensitivityFields::new(&problem, &data.coords, options)?;
+            bench(&name("update 2 sensitivity fields"), 100, || {
+                problem.update_sensitivity_fields(&mut fields, dataset.truth)
+            });
+            bench(&name("evaluate 2 sensitivity fields"), 200, || {
+                problem.evaluate(dataset.truth)
+            });
+            println!();
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quick = std::env::args().any(|a| a == "quick");
 
@@ -125,6 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     bench_preparation(&data)?;
+    bench_sensitivity(&data)?;
 
     if !quick {
         let scalar = VMPlasticity::with_linear_hardening(200_000.0, 0.3, 210.0, 1600.0);

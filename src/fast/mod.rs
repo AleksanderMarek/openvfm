@@ -8,7 +8,9 @@
 //! - [`kernel`](self): one Newton solve shared by all lanes of a SIMD vector;
 //! - blocks are spread over threads with rayon;
 //! - virtual work, and its derivatives with respect to (Y0, H), are summed on
-//!   the fly, so identification never stores a stress field.
+//!   the fly, so identification never stores a stress field;
+//! - `sensitivity`: virtual fields which follow the stress sensitivity, updated
+//!   during identification.
 //!
 //! ```no_run
 //! # fn main() -> Result<(), vfm_rust::fast::FastError> {
@@ -34,12 +36,15 @@ mod identify;
 mod kernel;
 pub mod layout;
 mod prepare;
+mod sensitivity;
 mod simd;
 
 pub use identify::{Evaluation, Fit, LmOptions, Problem};
 pub use layout::{PackedStrain, PackedVirtualFields, StressHistory};
+pub use sensitivity::{SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule};
 pub use simd::Backend;
 
+use crate::vfs::MeshError;
 use kernel::{Constants, NSUM, StressTask, WorkTask};
 use layout::{BLOCK, NC};
 use rayon::prelude::*;
@@ -58,6 +63,11 @@ pub enum FastError {
     NonPositiveVolume,
     /// Y0 must be positive and H non-negative.
     InvalidParameters,
+    InvalidOption(&'static str),
+    /// Not available for this kind of problem.
+    Unsupported(&'static str),
+    /// The virtual mesh could not be built.
+    Mesh(MeshError),
 }
 
 impl std::fmt::Display for FastError {
@@ -68,6 +78,8 @@ impl std::fmt::Display for FastError {
             Self::Empty => write!(f, "no valid points, time steps or virtual fields"),
             Self::NonPositiveVolume => write!(f, "deformation gradient with det F <= 0"),
             Self::InvalidParameters => write!(f, "Y0 must be positive and H non-negative"),
+            Self::InvalidOption(what) | Self::Unsupported(what) => f.write_str(what),
+            Self::Mesh(error) => write!(f, "{error}"),
         }
     }
 }

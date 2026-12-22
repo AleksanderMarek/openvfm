@@ -61,6 +61,35 @@ One evaluation (work and Jacobian) and the replacement of virtual fields on `ful
 - Time-varying weights cost 2 to 4%, and the factor J another 4 to 7%.
 - Replaced fields vary in time here. A field costs about 1.5 evaluations to replace, mostly reading the gradient grids.
 
+### Sensitivity-based virtual fields, small strain
+
+2026-12-22, E = 205000, mesh 10 x 10, dX = 0.15, `cargo run --release -- <dataset> --fields <f> --update <u> --threads <n> --repeats 12`. Minimum / median in ms, then evaluations + field updates, which do not depend on threads. Another agent, a browser and an editor shared the machine, so medians on 4 and 8 threads may be high.
+
+| Dataset, fields, update | From (120, 500), 1 thread | 4 threads | 8 threads | Work | From (350, 4000), 8 threads | Work |
+|---|---|---|---|---|---|---|
+| `exact_linear`, total, every | 121 / 122 | 41.0 / 43.8 | 38.2 / 38.8 | 9 + 4 | 37.5 / 39.3 | 9 + 4 |
+| `exact_linear`, total, selective | 101 / 102 | 33.4 / 36.2 | 32.5 / 33.5 | 8 + 3 | 39.3 / 40.5 | 9 + 4 |
+| `exact_linear`, incremental, every | 181 / 182 | 63.4 / 70.2 | 59.7 / 62.4 | 13 + 6 | 59.9 / 62.2 | 13 + 6 |
+| `exact_linear`, incremental, selective | 116 / 117 | 39.2 / 41.3 | 35.6 / 37.3 | 9 + 3 | 34.7 / 35.5 | 8 + 3 |
+| `full_data`, total, every | 130 / 131 | 42.2 / 51.1 | 40.2 / 41.2 | 7 + 3 | 50.2 / 51.6 | 9 + 4 |
+| `full_data`, total, selective | 134 / 134 | 45.7 / 46.0 | 41.7 / 42.6 | 8 + 3 | 41.0 / 42.1 | 8 + 3 |
+| `full_data`, incremental, every | 366 / 367 | 125 / 130 | 118 / 119 | 21 + 10 | 106 / 108 | 19 + 9 |
+| `full_data`, incremental, selective | 246 / 247 | 82.9 / 84.9 | 78.0 / 79.3 | 15 + 6 | 76.1 / 76.9 | 14 + 6 |
+
+The 2020 MATLAB runs on `full_data` took 2 min 54 s (total) and 5 min 35 s (incremental), on another machine and from other starting points. On top comes the virtual mesh with its factorised projection, once per dataset: 7 to 8 ms on any number of threads.
+
+One step of each kind on `full_data`, from `bench_fast -- quick`:
+
+| Threads | Update 2 fields | Evaluate 2 fields | Replace 1 varying field, large | Replace 3 varying fields, large |
+|---|---|---|---|---|
+| 1 | 19.1 / 19.5 | 7.17 / 7.33 | 6.86 / 6.97 | 14.6 / 14.8 |
+| 4 | 6.62 / 7.21 | 2.02 / 2.22 | 2.20 / 2.31 | 5.46 / 5.77 |
+| 8 | 6.65 / 7.13 | 1.75 / 1.88 | 2.22 / 2.33 | 5.62 / 5.88 |
+
+- An update is three stress passes with sums per element, one small dense product and the packing of weights. About half of it is the three stress passes.
+- Packing weights became faster for all virtual fields: the check for NaN is now vectorised (three large fields took 21.7 ms on 1 thread).
+- The constant uniform field is as fast as before. From (120, 500), old and new build in alternation, 6 runs of 25 each, minimum in ms: `exact_linear` 23.83 before and 23.82 after on 1 thread, 5.18 and 5.50 on 8; `full_data` 31.21 and 31.74 on 1 thread, 7.03 and 7.03 on 8. Run medians overlap.
+
 ## Findings from the fast CPU version
 
 - Single-thread gains: a new return-mapping formulation 6.5x, AVX-512 6.5x, contiguous memory layout 1.14x, removing dynamic dispatch 1.02x. The Newton solve was the bottleneck, not the memory layout.
@@ -81,3 +110,44 @@ At the true parameters, `src/fast` differs from the FE stress by (s11, s22, s12)
 - All errors above 5 MPa come from 30 of the 13670 points, each in the outermost cell on the curved notch edges. Without them the maximum is 4.6 MPa and the RMS is (0.13, 0.11, 0.06) MPa.
 - At these points the FE strain and FE stress disagree with each other: at the worst one, elastic strain computed from the FE stress leaves 0.78e-3 equivalent strain unexplained, while the FE stress never exceeds 139 MPa (yield is 210).
 - How the FE results were put on the grid is not recorded in the file, so the cause is not established.
+
+## Sensitivity-based virtual fields
+
+Parameters found, E = 205000, small strain. Every fit from 35 starts (Y0 from 20 to 1000, H from 1 to 50000) converged to the values given, for both update rules.
+
+| Dataset | Fields | Y0 | H | MATLAB Y0 | MATLAB H |
+|---|---|---|---|---|---|
+| `full_data` | uniform | 210.671 | 1280.67 | 206.18 | 1283.62 |
+| `full_data` | total | 209.844 | 1301.19 | 209.84 | 1301.37 |
+| `full_data` | incremental | 208.301 | 1369.27 | 208.33 | 1367.88 |
+| `exact_linear` (truth 210, 1600) | uniform | 209.974 | 1598.58 | | |
+| `exact_linear` | total | 209.990 | 1599.96 | | |
+| `exact_linear` | incremental | 210.007 | 1599.65 | | |
+
+- MATLAB computes the residual scale again at every evaluation of the cost function; here it is held with the fields. With MATLAB's way the incremental fit moves from 1369.57 to 1368.25 (measured on a mesh with some node lines one data cell away, see next point).
+- On `full_data` a tenth of the grid width is 20.5 columns, so every other node line falls half-way between two cell corners and the rounding of the coordinates decides. The code takes the first corner. The other choice changes H by 0.2 to 0.3 MPa.
+- Nodal displacements agree with the independent Python version within 1e-5 of the largest, on both datasets.
+
+### Size of the perturbation dX
+
+`cargo run --release --example perturbation_study -- 40 <output.csv> <microstrain>`, 2026-12-22, `exact_linear`, selective updating, from (120, 500). 40 draws of independent Gaussian noise on each strain component, point and load step. Active: mean number of points per load step, of 13670, whose sensitivity exceeds 10% of the map's largest value. Noise columns: bias ± standard deviation, in % of the truth.
+
+| Fields | dX | Active, Y0 / H | Exact: Y0, H error % | 20 microstrain: Y0 | H | 200 microstrain: Y0 | H |
+|---|---|---|---|---|---|---|---|
+| uniform |  |  | -0.0123, -0.089 | +0.052 ± 0.0031 | -0.35 ± 0.024 | +7.43 ± 0.035 | -22.8 ± 0.27 |
+| total | 0.01 | 11288 / 7862 | +0.0019, -0.035 | +0.045 ± 0.0014 | -0.13 ± 0.011 | +6.29 ± 0.025 | -16.1 ± 0.18 |
+| total | 0.05 | 11611 / 7862 | +0.0006, -0.029 | +0.046 ± 0.0015 | -0.14 ± 0.011 | +6.35 ± 0.026 | -16.5 ± 0.18 |
+| total | 0.15 | 12151 / 7862 | -0.0046, -0.003 | +0.045 ± 0.0016 | -0.13 ± 0.012 | +6.48 ± 0.026 | -17.2 ± 0.18 |
+| total | 0.3 | 12619 / 7863 | -0.0097, +0.024 | +0.042 ± 0.0018 | -0.12 ± 0.013 | +6.63 ± 0.027 | -18.0 ± 0.19 |
+| total | 0.5 | 13034 / 7863 | -0.0125, +0.040 | +0.041 ± 0.0019 | -0.11 ± 0.013 | +6.76 ± 0.028 | -18.8 ± 0.19 |
+| incremental | 0.01 | 349 / 10172 | +0.0036, -0.024 | +0.101 ± 0.0110 | -0.54 ± 0.079 | +7.37 ± 0.088 | -30.8 ± 0.61 |
+| incremental | 0.05 | 621 / 10172 | +0.0027, -0.018 | +0.131 ± 0.0144 | -0.75 ± 0.104 | +7.50 ± 0.090 | -31.7 ± 0.63 |
+| incremental | 0.15 | 502 / 10172 | +0.0032, -0.022 | +0.141 ± 0.0180 | -0.82 ± 0.129 | +7.74 ± 0.100 | -33.3 ± 0.69 |
+| incremental | 0.3 | 533 / 10171 | -0.0010, +0.009 | +0.099 ± 0.0172 | -0.52 ± 0.123 | +7.83 ± 0.105 | -34.0 ± 0.73 |
+| incremental | 0.5 | 814 / 10171 | -0.0016, +0.013 | +0.075 ± 0.0152 | -0.35 ± 0.109 | +7.51 ± 0.115 | -31.8 ± 0.79 |
+
+- Noise causes bias far more than scatter. Ten times the noise gives 40 to 170 times the bias, for the uniform field too. A likely cause is that noise between load steps acts as real strain increments and accumulates plastic strain (200 microstrain is 41 MPa of elastic stress); this was not tested.
+- With dX = 0.15 at 200 microstrain, total sensitivity has less bias and scatter than the uniform field, and incremental sensitivity more, above all in H.
+- A smaller dX does activate fewer points for Y0 with incremental sensitivity (814 to 349 per step), though not steadily, but it did **not** make the fits more sensitive to noise: scatter is smallest at the smallest dX. For H the sensitivity is almost proportional to dX, so the active points do not change.
+- A possible reason: one elastic load step here adds about 46 MPa, more than the window dX Y0 of 31.5 MPa at dX = 0.15, so most points cross the window within a step or two whatever dX is. With finer load steps dX should matter more. Not tested.
+- At 200 microstrain, 12 of the 360 incremental fits do not reach the step tolerance of 1e-6; all reach 1e-4 and are included. In the two such fits examined, the identification alternates between two parameter sets about 1e-5 apart.

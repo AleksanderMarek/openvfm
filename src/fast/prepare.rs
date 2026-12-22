@@ -29,10 +29,12 @@ use crate::kinematics::Polar;
 use crate::models::{GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 
 /// Number of components of a gradient.
-const NG: usize = 4;
+pub(super) const NG: usize = 4;
+
+const INV_SQRT_3: f64 = 1.0 / SQRT_3;
 
 /// One value per point of a block, for each of `N` components.
-type Block<const N: usize> = [[f64; BLOCK]; N];
+pub(super) type Block<const N: usize> = [[f64; BLOCK]; N];
 
 /// The component grids of each time step, as row-major slices.
 type Grids<'a, const N: usize> = Vec<[&'a [f64]; N]>;
@@ -391,6 +393,36 @@ impl<'a> FieldGrids<'a> {
     }
 }
 
+/// Virtual fields which can give their gradient at the points of a block.
+///
+/// Weights for both formulations follow from the gradient, so any source works
+/// with either.
+pub(super) trait FieldSource: Sync {
+    /// Number of fields.
+    fn count(&self) -> usize;
+
+    fn is_constant(&self) -> bool;
+
+    /// Gradient of a field at step `t`, 0 if constant. `points` are the grid
+    /// indices of the points of the block with number `block`.
+    fn gradient(&self, field: usize, t: usize, block: usize, points: &[usize]) -> Block<NG>;
+}
+
+impl FieldSource for [FieldGrids<'_>] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+
+    fn is_constant(&self) -> bool {
+        self.iter().all(|f| f.0.len() == 1)
+    }
+
+    #[inline(always)]
+    fn gradient(&self, field: usize, t: usize, _block: usize, points: &[usize]) -> Block<NG> {
+        gather(self[field].at_time(t), points)
+    }
+}
+
 impl Mapping {
     pub(super) fn new(
         area: &Array2<f64>,
@@ -413,32 +445,39 @@ impl Mapping {
         })
     }
 
+    /// Area of each point, zero for padding.
+    pub(super) fn area(&self) -> &[f64] {
+        &self.area
+    }
+
     /// Overwrite `out` with the weights of `fields`, reusing its memory.
     ///
     /// After an error `out` is empty, and does not match any strain.
-    pub(super) fn pack_fields(
+    pub(super) fn pack_fields<F: FieldSource + ?Sized>(
         &self,
-        fields: &[FieldGrids<'_>],
+        fields: &F,
         strain: &PackedStrain,
         out: &mut PackedVirtualFields,
     ) -> Result<(), FastError> {
-        if fields.is_empty() {
+        let nfields = fields.count();
+        if nfields == 0 {
             return Err(FastError::Empty);
         }
         let large = !self.stretch.is_empty();
-        let constant = !large && fields.iter().all(|f| f.0.len() == 1);
+        let constant = !large && fields.is_constant();
         let steps = if constant { 1 } else { strain.ntime };
-        out.nfields = fields.len();
+        out.nfields = nfields;
         out.steps = steps;
         out.npoints = strain.len();
         out.data
-            .resize(strain.nblocks() * steps * fields.len() * NC * BLOCK, 0.0);
+            .resize(strain.nblocks() * steps * nfields * NC * BLOCK, 0.0);
 
         let backend = Backend::detect();
-        let run = |points, area, stretch, out| {
-            let mut non_finite = 0;
+        let run = |task: usize, points, area, stretch, out| {
+            let mut non_finite = false;
             let task = PackWeights {
                 fields,
+                first_block: task * BLOCKS_PER_TASK,
                 points,
                 area,
                 stretch,
@@ -455,22 +494,23 @@ impl Mapping {
             .zip(self.area.par_chunks(BLOCKS_PER_TASK * BLOCK))
             .zip(
                 out.data
-                    .par_chunks_mut(BLOCKS_PER_TASK * steps * fields.len() * NC * BLOCK),
-            );
-        let non_finite: u64 = if large {
+                    .par_chunks_mut(BLOCKS_PER_TASK * steps * nfields * NC * BLOCK),
+            )
+            .enumerate();
+        let non_finite = if large {
             tasks
                 .zip(
                     self.stretch
                         .par_chunks(BLOCKS_PER_TASK * steps * NG * BLOCK),
                 )
-                .map(|(((points, area), out), stretch)| run(points, area, stretch, out))
-                .sum()
+                .map(|((i, ((points, area), out)), stretch)| run(i, points, area, stretch, out))
+                .reduce(|| false, |a, b| a | b)
         } else {
             tasks
-                .map(|((points, area), out)| run(points, area, &[], out))
-                .sum()
+                .map(|(i, ((points, area), out))| run(i, points, area, &[], out))
+                .reduce(|| false, |a, b| a | b)
         };
-        if non_finite > 0 {
+        if non_finite {
             *out = PackedVirtualFields::default();
             return Err(FastError::NonFinite("virtual field"));
         }
@@ -479,21 +519,25 @@ impl Mapping {
 }
 
 /// Packs the weights of a run of whole blocks.
-struct PackWeights<'a> {
-    fields: &'a [FieldGrids<'a>],
+struct PackWeights<'a, F: ?Sized> {
+    fields: &'a F,
+    first_block: usize,
     points: &'a [usize],
     area: &'a [f64],
     /// Empty for small strain.
     stretch: &'a [Stored],
     steps: usize,
     out: &'a mut [Stored],
-    non_finite: &'a mut u64,
+    non_finite: &'a mut bool,
 }
 
-impl SimdTask for PackWeights<'_> {
+impl<F: FieldSource + ?Sized> SimdTask for PackWeights<'_, F> {
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
-        let nfields = self.fields.len();
+        let nfields = self.fields.count();
+        // Stays 0 for finite weights and becomes NaN otherwise. One sum per point,
+        // so that the compiler can vectorise it.
+        let mut probe = [0.0; BLOCK];
         for t in 0..self.steps {
             for (b, points) in self.points.chunks(BLOCK).enumerate() {
                 let area: &[f64; BLOCK] = self.area[b * BLOCK..][..BLOCK]
@@ -503,19 +547,22 @@ impl SimdTask for PackWeights<'_> {
                 let map = (!self.stretch.is_empty())
                     .then(|| BlockMap::new(&self.stretch[at * NG * BLOCK..][..NG * BLOCK], area));
                 let out = &mut self.out[at * nfields * NC * BLOCK..][..nfields * NC * BLOCK];
-                for (field, out) in self.fields.iter().zip(out.chunks_exact_mut(NC * BLOCK)) {
-                    let g = gather(field.at_time(t), points);
+                for (field, out) in out.chunks_exact_mut(NC * BLOCK).enumerate() {
+                    let g = self.fields.gradient(field, t, self.first_block + b, points);
                     let w = match &map {
                         Some(map) => map.weights(&g),
                         None => small_strain_weights(&g, area),
                     };
-                    for v in w.iter().flatten() {
-                        *self.non_finite += u64::from(!v.is_finite());
+                    for w in &w {
+                        for (p, v) in probe.iter_mut().zip(w) {
+                            *p += v * 0.0;
+                        }
                     }
                     store(&w, out);
                 }
             }
         }
+        *self.non_finite = probe.iter().any(|p| p.is_nan());
     }
 }
 
@@ -529,8 +576,8 @@ fn small_strain_weights(g: &Block<NG>, area: &[f64; BLOCK]) -> Block<NC> {
     for i in 0..BLOCK {
         let a = area[i];
         w[0][i] = a * (g[0][i] + g[3][i]);
-        w[1][i] = a * (g[3][i] - g[0][i]) / SQRT_3;
-        w[2][i] = a * (g[1][i] + g[2][i]) / SQRT_3;
+        w[1][i] = a * (g[3][i] - g[0][i]) * INV_SQRT_3;
+        w[2][i] = a * (g[1][i] + g[2][i]) * INV_SQRT_3;
     }
     w
 }
@@ -583,8 +630,8 @@ impl BlockMap {
             let r2 = gq2 - (gp1 * v2 + gp2 * v1);
             let scale = self.scale[i];
             w[0][i] = scale * trace;
-            w[1][i] = -scale * (p1 * r1 + p2 * r2) / SQRT_3;
-            w[2][i] = scale * (p1 * r2 - p2 * r1) / SQRT_3;
+            w[1][i] = -scale * (p1 * r1 + p2 * r2) * INV_SQRT_3;
+            w[2][i] = scale * (p1 * r2 - p2 * r1) * INV_SQRT_3;
         }
         w
     }
