@@ -7,6 +7,7 @@
 pub mod constitutive;
 pub mod cost_func;
 pub mod datasets;
+pub mod displacement;
 pub mod fast;
 pub mod kinematics;
 pub mod loaders;
