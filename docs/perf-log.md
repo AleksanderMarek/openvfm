@@ -540,3 +540,16 @@ Values in bold are on a bound.
 - At 45 degrees a single test cannot be checked against another direction, and the study above shows that strain noise biases the result without increasing the spread. A test at 0 or 90 degrees would decide more than any further fitting.
 - Internal over external work is 1.04, 0.98 and 1.09 to 1.12 in the first three steps for every fit, so forces or strains there are off by several percent whatever the model.
 - `dn45` is not in `src/datasets.rs`, whose table needs true parameters.
+
+## Identification from raw displacements on the command line
+
+2026-12-23, `cargo run --release -- <dataset> --threads 4 --repeats 20`, centred window (`full_data_displacement` with `--window matlab`), large deformation, uniform field. Minimum / median in ms, on a machine shared with another build.
+
+| Dataset | Load | F and areas | Prepare | From (210, 1600) | From (120, 500) | From (350, 4000) |
+|---|---|---|---|---|---|---|
+| `full_data_displacement` | 45.7 / 48.4 | 85.5 / 95.5 | 26.0 / 41.0 | 14.0 / 20.3 | 20.8 / 31.8 | 21.2 / 35.9 |
+| `image_clean` | 61.7 / 75.8 | 99.4 / 115 | 21.6 / 36.4 | 12.2 / 19.8 | 20.0 / 30.9 | 21.5 / 28.8 |
+
+- F and areas (smoothing, derivatives and cell areas of 50 steps on a 110 x 208 grid) is the slowest step, longer than loading.
+- The command line reproduces the values of `dic_study` and `tests/displacement.rs` for both windows, both formulations and all three choices of virtual fields.
+- The three named datasets are trimmed as `full_data`. Untrimmed, they stop at a point of the first row which has no neighbour along one axis.

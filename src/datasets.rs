@@ -1,10 +1,12 @@
 //! The benchmark datasets: where they are and which material made them.
 //!
 //! Data files are not in git, so their configuration is kept here. To add a
-//! dataset, export it with `scripts/export_data` and add an entry to [`DATASETS`].
+//! dataset, export it with `scripts/export_data` and add an entry to [`DATASETS`],
+//! or to [`DISPLACEMENT_DATASETS`] if it holds raw DIC displacements.
 
 use std::path::{Path, PathBuf};
 
+use crate::displacement::{Displacements, Trim};
 use crate::fast::{Elasticity, FastError, LinearHardeningParams};
 use crate::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
@@ -36,6 +38,103 @@ pub const DATASETS: [Dataset; 2] = [
         truth: TRUTH,
     },
 ];
+
+/// Raw DIC displacements of a test with known material parameters, from which
+/// strain, deformation gradient and point areas are still to be computed.
+#[derive(Clone, Debug)]
+pub struct DisplacementDataset {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Relative to the repository root.
+    pub dir: &'static str,
+    /// How to make the files.
+    pub origin: &'static str,
+    /// In mm.
+    pub thickness: f64,
+    pub elasticity: Elasticity,
+    /// Parameters used to generate the data.
+    pub truth: LinearHardeningParams,
+    /// Rows and columns of the grid to identify from.
+    pub trim: Trim,
+}
+
+/// The trim of `data/full_data`, which the displacements are compared with.
+const TRIM: Trim = Trim {
+    rows: 1..108,
+    cols: 1..206,
+};
+
+pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 3] = [
+    DisplacementDataset {
+        name: "full_data_displacement",
+        description: "MatchID displacements behind full_data",
+        dir: "data/full_data_displacement",
+        origin: "not found; export vonMises_linear_imageDef.mat with scripts/export_data",
+        thickness: 1.5,
+        elasticity: ELASTICITY,
+        truth: TRUTH,
+        trim: TRIM,
+    },
+    DisplacementDataset {
+        name: "image_clean",
+        description: "pyvale displacements from the clean synthetic images",
+        dir: "data/image_clean",
+        origin: "not found; make it with scripts/dic/correlate.py",
+        thickness: 1.5,
+        elasticity: ELASTICITY,
+        truth: TRUTH,
+        trim: TRIM,
+    },
+    DisplacementDataset {
+        name: "image_noise1pc",
+        description: "pyvale displacements from the noisy synthetic images",
+        dir: "data/image_noise1pc",
+        origin: "not found; make it with scripts/dic/correlate.py",
+        thickness: 1.5,
+        elasticity: ELASTICITY,
+        truth: TRUTH,
+        trim: TRIM,
+    },
+];
+
+impl DisplacementDataset {
+    pub fn find(name: &str) -> Option<&'static DisplacementDataset> {
+        DISPLACEMENT_DATASETS.iter().find(|d| d.name == name)
+    }
+
+    pub fn path(&self) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(self.dir)
+    }
+
+    pub fn load(&self) -> Result<DisplacementTest, LoadError> {
+        let path = self.path();
+        if !path.is_dir() {
+            return Err(LoadError::inconsistent(&path, self.origin));
+        }
+        DisplacementTest::from_folder(&path)
+    }
+}
+
+/// Measured input of a test: DIC displacements and force.
+pub struct DisplacementTest {
+    pub measured: Displacements,
+    pub force: Force,
+}
+
+impl DisplacementTest {
+    /// Read `X.csv`, `Y.csv`, `Ux/`, `Uy/` and `FGlob.csv`.
+    pub fn from_folder(folder: &Path) -> Result<Self, LoadError> {
+        let measured = Displacements::from_folder(folder)?;
+        let force = Force::from_csv(&folder.join("FGlob.csv"))?;
+        if force.len() != measured.steps.len() {
+            return Err(LoadError::inconsistent(
+                folder,
+                "FGlob.csv and Ux differ in number of steps",
+            ));
+        }
+        Ok(Self { measured, force })
+    }
+}
 
 /// How strain and virtual work are defined. Chosen when data are prepared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
