@@ -159,10 +159,15 @@ fn work_follows_from_the_maps_in_large_deformation() {
 
 #[test]
 fn work_follows_from_the_maps_with_sensitivity_fields() {
-    let report = build("exact_linear", Some(SensitivityKind::Total));
-    assert_eq!(report.formulation, Formulation::SmallStrain);
-    assert_eq!(report.work.len(), 2);
-    assert_work_follows_from_maps(&report);
+    for (name, formulation) in [
+        ("exact_linear", Formulation::SmallStrain),
+        ("full_data", Formulation::LargeDeformation),
+    ] {
+        let report = build(name, Some(SensitivityKind::Total));
+        assert_eq!(report.formulation, formulation);
+        assert_eq!(report.work.len(), 2);
+        assert_work_follows_from_maps(&report);
+    }
 }
 
 // ---- the page ---------------------------------------------------------------

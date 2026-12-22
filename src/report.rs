@@ -28,8 +28,7 @@ const RUNS: usize = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ViewOptions {
-    /// `None` for the default of the dataset (small strain for sensitivity-based
-    /// virtual fields, which need it).
+    /// `None` for the default of the dataset.
     pub formulation: Option<Formulation>,
     /// `None` for the uniform virtual field.
     pub fields: Option<SensitivityKind>,
@@ -98,10 +97,9 @@ pub fn build(dataset: &'static Dataset, options: ViewOptions) -> Result<Report, 
     if !(dx > 0.0 && dx < 1.0) {
         return Err(FastError::InvalidOption("dx must be between 0 and 1").into());
     }
-    let formulation = options.formulation.unwrap_or_else(|| match kind {
-        Some(_) => Formulation::SmallStrain,
-        None => dataset.default_formulation(),
-    });
+    let formulation = options
+        .formulation
+        .unwrap_or_else(|| dataset.default_formulation());
     let data = dataset.load()?;
     let deformation = match formulation {
         Formulation::SmallStrain => None,
@@ -433,7 +431,7 @@ fn axis<'a>(
         .iter()
         .any(|&(i, v)| (first + step * i - v).abs() > 0.05 * step.abs())
     {
-        return Err(FastError::Unsupported("the viewer needs a regular grid"));
+        return Err(FastError::Shape("the viewer needs a regular grid"));
     }
     Ok((first, step))
 }

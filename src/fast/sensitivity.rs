@@ -1,4 +1,4 @@
-//! Sensitivity-based virtual fields for small strain.
+//! Sensitivity-based virtual fields.
 //!
 //! For each parameter `i`, the stress sensitivity `S = σ(p) - σ(p with p_i (1 - dX))`
 //! shows where and when the data tell something about that parameter. Its total, or
@@ -10,6 +10,12 @@
 //! many points near the yield transition are active in the fields. Too small leaves
 //! few points, and residuals sensitive to noise; too large blurs the information.
 //! Do not replace the finite perturbation by exact derivatives.
+//!
+//! For large deformation the sensitivity is that of the first Piola-Kirchhoff stress
+//! `P = J σ F^-T`, with `J` of each parameter set, and all four components are
+//! projected. `P_ij` belongs to `G_ij = du_i/dX_j`, both with the force direction
+//! first. (MATLAB computes the transpose `J F^-1 σ` and pairs its 12 component with
+//! `du_1/dX_2`, which is not the virtual work; see `docs/perf-log.md`.)
 //!
 //! # What is held constant
 //! The residual of field `i` at step `t` is `alpha_i (IVW_i(t) - F(t) u_i(t))`. The
@@ -29,13 +35,13 @@
 use rayon::prelude::*;
 
 use super::identify::{Problem, levenberg_marquardt};
-use super::kernel::{Constants, NP, StressTask};
+use super::kernel::{Constants, NP, StressTask, exp_small};
 use super::layout::{BLOCK, NC, Stored};
-use super::prepare::{Block, FieldSource, NG};
+use super::prepare::{Block, BlockMap, FieldSource, NG};
 use super::simd::{self, Backend, Simd, SimdTask};
 use super::{Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions};
 use crate::models::{Coords, Gradient2D, GradientSeries, VirtualGradient};
-use crate::vfs::mesh::{ElementGradient, Location, Moments, VirtualMesh};
+use crate::vfs::mesh::{ElementGradient, Location, Moments, Target, VirtualMesh};
 
 /// Blocks handed to a thread at a time.
 const BLOCKS_PER_TASK: usize = super::BLOCKS_PER_TASK;
@@ -43,7 +49,7 @@ const BLOCKS_PER_TASK: usize = super::BLOCKS_PER_TASK;
 /// Stress at the current parameters, and with each of them perturbed.
 const NSTRESS: usize = 1 + NP;
 
-/// Sums per map: s11, r s11, s22, s s22, s12, s s12, r s12.
+/// Sums per symmetric map: s11, r s11, s22, s s22, s12, s s12, r s12.
 const NM: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,15 +188,20 @@ impl Task {
 
 /// Sums over the points of each element which the projection and the scale need.
 ///
-/// `out` is `[slot][time][map][sum]`. The maps are the stress times area, then the
-/// total sensitivity to each parameter.
+/// `out` is `[slot][time][map]`. The maps are the stress times area, then the total
+/// sensitivity to each parameter: Cauchy stress for small strain, and first
+/// Piola-Kirchhoff stress for large deformation.
 struct MomentTask<'a> {
     constants: [Constants; NSTRESS],
     ntime: usize,
     task: &'a Task,
     strain: &'a [Stored],
     area: &'a [f64],
-    out: &'a mut [[[f64; NM]; NSTRESS]],
+    /// As in [`Mapping`](super::prepare::Mapping): empty for small strain.
+    stretch: &'a [Stored],
+    /// `ln J` per unit of `s11 + s22`; used for large deformation only.
+    volume_rate: f64,
+    out: &'a mut [[Moments; NSTRESS]],
 }
 
 impl SimdTask for MomentTask<'_> {
@@ -199,6 +210,8 @@ impl SimdTask for MomentTask<'_> {
         let step_len = NC * BLOCK;
         let block_len = self.ntime * step_len;
         let mut stress = vec![0.0; NSTRESS * block_len];
+        let large = !self.stretch.is_empty();
+        let mut maps = [[[0.0; BLOCK]; NG]; NSTRESS];
         let blocks = self.strain.chunks_exact(block_len);
         for (b, (strain, area)) in blocks.zip(self.area.chunks_exact(BLOCK)).enumerate() {
             for (constants, out) in self
@@ -216,6 +229,28 @@ impl SimdTask for MomentTask<'_> {
                 unsafe { task.run::<S>() };
             }
             for t in 0..self.ntime {
+                if large {
+                    let at = (b * self.ntime + t) * NG * BLOCK;
+                    let stretch = &self.stretch[at..][..NG * BLOCK];
+                    let stress = &stress[t * step_len..];
+                    // SAFETY: as for this function.
+                    unsafe {
+                        piola_maps::<S>(
+                            stress,
+                            block_len,
+                            stretch,
+                            area,
+                            self.volume_rate,
+                            &mut maps,
+                        )
+                    };
+                    for part in self.task.parts_of(b) {
+                        // SAFETY: as for this function.
+                        let sums = unsafe { part.moments::<S>(&maps) };
+                        add(&mut self.out[part.slot * self.ntime + t], &sums);
+                    }
+                    continue;
+                }
                 for part in self.task.parts_of(b) {
                     let mut sums = [[S::splat(0.0); NM]; NSTRESS];
                     for g in part.start / S::LANES..part.end.div_ceil(S::LANES) {
@@ -253,13 +288,108 @@ impl SimdTask for MomentTask<'_> {
                             }
                         }
                     }
-                    let out = &mut self.out[part.slot * self.ntime + t];
-                    for (out, sum) in out.iter_mut().flatten().zip(sums.iter().flatten()) {
-                        *out += sum.sum();
+                    let mut moments = [Moments::default(); NSTRESS];
+                    for (moments, sums) in moments.iter_mut().zip(&sums) {
+                        let mut totals = [0.0; NM];
+                        for (total, sum) in totals.iter_mut().zip(sums) {
+                            *total = sum.sum();
+                        }
+                        *moments = symmetric(totals);
+                    }
+                    add(&mut self.out[part.slot * self.ntime + t], &moments);
+                }
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn add(total: &mut [Moments; NSTRESS], sums: &[Moments; NSTRESS]) {
+    for (a, b) in total.as_flattened_mut().iter_mut().zip(sums.as_flattened()) {
+        a[0] += b[0];
+        a[1] += b[1];
+    }
+}
+
+// No closures below: given to `array::map` and the like, they are compiled without
+// the instruction set enabled by `dispatch`, and an update takes 5 times as long.
+
+/// First Piola-Kirchhoff stress times area, and its sensitivities, at the points of
+/// one block. `stress` starts at the load step; the histories are `block_len` apart.
+///
+/// # Safety
+/// As for [`SimdTask::run`].
+#[inline(always)]
+unsafe fn piola_maps<S: Simd>(
+    stress: &[f64],
+    block_len: usize,
+    stretch: &[Stored],
+    area: &[f64],
+    volume_rate: f64,
+    maps: &mut [Block<NG>; NSTRESS],
+) {
+    let map = BlockMap::new(stretch, &[1.0; BLOCK]);
+    let volume_rate = S::splat(volume_rate);
+    let area = &area[..BLOCK];
+    for at in (0..BLOCK).step_by(S::LANES) {
+        let mut reference = [S::splat(0.0); NG];
+        for (k, out) in maps.iter_mut().enumerate() {
+            let stress = &stress[k * block_len..][..NC * BLOCK];
+            // SAFETY: at + LANES <= BLOCK, and the slices were cut to the sizes used.
+            unsafe {
+                let p = stress.as_ptr().add(at);
+                let s11 = S::load(p);
+                let s22 = S::load(p.add(BLOCK));
+                let s12 = S::load(p.add(2 * BLOCK));
+                let volume = exp_small(volume_rate * (s11 + s22));
+                let piola = map.first_piola([s11 * volume, s22 * volume, s12 * volume], at);
+                let area = S::load(area.as_ptr().add(at));
+                for c in 0..NG {
+                    let value = if k == 0 {
+                        piola[c] * area
+                    } else {
+                        reference[c] - piola[c]
+                    };
+                    value.store(out[c].as_mut_ptr().add(at));
+                }
+                if k == 0 {
+                    reference = piola;
+                }
+            }
+        }
+    }
+}
+
+impl Part {
+    /// Moments of some maps `[T11, T12, T21, T22]` over the points of the part.
+    ///
+    /// # Safety
+    /// As for [`SimdTask::run`].
+    #[inline(always)]
+    unsafe fn moments<S: Simd>(&self, maps: &[Block<NG>; NSTRESS]) -> [Moments; NSTRESS] {
+        let mut sums = [[[S::splat(0.0); 2]; NG]; NSTRESS];
+        for g in self.start / S::LANES..self.end.div_ceil(S::LANES) {
+            let at = g * S::LANES;
+            // SAFETY: at + LANES <= BLOCK, the size of every array.
+            unsafe {
+                let one = S::load(self.one.as_ptr().add(at));
+                let s = S::load(self.s.as_ptr().add(at));
+                let r = S::load(self.r.as_ptr().add(at));
+                let locals = [r, s, r, s];
+                for (sums, map) in sums.iter_mut().zip(maps) {
+                    for c in 0..NG {
+                        let v = S::load(map[c].as_ptr().add(at));
+                        sums[c][0] = v.mul_add(one, sums[c][0]);
+                        sums[c][1] = v.mul_add(locals[c], sums[c][1]);
                     }
                 }
             }
         }
+        let mut out = [Moments::default(); NSTRESS];
+        for (out, sums) in out.as_flattened_mut().iter_mut().zip(sums.as_flattened()) {
+            *out = [sums[0].sum(), sums[1].sum()];
+        }
+        out
     }
 }
 
@@ -314,6 +444,7 @@ pub struct SensitivityFields {
     tasks: Vec<Task>,
     npoints: usize,
     ntime: usize,
+    large_deformation: bool,
     /// `[field][time][degree of freedom]`, not scaled.
     displacements: Vec<f64>,
     scales: [f64; NP],
@@ -325,11 +456,6 @@ impl SensitivityFields {
         coords: &Coords,
         options: SensitivityOptions,
     ) -> Result<Self, FastError> {
-        if problem.is_large_deformation() {
-            return Err(FastError::Unsupported(
-                "sensitivity-based virtual fields need small strain",
-            ));
-        }
         let SensitivityOptions {
             perturbation,
             scaling_fraction,
@@ -358,7 +484,13 @@ impl SensitivityFields {
         if !points.iter().all(finite) {
             return Err(FastError::NonFinite("coordinates"));
         }
-        let mesh = VirtualMesh::new(coords, points, options.elements).map_err(FastError::Mesh)?;
+        let target = if problem.is_large_deformation() {
+            Target::Gradient
+        } else {
+            Target::Strain
+        };
+        let mesh =
+            VirtualMesh::new(coords, points, options.elements, target).map_err(FastError::Mesh)?;
         let tasks = points
             .chunks(BLOCKS_PER_TASK * BLOCK)
             .map(|points| Task::new(points, coords, &mesh))
@@ -370,6 +502,7 @@ impl SensitivityFields {
             tasks,
             npoints: points.len(),
             ntime: strain.ntime,
+            large_deformation: problem.is_large_deformation(),
             scales: [1.0; NP],
         })
     }
@@ -433,31 +566,34 @@ impl SensitivityFields {
     }
 
     /// Stress and total sensitivity as moments, `[map][time][element]`.
-    fn moments(
-        &self,
-        elasticity: Elasticity,
-        params: LinearHardeningParams,
-        strain: &[Stored],
-        area: &[f64],
-    ) -> Vec<Moments> {
+    fn moments(&self, problem: &Problem, params: LinearHardeningParams) -> Vec<Moments> {
         let Elasticity {
             youngs_modulus: e,
             poisson_ratio: nu,
-        } = elasticity;
+        } = problem.elasticity;
         let LinearHardeningParams { y0, h } = params;
         let low = 1.0 - self.options.perturbation;
         let constants =
             [(y0, h), (low * y0, h), (y0, low * h)].map(|(y0, h)| Constants::new(e, nu, y0, h));
+        let volume_rate = if problem.volume_change {
+            constants[0].volume_per_trace()
+        } else {
+            0.0
+        };
+        let (strain, area) = (&problem.strain.data, problem.mapping.area());
+        let stretch = problem.mapping.stretch();
         let ntime = self.ntime;
+        let stretch_len = BLOCKS_PER_TASK * ntime * NG * BLOCK;
         let backend = Backend::detect();
         // Partial sums are added in task order, whatever the number of threads.
-        let partial: Vec<Vec<[[f64; NM]; NSTRESS]>> = self
+        let partial: Vec<Vec<[Moments; NSTRESS]>> = self
             .tasks
             .par_iter()
             .zip(strain.par_chunks(BLOCKS_PER_TASK * ntime * NC * BLOCK))
             .zip(area.par_chunks(BLOCKS_PER_TASK * BLOCK))
-            .map(|((task, strain), area)| {
-                let mut out = vec![[[0.0; NM]; NSTRESS]; task.elements.len() * ntime];
+            .enumerate()
+            .map(|(i, ((task, strain), area))| {
+                let mut out = vec![[Moments::default(); NSTRESS]; task.elements.len() * ntime];
                 simd::dispatch(
                     backend,
                     MomentTask {
@@ -466,6 +602,9 @@ impl SensitivityFields {
                         task,
                         strain,
                         area,
+                        // None at all for small strain.
+                        stretch: stretch.chunks(stretch_len).nth(i).unwrap_or(&[]),
+                        volume_rate,
                         out: &mut out,
                     },
                 );
@@ -479,11 +618,7 @@ impl SensitivityFields {
                 for (t, maps) in part.iter().enumerate() {
                     for (k, sums) in maps.iter().enumerate() {
                         let total = &mut total[(k * ntime + t) * ne + element];
-                        for (a, b) in total
-                            .iter_mut()
-                            .flatten()
-                            .zip(symmetric(*sums).iter().flatten())
-                        {
+                        for (a, b) in total.iter_mut().flatten().zip(sums.iter().flatten()) {
                             *a += b;
                         }
                     }
@@ -537,24 +672,17 @@ impl Problem {
             ));
         }
         let ntime = fields.ntime;
-        if fields.npoints != self.strain.len() || ntime != self.strain.ntime {
+        if fields.npoints != self.strain.len()
+            || ntime != self.strain.ntime
+            || fields.large_deformation != self.is_large_deformation()
+        {
             return Err(FastError::Shape(
                 "sensitivity fields belong to another problem",
             ));
         }
-        if self.is_large_deformation() {
-            return Err(FastError::Unsupported(
-                "sensitivity-based virtual fields need small strain",
-            ));
-        }
         let mesh = &fields.mesh;
         let (ne, ndofs) = (mesh.nelements(), mesh.ndofs());
-        let mut moments = fields.moments(
-            self.elasticity,
-            params,
-            &self.strain.data,
-            self.mapping.area(),
-        );
+        let mut moments = fields.moments(self, params);
         let (stress, sensitivity) = moments.split_at_mut(ntime * ne);
         if fields.options.kind == SensitivityKind::Incremental {
             for maps in sensitivity.chunks_exact_mut(ntime * ne) {

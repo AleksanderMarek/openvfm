@@ -72,6 +72,13 @@ impl Constants {
     }
 }
 
+impl Constants {
+    /// `ln J` per unit of `s11 + s22`.
+    pub(crate) fn volume_per_trace(&self) -> f64 {
+        0.5 * self.volume_rate
+    }
+}
+
 /// Load `LANES` stored values.
 #[inline(always)]
 unsafe fn load<S: Simd>(p: *const Stored) -> S {
@@ -378,7 +385,7 @@ fn weighted<S: Simd>(w: [S; NC], s: [S; NC], acc: S) -> S {
 /// `exp(x)` by its Taylor series, for `|x|` well below 1: `x` is an elastic volume
 /// strain. The error is below 2e-12 for `|x| < 0.03` and 2e-9 for `|x| < 0.1`.
 #[inline(always)]
-fn exp_small<S: Simd>(x: S) -> S {
+pub(super) fn exp_small<S: Simd>(x: S) -> S {
     let one = S::splat(1.0);
     let sum = x.mul_add(S::splat(1.0 / 120.0), S::splat(1.0 / 24.0));
     let sum = x.mul_add(sum, S::splat(1.0 / 6.0));
