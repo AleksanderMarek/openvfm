@@ -18,6 +18,7 @@ The user has a PhD in VFM and wrote the MATLAB original. Speak to them as a doma
 A speedup counts only when these hold:
 
 - **Ground truth**: both datasets below come from E = 205000 MPa, nu = 0.3, Y0 = 210 MPa, H = 1600 MPa.
+- **Open question on E for `full_data`**: the Abaqus model behind it has E = 200500 MPa, while the 2020 reports used 205000. With E = 200500 the large-deformation fit is Y0 = 211.30, H = 1491.6. The first load step does not decide it: internal over external work is 0.989 with 200500 and 1.011 with 205000. The configuration keeps 205000 so that results compare with the reports.
 - **Synthetic recovery**: forces generated from known parameters are recovered from several starting points.
 - **Regression on `data/full_data`** (uniform virtual field, `--formulation small`): E = 200000 gives Y0 = 211.44, H = 1244.0, sum of squared residuals 13480 N²; E = 205000 gives 210.67, 1280.7, 11722 N². These check the code; H is biased low because the small-strain form ignores up to 5% strain. The large-deformation form, the default for this dataset, gives 210.600, 1524.92, 10292 N² with E = 205000 (without the factor J: 210.728, 1526.59, 9735 N²).
 - **Stress agreement**: fast kernels are compared pointwise with the scalar reference, `VMPlasticity`, and the maximum error is reported.
