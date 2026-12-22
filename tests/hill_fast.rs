@@ -681,3 +681,68 @@ fn rejects_parameters_without_meaning() {
     let problem = thinned().problem(0.0, false);
     assert!(problem.with_material_angle(f64::NAN).is_err());
 }
+
+/// Fields for all five parameters, against tests/hill_sbvf_reference.py: whole dataset,
+/// large deformation, rolling direction at 30 degrees.
+#[test]
+fn sensitivity_fields_match_the_python_version() {
+    let data = load(1);
+    let params = linear_hill(TRUTH);
+    let reference: std::collections::HashMap<String, Vec<f64>> =
+        include_str!("fixtures/sbvf_hill_large.csv")
+            .lines()
+            .map(|line| {
+                let cells: Vec<&str> = line.split(',').collect();
+                let (keys, values) = cells.split_at(if cells[0] == "nodal" { 4 } else { 3 });
+                let values = values.iter().map(|v| v.parse().unwrap()).collect();
+                (keys.join(","), values)
+            })
+            .collect();
+    let largest = |values: &[f64]| values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let model = FastHill::new(ELASTICITY, params)
+        .unwrap()
+        .with_volume_change(true);
+    let mut worst = [0.0_f64; 4];
+    for (kind, name) in [
+        (SensitivityKind::Total, "total"),
+        (SensitivityKind::Incremental, "incremental"),
+    ] {
+        let mut problem = data.problem(30.0, true);
+        let options = SensitivityOptions {
+            kind,
+            ..Default::default()
+        };
+        let mut fields = SensitivityFields::for_model(&problem, &data.coords, options).unwrap();
+        problem
+            .update_sensitivity_fields(&mut fields, params)
+            .unwrap();
+        let internal = model
+            .internal_work(problem.strain(), problem.fields())
+            .unwrap();
+        for i in 0..5 {
+            for step in [12, 49] {
+                let expected = &reference[&format!("nodal,{name},{i},{step}")];
+                let actual = fields.displacements(i, step);
+                assert_eq!(actual.len(), expected.len());
+                for (a, e) in actual.iter().zip(expected) {
+                    worst[0] = worst[0].max((a - e).abs() / largest(expected));
+                }
+            }
+            let work = &reference[&format!("work,{name},{i}")];
+            let edge = &reference[&format!("edge,{name},{i}")];
+            let scale = fields.scale(i);
+            worst[1] = worst[1].max((scale / work[0] - 1.0).abs());
+            for t in 0..50 {
+                let error = (internal[5 * t + i] / scale - work[1 + t]).abs();
+                worst[2] = worst[2].max(error / largest(&work[1..]));
+                let u = fields.mesh().edge_displacement(fields.displacements(i, t));
+                worst[3] = worst[3].max((u - edge[t]).abs() / largest(edge));
+            }
+        }
+    }
+    println!("relative errors: nodal, scale, work, edge {worst:?}");
+    assert!(
+        worst[0] < 1e-4 && worst[1..].iter().all(|e| *e < 1e-5),
+        "{worst:?}"
+    );
+}

@@ -119,7 +119,7 @@ impl<M: Parameters> Tests<M> {
 
     fn identify(&mut self, start: M, bounds: &Bounds<M>) -> Result<Fit<M>, FastError> {
         let options = LmOptions {
-            max_evaluations: 200,
+            max_evaluations: 500,
             ..Default::default()
         };
         match self {
@@ -413,6 +413,53 @@ impl Real {
     }
 }
 
+impl Real {
+    /// How the settings of sensitivity-based fields, which are free choices, and the
+    /// elastic load steps change the parameters. Three starts each.
+    fn settings<M: Parameters>(&self, bounds: &Bounds<M>) -> Result<(), FastError> {
+        println!("\n# Other settings, best of three starts");
+        let mut cases = Vec::new();
+        for kind in [SensitivityKind::Total, SensitivityKind::Incremental] {
+            for (elements, perturbation) in [
+                ([10, 10], 0.15),
+                ([6, 6], 0.15),
+                ([14, 14], 0.15),
+                ([10, 10], 0.05),
+                ([10, 10], 0.3),
+            ] {
+                cases.push(SensitivityOptions {
+                    kind,
+                    elements,
+                    perturbation,
+                    ..Default::default()
+                });
+            }
+        }
+        for options in cases {
+            let problem = self.problem()?;
+            let fields = SensitivityFields::for_model(&problem, &self.data.coords, options)?;
+            let mut tests = Tests::Sensitivity(vec![(problem, fields)]);
+            let mut random = Random(5);
+            let mut fits = Vec::new();
+            for _ in 0..3 {
+                fits.push(tests.identify(random.start(bounds), bounds)?);
+            }
+            fits.sort_by(|a, b| a.ssr.total_cmp(&b.ssr));
+            let same = |fit: &&Fit<M>| fit.ssr < 1.001 * fits[0].ssr;
+            println!(
+                "  {:?} {:?} dX {}: {:.1?}, {} of 3 starts, on bounds {:?}",
+                options.kind,
+                options.elements,
+                options.perturbation,
+                fits[0].params.values(),
+                fits.iter().filter(same).count(),
+                bounds.active(&fits[0].params)
+            );
+        }
+        Ok(())
+    }
+}
+
 fn isotropic(y0: f64, k: f64, n: f64) -> LudwikHill {
     HillParams {
         hardening: LudwikParams { y0, k, n },
@@ -467,6 +514,7 @@ fn real(starts: usize) -> Result<(), Failure> {
         upper: LudwikHill::from_values([300.0, 1500.0, 0.9, 300.0, 300.0, 180.0]),
     };
     real.fits("Ludwik hardening", &ludwik, starts)?;
+    real.settings(&ludwik)?;
     let swift = Bounds {
         lower: HillParams::<SwiftParams>::from_values([200.0, 1e-4, 0.05, 80.0, 80.0, 45.0]),
         upper: HillParams::<SwiftParams>::from_values([1500.0, 0.1, 0.9, 300.0, 300.0, 180.0]),

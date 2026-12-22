@@ -433,6 +433,8 @@ pub(super) fn levenberg_marquardt<M: Parameters>(
     let mut converged = false;
     // Whether the parameters have changed since the objective did.
     let mut moved = false;
+    // Whether the last step was refused.
+    let mut refused = false;
 
     while evaluations < options.max_evaluations {
         let Some(step) = bounded_step(&current, &params, bounds, damping) else {
@@ -470,10 +472,16 @@ pub(super) fn levenberg_marquardt<M: Parameters>(
         let next_ssr = next.ssr();
         if next_ssr < ssr * (1.0 + objective.slack()) {
             (params, current, ssr) = (trial, next, next_ssr);
-            damping = (damping * 0.1).max(1e-12);
+            // In a curved valley, less damping right after a refused step would only
+            // have the next one refused as well.
+            if !refused {
+                damping = (damping * 0.1).max(1e-12);
+            }
+            refused = false;
             moved = true;
         } else {
-            damping = (damping * 10.0).max(1e-8);
+            damping = (damping * 4.0).max(1e-8);
+            refused = true;
         }
     }
     Ok(Fit {
