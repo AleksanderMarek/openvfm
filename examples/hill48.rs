@@ -556,7 +556,7 @@ fn bench_model<M: Parameters>(
     let small = || Problem::small_strain(ELASTICITY, &data.strain, &uniform, area, &zero);
     let large = || Problem::large_deformation(ELASTICITY, deformation, &uniform, area, &zero);
     let model = FastModel::new(ELASTICITY, params)?;
-    let mut problem = small()?.with_material_angle(30.0)?;
+    let problem = small()?.with_material_angle(30.0)?;
     let mut stress = StressHistory::for_strain(problem.strain());
     time("stress, small strain", 40, || {
         model.stress_into(problem.strain(), &mut stress)
@@ -564,29 +564,52 @@ fn bench_model<M: Parameters>(
     time("work and Jacobian, small strain", 40, || {
         problem.evaluate(params)
     });
-    // Forces of the material itself, so that every model has a solution.
-    problem.set_balanced_stress(&stress.to_time_series(problem.strain()))?;
-    let fit = problem.identify(start, &LmOptions::default())?;
-    let text = format!(
-        "identify, small strain, {} evaluations{}",
-        fit.evaluations,
-        if fit.converged { "" } else { " (no)" }
-    );
-    time(&text, 15, || problem.identify(start, &LmOptions::default()));
-    for kind in [SensitivityKind::Total, SensitivityKind::Incremental] {
-        let mut fields = SensitivityFields::for_model(&problem, &data.coords, options(kind))?;
-        let mut run = || {
-            let rule = UpdateRule::SELECTIVE;
-            problem.identify_with_sensitivity(&mut fields, start, &LmOptions::default(), rule)
+    // One uniform field and one test do not determine Hill48, so its models get three
+    // tests. The forces are those of the material itself.
+    let angles: &[f64] = if M::NAMES.len() > 2 {
+        &[0.0, 45.0, 90.0]
+    } else {
+        &[0.0]
+    };
+    let problems = || -> Result<Vec<Problem>, FastError> {
+        let with_angle = |angle: &f64| {
+            let mut problem = small()?.with_material_angle(*angle)?;
+            let mut stress = StressHistory::for_strain(problem.strain());
+            model.stress_into(problem.strain(), &mut stress)?;
+            problem.set_balanced_stress(&stress.to_time_series(problem.strain()))?;
+            Ok(problem)
         };
+        angles.iter().map(with_angle).collect()
+    };
+    let lm = LmOptions::default();
+    let converged = |yes: bool| if yes { "" } else { " (not converged)" };
+    let fixed = problems()?;
+    let run = || identify_tests(&fixed, start, None, &lm);
+    let fit = run()?;
+    let text = format!(
+        "identify, {} tests, uniform, {} evaluations{}",
+        angles.len(),
+        fit.evaluations,
+        converged(fit.converged)
+    );
+    time(&text, 8, run);
+    for kind in [SensitivityKind::Total, SensitivityKind::Incremental] {
+        let mut tests = Vec::new();
+        for problem in problems()? {
+            let fields = SensitivityFields::for_model(&problem, &data.coords, options(kind))?;
+            tests.push((problem, fields));
+        }
+        let mut run =
+            || identify_tests_with_sensitivity(&mut tests, start, None, &lm, UpdateRule::SELECTIVE);
         let fit = run()?;
         let text = format!(
-            "identify, {kind:?}, {} + {} updates{}",
+            "identify, {} tests, {kind:?}, {} evaluations + {} updates{}",
+            angles.len(),
             fit.evaluations,
             fit.field_updates,
-            if fit.converged { "" } else { " (no)" }
+            converged(fit.converged)
         );
-        time(&text, 8, run);
+        time(&text, 5, run);
     }
     let mut problem = large()?.with_material_angle(30.0)?;
     time("work and Jacobian, large deformation", 40, || {

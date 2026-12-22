@@ -22,8 +22,9 @@
 //! The condition is `h = Σ y_tr,i² / L_i² = 1`, with `L_i = q + w_i x`. The function
 //! `h^(-1/2)` of the `L_i` is a power mean, hence concave and increasing in them. With
 //! a concave law, so is each `L_i` in `x`, and Newton on `h^(-1/2) = 1` rises
-//! monotonically to the only root from `x = 0`. Ludwik walks in another variable, in
-//! which `L_i` is convex, and keeps bounds.
+//! monotonically to the only root from `x = 0`. Swift starts from a prediction, which
+//! may lie on either side; a step from above the root lands below it. Ludwik walks in
+//! another variable, in which `L_i` is convex, and keeps bounds.
 //!
 //! # Derivatives
 //! `T` depends on the parameters. It is held at its value for the current ones: with
@@ -398,7 +399,7 @@ impl<S: Simd, L: Law> MaterialVectors<S> for HillVectors<S, L> {
         let r = [q * i1, q * i2, q * i3];
 
         if JAC {
-            // The unit normal, and sums of it. Derived in the module documentation:
+            // Unit normal n, and sums of it. Differentiating h = 1 and y = r y_tr gives
             //   dx (Σ w r n² + ρ slope) = Σ r n dy_tr + q Σ (r - 1/2) n (N n) - ρ e
             // with ρ = Σ r n², and e the change of q at constant x.
             let zero = S::splat(0.0);
