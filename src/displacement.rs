@@ -1,4 +1,4 @@
-//! From measured displacements to the deformation gradient.
+//! From measured displacements to the deformation gradient and point areas.
 //!
 //! DIC gives the displacement `u` of points on a grid with reference coordinates
 //! `X`. At each load step `u` is smoothed, differentiated to `F = I + du/dX`,
@@ -15,6 +15,13 @@
 //! are one-sided, second order where two neighbours exist on that side and first
 //! order otherwise. Without smoothing, a displacement field which is linear in
 //! `X` is therefore differentiated exactly at every point.
+//!
+//! **Areas** ([`cell_areas`]) are those of rectangular cells whose sides lie
+//! halfway between neighbouring points, times the thickness. Where a neighbour
+//! is missing, at the outline or a notch, the cell reaches as far on that side
+//! as on the other. A point there therefore gets a full cell, though the
+//! material it stands for may be more or less. Like `F`, areas are computed on
+//! the whole grid and trimmed afterwards.
 
 use std::fmt;
 use std::ops::Range;
@@ -24,7 +31,7 @@ use ndarray::{Array2, ArrayView1, ArrayViewMut1, Axis, s};
 use rayon::prelude::*;
 
 use crate::loaders::{LoadError, read_2d_array_from_csv};
-use crate::models::{Gradient2D, GradientSeries};
+use crate::models::{Coords, Gradient2D, GradientSeries};
 
 /// Displacements on the DIC grid `[rows x columns]`. NaN outside the specimen.
 #[derive(Clone)]
@@ -191,7 +198,8 @@ pub enum DisplacementError {
         row: usize,
         col: usize,
     },
-    /// A point to keep has no measured neighbour along one of the axes.
+    /// A point to keep has no measured neighbour along one of the axes, so it
+    /// has neither a derivative nor a size there.
     Isolated {
         row: usize,
         col: usize,
@@ -215,8 +223,8 @@ impl fmt::Display for DisplacementError {
             ),
             Self::Isolated { row, col } => write!(
                 f,
-                "row {row}, column {col} has no measured neighbour to \
-                 differentiate with; trim it or remove the point"
+                "row {row}, column {col} has no measured neighbour along one \
+                 of the axes; trim it or remove the point"
             ),
         }
     }
@@ -238,6 +246,66 @@ struct Differences {
 /// `Axis(1)` runs along columns, `Axis(0)` along rows.
 const AXES: [Axis; 2] = [Axis(1), Axis(0)];
 
+/// The points with coordinates.
+fn with_coordinates(x: &Array2<f64>, y: &Array2<f64>) -> Array2<bool> {
+    ndarray::Zip::from(x)
+        .and(y)
+        .map_collect(|x, y| x.is_finite() && y.is_finite())
+}
+
+/// The point `offset` steps along `axis`, if it has coordinates.
+fn neighbour(
+    valid: &Array2<bool>,
+    (row, col): (usize, usize),
+    axis: Axis,
+    offset: isize,
+) -> Option<(usize, usize)> {
+    let mut point = [row, col];
+    point[axis.0] = point[axis.0].checked_add_signed(offset)?;
+    let point = (point[0], point[1]);
+    (valid.get(point) == Some(&true)).then_some(point)
+}
+
+/// Signed distances from the previous point and to the next one in coordinate
+/// `i`, along its own axis.
+fn gaps(
+    coordinate: &Array2<f64>,
+    valid: &Array2<bool>,
+    point: (usize, usize),
+    i: usize,
+) -> [Option<f64>; 2] {
+    let at = |k| neighbour(valid, point, AXES[i], k).map(|p| coordinate[p]);
+    [
+        at(-1).map(|low| coordinate[point] - low),
+        at(1).map(|high| high - coordinate[point]),
+    ]
+}
+
+/// The local grid pitch: the mean of the gaps which exist.
+fn pitch(gaps: [Option<f64>; 2]) -> Option<f64> {
+    match gaps {
+        [Some(a), Some(b)] => Some(0.5 * (a + b)),
+        [a, b] => a.or(b),
+    }
+}
+
+/// Ranges to keep of a grid of `shape`.
+fn kept_ranges(
+    trim: Option<&Trim>,
+    shape: (usize, usize),
+) -> Result<(Range<usize>, Range<usize>), DisplacementError> {
+    let (rows, cols) = match trim {
+        Some(trim) => (trim.rows.clone(), trim.cols.clone()),
+        None => (0..shape.0, 0..shape.1),
+    };
+    if rows.is_empty() || cols.is_empty() || rows.end > shape.0 || cols.end > shape.1 {
+        return Err(DisplacementError::Options(
+            "trim ranges must be non-empty and inside the grid",
+        ));
+    }
+    Ok((rows, cols))
+}
+
 impl Differences {
     /// `valid` marks the points with coordinates.
     fn new(
@@ -246,12 +314,6 @@ impl Differences {
         valid: &Array2<bool>,
         spacing: Spacing,
     ) -> Result<Self, DisplacementError> {
-        let neighbour = |(row, col): (usize, usize), axis: Axis, offset: isize| {
-            let mut point = [row, col];
-            point[axis.0] = point[axis.0].checked_add_signed(offset)?;
-            let point = (point[0], point[1]);
-            (valid.get(point) == Some(&true)).then_some(point)
-        };
         let coordinates = [x, y];
         // Signed length of each stencil, along its own axis.
         let mut along = [0, 1].map(|_| Array2::from_elem(x.dim(), None));
@@ -260,7 +322,7 @@ impl Differences {
                 continue;
             }
             for (i, axis) in AXES.into_iter().enumerate() {
-                let has = |k| neighbour((row, col), axis, k).is_some();
+                let has = |k| neighbour(valid, (row, col), axis, k).is_some();
                 let stencil: Stencil = match (has(-1), has(1)) {
                     (true, true) => [(1, 0.5), (-1, -0.5), (0, 0.0)],
                     (false, true) if has(2) => [(0, -1.5), (1, 2.0), (2, -0.5)],
@@ -272,7 +334,7 @@ impl Differences {
                 let [own, other] = [coordinates[i], coordinates[1 - i]].map(|c| {
                     let terms = stencil.iter().filter(|(_, w)| *w != 0.0);
                     terms
-                        .filter_map(|&(k, w)| Some(w * c[neighbour((row, col), axis, k)?]))
+                        .filter_map(|&(k, w)| Some(w * c[neighbour(valid, (row, col), axis, k)?]))
                         .sum::<f64>()
                 });
                 // The other coordinate must not change along this axis.
@@ -283,30 +345,19 @@ impl Differences {
             }
         }
         if spacing == Spacing::Mean {
-            Self::use_mean_pitch(&mut along, coordinates, neighbour);
+            Self::use_mean_pitch(&mut along, coordinates, valid);
         }
         Ok(Self { along })
     }
 
-    /// Replace each length by the MATLAB one, keeping its sign. The pitch is the
-    /// central difference of the coordinate, or a first order one-sided one.
+    /// Replace each length by the MATLAB one, keeping its sign.
     fn use_mean_pitch(
         along: &mut [Array2<Option<(Stencil, f64)>>; 2],
         coordinates: [&Array2<f64>; 2],
-        neighbour: impl Fn((usize, usize), Axis, isize) -> Option<(usize, usize)>,
+        valid: &Array2<bool>,
     ) {
-        let pitch = |point: (usize, usize), i: usize| {
-            let c = coordinates[i];
-            let at = |k| neighbour(point, AXES[i], k).map(|p| c[p]);
-            match (at(-1), at(1)) {
-                (Some(low), Some(high)) => Some(0.5 * (high - low)),
-                (None, Some(high)) => Some(high - c[point]),
-                (Some(low), None) => Some(c[point] - low),
-                (None, None) => None,
-            }
-        };
         for point in ndarray::indices(coordinates[0].dim()) {
-            let (px, py) = (pitch(point, 0), pitch(point, 1));
+            let [px, py] = [0, 1].map(|i| pitch(gaps(coordinates[i], valid, point, i)));
             let mean = match (px, py) {
                 (Some(a), Some(b)) => 0.5 * (a.abs() + b.abs()),
                 (Some(a), None) | (None, Some(a)) => a.abs(),
@@ -388,20 +439,10 @@ pub fn deformation_gradient(
     if steps.is_empty() {
         return Err(DisplacementError::Shape("no load steps"));
     }
-    let Trim { rows, cols } = options.trim.clone().unwrap_or(Trim {
-        rows: 0..shape.0,
-        cols: 0..shape.1,
-    });
-    if rows.is_empty() || cols.is_empty() || rows.end > shape.0 || cols.end > shape.1 {
-        return Err(DisplacementError::Options(
-            "trim ranges must be non-empty and inside the grid",
-        ));
-    }
+    let (rows, cols) = kept_ranges(options.trim.as_ref(), shape)?;
     let weights = options.smoothing.map(Smoothing::weights).transpose()?;
 
-    let valid = ndarray::Zip::from(x)
-        .and(y)
-        .map_collect(|x, y| x.is_finite() && y.is_finite());
+    let valid = with_coordinates(x, y);
     for (step, (ux, uy)) in steps.iter().enumerate() {
         let missing = valid
             .indexed_iter()
@@ -450,6 +491,68 @@ pub fn deformation_gradient(
             shape: out_shape,
         },
     })
+}
+
+/// The area each point stands for, times `thickness`, trimmed to `trim`. NaN
+/// where `X` or `Y` is NaN. See the module documentation for the cells.
+pub fn cell_areas(
+    x: &Array2<f64>,
+    y: &Array2<f64>,
+    thickness: f64,
+    trim: Option<&Trim>,
+) -> Result<Array2<f64>, DisplacementError> {
+    if y.dim() != x.dim() {
+        return Err(DisplacementError::Shape("X and Y"));
+    }
+    if !(thickness > 0.0 && thickness.is_finite()) {
+        return Err(DisplacementError::Options(
+            "thickness must be positive and finite",
+        ));
+    }
+    let (rows, cols) = kept_ranges(trim, x.dim())?;
+    let valid = with_coordinates(x, y);
+    let mut areas = Array2::from_elem((rows.len(), cols.len()), f64::NAN);
+    for ((r, c), area) in areas.indexed_iter_mut() {
+        let point = (r + rows.start, c + cols.start);
+        if !valid[point] {
+            continue;
+        }
+        let (row, col) = point;
+        let side = |own, other, i| {
+            let along = gaps(own, &valid, point, i);
+            let across = gaps(other, &valid, point, i);
+            // Cells need a grid aligned with the axes, whose coordinate does
+            // not stand still or turn back.
+            let aligned = along.into_iter().zip(across).all(|gaps| match gaps {
+                (Some(a), Some(o)) => a != 0.0 && o.abs() <= 1e-3 * a.abs(),
+                _ => true,
+            });
+            if !aligned || matches!(along, [Some(a), Some(b)] if a * b < 0.0) {
+                return Err(DisplacementError::Grid { row, col });
+            }
+            pitch(along)
+                .map(f64::abs)
+                .ok_or(DisplacementError::Isolated { row, col })
+        };
+        *area = side(x, y, 0)? * side(y, x, 1)? * thickness;
+    }
+    Ok(areas)
+}
+
+/// Coordinates, areas and the deformation gradient of a test, from which
+/// [`crate::fast::Problem::large_deformation`] identifies it with the force.
+/// `options.trim` applies to all three.
+pub fn specimen_fields(
+    measured: &Displacements,
+    thickness: f64,
+    options: &GradientOptions,
+) -> Result<(Coords, GradientSeries), DisplacementError> {
+    let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
+    let field = deformation_gradient(measured, options)?;
+    Ok((
+        Coords::from_arrays(field.x, field.y, area),
+        field.deformation,
+    ))
 }
 
 #[cfg(test)]
