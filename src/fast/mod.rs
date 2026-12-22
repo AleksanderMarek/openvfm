@@ -1,16 +1,21 @@
-//! Fast CPU path for plane-stress von Mises plasticity with linear hardening.
+//! Fast CPU path for plane-stress plasticity: von Mises with linear hardening, and
+//! Hill48 with linear, Swift or Ludwik hardening.
 //!
-//! Same physics as [`VMPlasticity`](crate::constitutive::vm_plasticity::VMPlasticity),
-//! which stays the readable scalar reference, but organised around the hardware:
+//! Same physics as [`VMPlasticity`](crate::constitutive::vm_plasticity::VMPlasticity)
+//! and [`HillPlasticity`](crate::constitutive::hill_plasticity::HillPlasticity), which
+//! stay the readable scalar references, but organised around the hardware:
 //!
 //! - `prepare`: small strain or large deformation, decided before the solver;
 //! - [`layout`]: only valid points, in blocks which are contiguous in time;
-//! - [`kernel`](self): one Newton solve shared by all lanes of a SIMD vector;
+//! - `kernel` and `hill`: one Newton solve shared by all lanes of a SIMD vector;
 //! - blocks are spread over threads with rayon;
-//! - virtual work, and its derivatives with respect to (Y0, H), are summed on
+//! - virtual work, and its derivatives with respect to the parameters, are summed on
 //!   the fly, so identification never stores a stress field;
 //! - `sensitivity`: virtual fields which follow the stress sensitivity, updated
 //!   during identification.
+//!
+//! The type of the parameters chooses the material model, see [`Parameters`]. Data do
+//! not depend on it, except for the angle of the rolling direction.
 //!
 //! ```no_run
 //! # fn main() -> Result<(), vfm_rust::fast::FastError> {
@@ -31,21 +36,59 @@
 //! let fit = problem.identify(fit.params, &LmOptions::default())?;
 //! # Ok(()) }
 //! ```
+//!
+//! Anisotropy needs several tests with different material angles, and bounds:
+//!
+//! ```no_run
+//! # fn main() -> Result<(), vfm_rust::fast::FastError> {
+//! # let (at_0, at_45, at_90): (vfm_rust::fast::Problem, vfm_rust::fast::Problem,
+//! #     vfm_rust::fast::Problem) = todo!();
+//! use vfm_rust::fast::{Bounds, HillParams, LmOptions, SwiftParams, YieldStresses, identify_tests};
+//!
+//! let tests = [
+//!     at_0,
+//!     at_45.with_material_angle(45.0)?,
+//!     at_90.with_material_angle(90.0)?,
+//! ];
+//! let params = |k, epsilon_0, n, s22, s33, s12| HillParams {
+//!     hardening: SwiftParams { k, epsilon_0, n },
+//!     yield_stresses: YieldStresses { s22, s33, s12 },
+//! };
+//! let bounds = Bounds {
+//!     lower: params(100.0, 1e-4, 0.05, 80.0, 80.0, 40.0),
+//!     upper: params(2000.0, 0.1, 0.8, 400.0, 400.0, 250.0),
+//! };
+//! let start = params(500.0, 0.01, 0.2, 200.0, 200.0, 115.0);
+//! let fit = identify_tests(&tests, start, Some(&bounds), &LmOptions::default())?;
+//! println!("{:?}, on a bound: {:?}", fit.params, bounds.active(&fit.params));
+//! # Ok(()) }
+//! ```
 
+mod hardening;
+mod hill;
 mod identify;
 mod kernel;
 pub mod layout;
+mod parameters;
 mod prepare;
 mod sensitivity;
 mod simd;
 
-pub use identify::{Evaluation, Fit, LmOptions, Problem};
+pub use crate::constitutive::hill_plasticity::YieldStresses;
+pub use identify::{Evaluation, Fit, LmOptions, Problem, identify_tests};
 pub use layout::{PackedStrain, PackedVirtualFields, StressHistory};
-pub use sensitivity::{SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule};
+pub use parameters::{
+    Bounds, HardeningParameters, HillParams, LinearHardeningParams, LudwikParams, Parameters,
+    SwiftParams,
+};
+pub use sensitivity::{
+    SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule,
+    identify_tests_with_sensitivity,
+};
 pub use simd::Backend;
 
 use crate::vfs::MeshError;
-use kernel::{Constants, NSUM, StressTask, WorkTask};
+use kernel::{PlasticStrainTask, StressTask, WorkTask};
 use layout::{BLOCK, NC};
 use rayon::prelude::*;
 
@@ -63,6 +106,11 @@ pub enum FastError {
     NonPositiveVolume,
     /// Y0 must be positive and H non-negative.
     InvalidParameters,
+    InvalidHardening(&'static str),
+    /// The yield stresses of Hill48 must be positive and finite.
+    InvalidYieldStress,
+    /// The Hill48 yield surface is not closed.
+    NotConvex,
     InvalidOption(&'static str),
     /// The virtual mesh could not be built.
     Mesh(MeshError),
@@ -76,7 +124,13 @@ impl std::fmt::Display for FastError {
             Self::Empty => write!(f, "no valid points, time steps or virtual fields"),
             Self::NonPositiveVolume => write!(f, "deformation gradient with det F <= 0"),
             Self::InvalidParameters => write!(f, "Y0 must be positive and H non-negative"),
-            Self::InvalidOption(what) => f.write_str(what),
+            Self::InvalidHardening(what) | Self::InvalidOption(what) => f.write_str(what),
+            Self::InvalidYieldStress => write!(f, "yield stresses must be positive"),
+            Self::NotConvex => write!(
+                f,
+                "the yield surface is not convex: \
+                 |1/s11 - 1/s22| < 1/s33 < 1/s11 + 1/s22 does not hold"
+            ),
             Self::Mesh(error) => write!(f, "{error}"),
         }
     }
@@ -100,36 +154,29 @@ impl Elasticity {
     }
 }
 
-/// Identified parameters: `Y = y0 + h * PEEQ`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LinearHardeningParams {
-    pub y0: f64,
-    pub h: f64,
-}
-
-/// The model with a parameter set, and the instruction set to run it with.
+/// A material with a parameter set, and the instruction set to run it with.
 ///
 /// Work runs on the current rayon thread pool; use `ThreadPool::install` to
 /// choose a thread count.
 #[derive(Clone, Copy, Debug)]
-pub struct FastVonMises {
-    constants: Constants,
+pub struct FastModel<M: Parameters> {
+    params: M,
+    material: M::Material,
     backend: Backend,
     volume_change: bool,
 }
 
-impl FastVonMises {
-    pub fn new(elasticity: Elasticity, params: LinearHardeningParams) -> Result<Self, FastError> {
-        let LinearHardeningParams { y0, h } = params;
-        if !(y0 > 0.0 && y0.is_finite() && h >= 0.0 && h.is_finite()) {
-            return Err(FastError::InvalidParameters);
-        }
-        let Elasticity {
-            youngs_modulus: e,
-            poisson_ratio: nu,
-        } = elasticity;
+/// Von Mises with linear hardening.
+pub type FastVonMises = FastModel<LinearHardeningParams>;
+
+/// Hill48 with the hardening law `L`.
+pub type FastHill<L> = FastModel<HillParams<L>>;
+
+impl<M: Parameters> FastModel<M> {
+    pub fn new(elasticity: Elasticity, params: M) -> Result<Self, FastError> {
         Ok(Self {
-            constants: Constants::new(e, nu, y0, h),
+            params,
+            material: params.material(elasticity)?,
             backend: Backend::detect(),
             volume_change: false,
         })
@@ -166,14 +213,35 @@ impl FastVonMises {
                 simd::dispatch(
                     self.backend,
                     StressTask {
-                        constants: self.constants,
+                        material: self.material,
                         ntime: strain.ntime,
+                        turn: strain.turn(),
                         strain: strain_part,
                         out,
                     },
                 )
             });
         Ok(())
+    }
+
+    /// Equivalent plastic strain of the valid points after the last load step.
+    pub fn plastic_strain(&self, strain: &PackedStrain) -> Vec<f64> {
+        let mut out = vec![0.0; strain.nblocks() * BLOCK];
+        strain
+            .data
+            .par_chunks(BLOCKS_PER_TASK * strain.ntime * NC * BLOCK)
+            .zip(out.par_chunks_mut(BLOCKS_PER_TASK * BLOCK))
+            .for_each(|(strain_part, out)| {
+                let task = PlasticStrainTask {
+                    material: self.material,
+                    ntime: strain.ntime,
+                    strain: strain_part,
+                    out,
+                };
+                simd::dispatch(self.backend, task)
+            });
+        out.truncate(strain.len());
+        out
     }
 
     /// Internal virtual work `[time * nfields + field]`, without storing stress.
@@ -187,25 +255,34 @@ impl FastVonMises {
         } else {
             self.accumulate::<false, false>(strain, fields)?
         };
-        Ok(sums.chunks_exact(NSUM).map(|s| s[0]).collect())
+        Ok(sums.chunks_exact(Self::NSUM).map(|s| s[0]).collect())
     }
 
-    /// Internal virtual work and its derivatives `[d/dY0, d/dH]`, in one pass.
+    /// Internal virtual work and its derivatives with respect to each parameter, in
+    /// one pass.
     pub fn internal_work_and_jacobian(
         &self,
         strain: &PackedStrain,
         fields: &PackedVirtualFields,
-    ) -> Result<(Vec<f64>, Vec<[f64; 2]>), FastError> {
+    ) -> Result<(Vec<f64>, Vec<M::Values>), FastError> {
         let sums = if self.volume_change {
             self.accumulate::<true, true>(strain, fields)?
         } else {
             self.accumulate::<true, false>(strain, fields)?
         };
+        let mut derivatives = self.params.values();
         Ok(sums
-            .chunks_exact(NSUM)
-            .map(|s| (s[0], [s[1], s[2]]))
+            .chunks_exact(Self::NSUM)
+            .map(|s| {
+                derivatives.as_mut().copy_from_slice(&s[1..]);
+                self.params.chain(&mut derivatives);
+                (s[0], derivatives)
+            })
             .unzip())
     }
+
+    /// Sums per time step and field: work, and its derivatives.
+    const NSUM: usize = 1 + M::NAMES.len();
 
     fn accumulate<const JAC: bool, const VOL: bool>(
         &self,
@@ -216,7 +293,7 @@ impl FastVonMises {
             return Err(FastError::Shape("virtual fields and strain differ"));
         }
         let (ntime, nfields, steps) = (strain.ntime, fields.nfields, fields.steps);
-        let nsums = ntime * nfields * NSUM;
+        let nsums = ntime * nfields * Self::NSUM;
         // Partial sums are added in task order, so the result does not depend on
         // the number of threads.
         let partial: Vec<Vec<f64>> = strain
@@ -231,8 +308,8 @@ impl FastVonMises {
                 let mut out = vec![0.0; nsums];
                 simd::dispatch(
                     self.backend,
-                    WorkTask::<JAC, VOL> {
-                        constants: self.constants,
+                    WorkTask::<_, JAC, VOL> {
+                        material: self.material,
                         ntime,
                         nfields,
                         weight_steps: steps,

@@ -11,6 +11,8 @@
 //!
 //! so the kernel reads one linear stream while it marches a block through time.
 
+use rayon::prelude::*;
+
 use super::{FastError, prepare};
 use crate::models::{GradientSeries, TimeSeries};
 
@@ -26,21 +28,83 @@ pub(crate) type Stored = f32;
 /// Number of tensor components.
 pub(crate) const NC: usize = 3;
 
+/// Turn from specimen to material axes, counter-clockwise.
+///
+/// In the stored basis the trace stays, and the other two components of strain, of
+/// weights and of the kernel's stress turn as a vector by twice the angle.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Turn {
+    /// Of twice the angle.
+    pub cos: f64,
+    pub sin: f64,
+}
+
+impl Turn {
+    pub(crate) const NONE: Self = Self { cos: 1.0, sin: 0.0 };
+
+    /// `None` for no turn at all, which costs nothing.
+    pub(crate) fn degrees(angle: f64) -> Option<Self> {
+        let (sin, cos) = (2.0 * angle.to_radians()).sin_cos();
+        (angle != 0.0).then_some(Self { cos, sin })
+    }
+
+    /// Turn packed values in place, `[...][component][point]`.
+    pub(crate) fn apply(self, data: &mut [Stored]) {
+        data.par_chunks_mut(NC * BLOCK).for_each(|step| {
+            let (d, g) = step[BLOCK..].split_at_mut(BLOCK);
+            for (d, g) in d.iter_mut().zip(g) {
+                let (old_d, old_g) = (f64::from(*d), f64::from(*g));
+                *d = (self.cos * old_d - self.sin * old_g) as Stored;
+                *g = (self.sin * old_d + self.cos * old_g) as Stored;
+            }
+        });
+    }
+}
+
 /// Strain increments of the valid points, in the packed layout.
 ///
 /// The last block is padded with zero strain, which stays elastic.
 ///
 /// Components are stored as `(e11 + e22, e22 - e11, 2 e12)`. In this basis
 /// isotropic elasticity and the von Mises return mapping are both diagonal.
+///
+/// They refer to material axes, see [`with_material_angle`](Self::with_material_angle).
 pub struct PackedStrain {
     pub(crate) data: Vec<Stored>,
     /// Row-major grid index of each valid point, in packed order.
     pub(crate) grid_index: Vec<usize>,
     pub(crate) shape: (usize, usize),
     pub(crate) ntime: usize,
+    /// Degrees.
+    pub(crate) material_angle: f64,
 }
 
 impl PackedStrain {
+    /// Turn the strain to material axes, whose first one, the rolling direction, is
+    /// `degrees` counter-clockwise from the horizontal specimen axis. The angle is 0
+    /// at first; a new one replaces that before.
+    ///
+    /// Stress still comes out in specimen axes.
+    pub fn with_material_angle(mut self, degrees: f64) -> Result<Self, FastError> {
+        if !degrees.is_finite() {
+            return Err(FastError::NonFinite("material angle"));
+        }
+        if let Some(turn) = Turn::degrees(degrees - self.material_angle) {
+            turn.apply(&mut self.data);
+        }
+        self.material_angle = degrees;
+        Ok(self)
+    }
+
+    /// Degrees.
+    pub fn material_angle(&self) -> f64 {
+        self.material_angle
+    }
+
+    pub(crate) fn turn(&self) -> Option<Turn> {
+        Turn::degrees(self.material_angle)
+    }
+
     /// Pack strain *increments* (see [`TimeSeries::compute_increments`]).
     ///
     /// A point is dropped if any component is NaN at any time step.
@@ -97,6 +161,36 @@ impl PackedVirtualFields {
     /// Whether the weights differ between load steps.
     pub fn varies_in_time(&self) -> bool {
         self.steps > 1
+    }
+
+    /// Work of a stress `[block][time][a, b, c][point]`, `[time * nfields + field]`.
+    pub(crate) fn work_of(&self, stress: &[f64]) -> Vec<f64> {
+        let step_len = NC * BLOCK;
+        let ntime = stress.len() / step_len / self.npoints.div_ceil(BLOCK);
+        let weights_len = self.nfields * step_len;
+        let stride = if self.steps == 1 { 0 } else { weights_len };
+        // Added in the order of the blocks, whatever the number of threads.
+        let partial: Vec<Vec<f64>> = stress
+            .par_chunks(ntime * step_len)
+            .zip(self.data.par_chunks(self.steps * weights_len))
+            .map(|(stress, weights)| {
+                let mut out = Vec::with_capacity(ntime * self.nfields);
+                for (t, stress) in stress.chunks_exact(step_len).enumerate() {
+                    let weights = &weights[t * stride..][..weights_len];
+                    out.extend(weights.chunks_exact(step_len).map(|w| -> f64 {
+                        w.iter().zip(stress).map(|(w, s)| f64::from(*w) * s).sum()
+                    }));
+                }
+                out
+            })
+            .collect();
+        let mut total = vec![0.0; ntime * self.nfields];
+        for part in &partial {
+            for (t, p) in total.iter_mut().zip(part) {
+                *t += p;
+            }
+        }
+        total
     }
 
     pub(crate) fn matches(&self, strain: &PackedStrain) -> bool {
