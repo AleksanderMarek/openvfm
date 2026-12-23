@@ -67,6 +67,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 
 ## Constraints
 
+- pyvale is a core dependency for making images and for DIC; speckle patterns come from the user's `speckle` library. See `docs/adr/0001-pyvale-for-images-and-dic.md`. Refer to pyvale as a project, not to its authors.
 - Stable Rust. The development machine is an i5-1135G7 (4 cores, 8 threads, AVX-512) with Intel Iris Xe graphics and no CUDA.
 - Library code returns `Result` for operations that can fail.
 - Tracked files use repo-relative paths only.
