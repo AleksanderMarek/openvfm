@@ -154,6 +154,34 @@ impl HillCoefficients {
             2.0 * self.r12 * s12,
         )
     }
+
+    /// Yield stress in tension at `angle` degrees from the rolling direction, over `Y`.
+    pub fn yield_stress_ratio(&self, angle: f64) -> f64 {
+        1.0 / self.equivalent_stress(tension(angle))
+    }
+
+    /// Ratio of plastic strain rates across the width and the thickness in tension at
+    /// `angle` degrees from the rolling direction (Lankford coefficient, r-value).
+    pub fn lankford(&self, angle: f64) -> f64 {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let n = self.gradient(tension(angle));
+        let width = sin * sin * n.0 + cos * cos * n.1 - sin * cos * n.2;
+        -width / (n.0 + n.1)
+    }
+
+    /// Yield stress in balanced biaxial tension over `Y`, and the ratio of the plastic
+    /// strain rates along 2 and 1.
+    pub fn biaxial(&self) -> (f64, f64) {
+        let stress = (1.0, 1.0, 0.0);
+        let n = self.gradient(stress);
+        (1.0 / self.equivalent_stress(stress), n.1 / n.0)
+    }
+}
+
+/// Unit tension at `angle` degrees from the rolling direction, in material axes.
+fn tension(angle: f64) -> Tensor {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    (cos * cos, sin * sin, sin * cos)
 }
 
 pub struct HillPlasticity {

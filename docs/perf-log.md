@@ -1454,6 +1454,153 @@ uv run --project scripts/demonstrator scripts/demonstrator/run.py
 uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick
 ```
 
+## Hill48 on ten measured DC04 tests, 2026-12-23
+
+Deep-notched tests at 30, 45 and 60 degrees to the rolling direction (issue 39), Hill48 with Ludwik hardening, E = 200000, eight starts per fit. Settings, error measures and what each source has seen were committed before the first fit: [`dc04-protocol.md`](dc04-protocol.md), with five later changes and their reasons. Unless stated: the author's prepared data and total sensitivity fields. "45" means the sound tests of that angle together (without DN-45-2, DN-30-3 and DN-60-3, which bent), "30+45" both angles.
+
+**In short**
+
+- **DN-45 alone reproduces the paper.** The curves agree within 2.5% RMS and the r-values within 0.15, inside the tolerances set before (3%, 0.2).
+- **Two angles predict the force of the third within 2 to 5%**, the dogbone parameters only within 7 to 15%, no better than an isotropic material (7 to 9%). The fit for one of the three left-out angles, 30, did not converge.
+- **No source predicts the bulge test**, which none has seen. To a strain of 0.1, notched fits are 7 to 9% off (low), dogbone parameters 10% (high). From 0.1 to 0.3 the dogbone parameters are better, 5% against 8 to 10%.
+- **No sound notched fit gives the measured r-values**: 1.2 to 1.5 at 0 degrees against 1.89, and 0.9 to 1.5 at 90 against 2.08. The paper found the same. With one Hill48 set the forces, the r-values and the bulge test do not go together.
+- **DN-60 alone and 45+60 fail with total fields**, and the check of the material angle did not confirm it. See below.
+
+### Checks
+
+| Fit of DN-45-3 | Y0 | K | n | s22 | s33 | s12 | Same minimum |
+|---|---|---|---|---|---|---|---|
+| `data/dn45`, 37 steps | 172.2 | 530 | 0.511 | 171.5 | 185.8 | 103.6 | 8 / 8 |
+| New export, 39 steps | 172.6 | 539 | 0.517 | 172.1 | 186.5 | 103.9 | 8 / 8 |
+| Paper | 174.3 | 504.4 | 0.51 | 176.7 | 190.5 | 106.3 | |
+
+- The two exports have the same grid and forces but differ in F by up to 4.6e-3. `data/dn45` was smoothed with a Gaussian window of 12 points, which shifts F by half a grid point, the new file with the centred window of 13. Recomputing both from the raw displacements shows it. DN-45-1, DN-45-2 and DN-30-2 have the shifted window too.
+- **The material angle is not confirmed by the fits.** DN-30-1, DN-45-3 and DN-60-1 together have the *largest* SSR with the right angles (60, 45, 30): 5.5e-2, against 3.1e-2 for (30, 45, 60). But the SSR of total fields cannot rank them, since exchanging rolling and transverse direction gives the same material and still moves it by 16 to 27%. With the same fixed fields for all cases (`lean`), all eight choices of sign lie within 6%. Alone, DN-60 prefers the right sign (SSR 20 to 31% lower), DN-30 the wrong one (6 to 12% lower). The material is nearly the same along and across the rolling direction, so the data hardly tell. The size of the angles is settled otherwise: the author's prepared file of each test stores it (`dataInfo.angle`: 60, 45, 30 for DN-30, 45, 60), in the convention used here. Its sign, which way the rolling direction leans in the images, rests on the author's setup.
+- Force and displacement are synchronous in all ten tests. For DN-30-3 the file starts at image 20, where Table 7 says 11.
+
+### Fits
+
+| Tests | Y0 | K | n | s22 | s33 | s12 | Stress at 0.002, 0/45/90 | r, 0/45/90 | Same minimum |
+|---|---|---|---|---|---|---|---|---|---|
+| DN-30-1 | 176.6 | 551 | 0.470 | 156.6 | 171.7 | 96.7 | 206, 196, 181 | 1.54, 1.08, 0.91 | 8 / 8 |
+| DN-30-2 | 163.2 | 474 | 0.391 | 148.8 | 161.0 | 90.2 | 205, 197, 185 | 1.43, 1.09, 0.95 | 8 / 8 |
+| DN-30-3 (bent) | 195.2 | 594 | 0.559 | **80** | 99.5 | 94.6 | 214, 148, 85 | -2.81, 0.05, 0.35 | 2 / 8 |
+| DN-45-1 | 176.5 | 491 | 0.513 | 178.3 | 191.6 | 107.0 | 197, 209, 199 | 1.30, 1.10, 1.36 | 8 / 8 |
+| DN-45-2 (bent) | 165.5 | 550 | 0.559 | 170.4 | 186.3 | 107.3 | 182, 206, 188 | 1.37, 1.01, 1.58 | 8 / 8 |
+| DN-45-3 | 172.6 | 539 | 0.517 | 172.1 | 186.5 | 103.9 | 194, 205, 194 | 1.35, 1.11, 1.33 | 8 / 8 |
+| DN-45-4 | 180.0 | 541 | 0.534 | 179.4 | 193.9 | 109.0 | 200, 211, 199 | 1.34, 1.08, 1.32 | 8 / 8 |
+| DN-60-1 | 87.6 | 168 | 0.605 | 198.7 | 110.0 | 103.9 | 91, 160, 213 | 0.39, 0.06, -3.26 | 3 / 8 |
+| DN-60-1, next | 166.4 | 474 | 0.553 | 193.4 | 188.3 | 109.2 | 182, 207, 213 | 0.92, 0.99, 1.84 | |
+| DN-60-2 | **80** | 139 | 0.574 | 206.4 | 97.2 | 100.1 | 84, 149, 224 | 0.31, -0.03, -2.74 | 3 / 8 |
+| DN-60-2, next | 165.3 | 376 | 0.410 | 176.5 | 182.7 | 103.1 | 195, 213, 209 | 1.13, 1.07, 1.52 | |
+| DN-60-3 (bent) | 91.8 | 173 | 0.662 | 215.8 | 112.9 | 105.7 | 95, 161, 228 | 0.35, 0.07, -3.29 | none converged |
+| 30 | 169.2 | 507 | 0.429 | 152.2 | 166.2 | 93.4 | 205, 196, 183 | 1.50, 1.08, 0.94 | 8 / 8 |
+| 45 | 171.2 | 481 | 0.496 | 173.8 | 187.8 | 105.5 | 193, 208, 196 | 1.32, 1.08, 1.42 | 8 / 8 |
+| 60 | **80** | 142 | 0.591 | 200.9 | 98.9 | 101.8 | 84, 151, 217 | 0.34, -0.03, -2.69 | 8 / 8 |
+| 30+45 | 173.2 | 499 | 0.467 | 169.4 | 182.3 | 101.3 | 200, 205, 196 | 1.33, 1.12, 1.21 | 8 / 8 |
+| 30+60 | 171.4 | 489 | 0.478 | 176.3 | 187.6 | 104.8 | 196, 211, 202 | 1.25, 1.10, 1.42 | 8 / 8 |
+| 45+60 | 146.7 | 350 | 0.465 | 162.5 | 182.4 | 108.4 | 166, 214, 185 | 1.40, 0.92, 2.52 | none converged |
+| 30+45+60 | 176.0 | 486 | 0.463 | 179.8 | 187.0 | 102.3 | 203, 208, 208 | 1.16, 1.17, 1.27 | 8 / 8 |
+| All ten | 180.0 | 505 | 0.480 | 183.5 | 189.8 | 103.7 | 206, 208, 210 | 1.14, 1.18, 1.24 | 8 / 8 |
+| Set 1 (30-2, 45-3, 60-2) | 172.4 | 475 | 0.449 | 177.2 | 183.9 | 100.4 | 202, 206, 208 | 1.14, 1.18, 1.29 | 8 / 8 |
+| Set 2 (30-1, 45-1, 60-1) | 180.3 | 500 | 0.467 | 183.3 | 188.6 | 102.3 | 208, 207, 211 | 1.11, 1.20, 1.20 | 8 / 8 |
+| *Measured, dogbones* | | | | | | | 204, 221, 219 | 1.89, 1.38, 2.08 | |
+
+Bold: on a bound. The stresses in the last row are the first readings beyond a plastic strain of 0.002.
+
+- **DN-60 alone** ends in minima with negative r-values, which no metal has. A plausible one exists with 14 to 26% more SSR, but as fields and scales follow the parameters, the SSR does not decide between them.
+- **45+60**: the eight starts stop at the limit of 500 evaluations at SSRs from 0.15 to 1.27, still changing after 19 to 49 updates of the fields. The numbers above are not a result.
+- **Uniform field**: unusable for this. Of 23 fits only DN-45-1 reaches one minimum from all starts, with r-values near 0. Yet Set 2 predicts the unseen forces within 1.1 to 3.2%, with r-values of -0.2. **A small force error therefore says little about anisotropy.**
+
+### Against the paper
+
+| Test | Difference of Y0, K, n, s22, s33, s12, % | Tension at 0/45/90, RMS % | r here - paper, 0/45/90 | Mean difference from dogbones, % (paper's values) |
+|---|---|---|---|---|
+| DN-45-1, total | +0.1, -4.1, -6.7, -2.3, -2.4, -3.1 | 2.5, 1.2, 0.5 | +0.01, +0.02, -0.15 | 1.9 (2.4) |
+| DN-45-3, total | -1.0, +6.8, +1.4, -2.6, -2.1, -2.3 | 1.2, 0.8, 1.1 | +0.04, 0.00, -0.07 | 1.3 (1.2) |
+| DN-45-4, total | +1.3, +1.3, +4.7, +1.2, +2.0, +2.7 | 1.3, 0.2, 1.5 | +0.04, -0.02, +0.03 | 1.2 (1.3) |
+| DN-45-1, by hand | +7.5, +8.8, -6.0, -4.2, +0.3, -3.2 | 11.8, 0.5, 2.7 | +0.09, +0.12, -0.61 | 4.9 (6.2) |
+| DN-45-3, by hand | +4.7, +17.9, -1.3, -4.1, +3.0, -3.0 | 9.3, 2.5, 1.2 | +0.05, +0.14, +34.6 | 15.1 (17.9) |
+| DN-45-4, by hand | -31.0, -42.9, +9.6, +82.7, +13.3, +3.5 | 37.9, 3.9, 94.2 | +5.60, +0.16, -11.5 | 18.4 (19.5) |
+
+- "By hand" are the three fields of equations 26 to 28. The first two tests come close to the published sets; the third does not. Its published s22 is exactly 100.0, which looks like the bound in the author's script.
+- The last column applies one definition to both sets of parameters. The paper prints 2.7, 1.4 and 1.2% for the first three, over a range of strain it does not state.
+- Table 5 is the only place with Hill48 parameters from notched tests. The paper's parameters for 30 and 60 degrees are of Yld2000-2D, so those fits have nothing to be compared with.
+
+### Predictions
+
+Error of the force of each sound notched test, RMS in %, mean error in brackets. **Bold: the test was in the fit.** A test fitted alone leaves 1.6 to 2.4%, so about 2% is the floor.
+
+| Parameters from | DN-30-1 | DN-30-2 | DN-45-1 | DN-45-3 | DN-45-4 | DN-60-1 | DN-60-2 |
+|---|---|---|---|---|---|---|---|
+| Dogbones, yield stresses | 9.7 (+8.2) | 8.9 (+8.3) | 11.6 (+9.1) | 11.0 (+9.9) | 9.2 (+6.0) | 8.8 (+7.5) | 6.6 (+5.3) |
+| Dogbones, Lankford | 11.9 (+10.4) | 11.1 (+10.4) | 14.7 (+12.3) | 14.1 (+12.9) | 12.0 (+8.9) | 10.8 (+9.6) | 8.4 (+7.2) |
+| Dogbone at 0, isotropic | 6.9 (-5.7) | 6.6 (-3.7) | 7.3 (-7.3) | 6.6 (-5.6) | 8.1 (-7.3) | 9.0 (-7.7) | 9.2 (-7.1) |
+| 45 | 2.6 (-0.8) | 3.5 (+1.0) | **1.9** | **1.6** | **2.4** | 3.2 (-1.9) | 3.7 (-1.7) |
+| 30+45, leaves out 60 | **1.9** | **3.1** | **2.1** | **1.5** | **2.7** | 4.2 (-3.0) | 4.8 (-3.0) |
+| 30+60, leaves out 45 | **1.9** | **3.2** | 2.7 (+0.9) | 2.5 (+2.2) | 2.0 (-0.1) | **1.7** | **2.3** |
+| 45+60, leaves out 30, not converged | 5.4 (-4.1) | 5.0 (-1.9) | **1.9** | **1.8** | **2.2** | **1.8** | **2.2** |
+| 30 | **1.7** | **2.6** | 4.3 (-4.2) | 3.7 (-2.9) | 5.5 (-5.1) | 9.7 (-8.4) | 10.1 (-8.2) |
+| 60 | 43.6 (-40.9) | 40.0 (-36.6) | 20.4 (-19.9) | 18.9 (-17.5) | 20.0 (-18.7) | **1.6** | **1.7** |
+
+Dogbone and bulge tests, model minus test. Dogbone data are unseen by every notched fit; the dogbone parameters were made from them, except where marked with *.
+
+| Parameters from | Tension 0, RMS % (mean) | 45 | 90 | r - measured, 0/45/90 | Bulge to 0.1, RMS % (mean) | Bulge 0.1 to 0.3 | rb (measured 0.77) |
+|---|---|---|---|---|---|---|---|
+| Dogbones, yield stresses | 0.9 (+0.4) | 1.4 (-0.4) | 1.9 (-0.6) | 0.00*, +0.40*, -0.02 | 9.7* (+8.4) | 4.9* (+4.8) | 0.92* |
+| Dogbones, Lankford | 0.9 (+0.4) | 10.3* (+10.1) | 2.0* (-0.8) | +0.01, -0.03, -0.03 | 9.7* (+8.4) | 4.9* (+4.8) | 0.93* |
+| Dogbone at 0, isotropic | 0.9 (+0.4) | 5.0* (-4.8) | 2.8* (-2.2) | -0.89*, -0.38*, -1.08* | 15.6* (-15.0) | 18.9* (-18.9) | 1.00* |
+| 45 | 3.1 (-3.1) | 1.3 (+0.1) | 4.1 (-3.8) | -0.56, -0.30, -0.65 | 9.4 (-8.4) | 10.3 (-10.2) | 0.93 |
+| 30+45 | 2.5 (+2.4) | 1.5 (-0.3) | 3.4 (-2.9) | -0.55, -0.26, -0.87 | 8.9 (-7.8) | 10.4 (-10.3) | 1.11 |
+| 30+60 | 0.8 (-0.3) | 2.6 (+2.2) | 1.9 (+0.4) | -0.64, -0.28, -0.65 | 7.3 (-6.0) | 8.2 (-8.1) | 0.88 |
+| 30+45+60 | 2.9 (+2.8) | 1.2 (-0.2) | 3.2 (+2.7) | -0.73, -0.21, -0.81 | 7.9 (-6.4) | 9.7 (-9.7) | 0.91 |
+
+- **30+60 predicts the dogbone curves within 0.8, 2.6 and 1.9%**, about as well as the parameters made from them. The yield stresses of the notched tests are right; their r-values are not.
+- The Lankford set shows the conflict inside the dogbone data: it has the right r-values and is 10% high at 45 degrees.
+- Hill48 ties the biaxial yield stress to the r-values, so it is high with the measured ones (s33 / Y0 = 1.23) and low with those of the notched tests (1.05 to 1.10). The model is the likely limit, for #26 to test.
+- The bulge curve is judged on the plastic part of the measured strain. Its thickness strain is the sum of the in-plane strains, so its elastic part is 2 (1 - nu) s / E. The files do not say which axis is the rolling direction, which matters only for rb.
+
+### From the raw displacements
+
+The same steps, with F by our local linear fit (`raw`):
+
+| Tests | Stress at 0.002, 0/45/90, prepared | raw | r, prepared | raw |
+|---|---|---|---|---|
+| 45 | 193, 208, 196 | 195, 205, 196 | 1.32, 1.08, 1.42 | 1.37, 1.18, 1.40 |
+| 30+45 | 200, 205, 196 | 198, 202, 194 | 1.33, 1.12, 1.21 | 1.40, 1.19, 1.27 |
+| 30+60 | 196, 211, 202 | 193, 208, 199 | 1.25, 1.10, 1.42 | 1.32, 1.15, 1.51 |
+| 30+45+60 | 203, 208, 208 | 200, 205, 204 | 1.16, 1.17, 1.27 | 1.22, 1.23, 1.35 |
+| Set 1 | 202, 206, 208 | 194, 205, 201 | 1.14, 1.18, 1.29 | 1.26, 1.19, 1.45 |
+
+- The yield stress moves by 1 to 2%, by 4% for Set 1, and r-values mostly rise, by up to 0.16. Every statement above holds on this route too, with the failures of DN-60 and 45+60. Agreement with Table 5 stays within the tolerances (2.7% and 0.12), also at the steps of Table 7 (`table7`: 2.3% and 0.11).
+- The grids of these stereo tests are curved, by up to 0.09 mm along a row. `displacement::cell_areas`, and so the command line, refuses them. The example computes the areas itself.
+
+### Fields which stay fixed (second analysis)
+
+Decided after the failures above, so not part of the protocol's main result. Nine sensitivity fields of the isotropic material (`fixed`), computed once and never updated:
+
+- **All 23 fits reach one minimum from all eight starts**, in about 10 evaluations, none on a bound. DN-60 alone gives stresses of 189, 214, 200 and r = 1.22, 0.98, 1.60 (DN-60-1), and 189, 213, 204 and 1.13, 1.00, 1.62 (DN-60-2).
+- The left-out angle is predicted within 2.8 and 3.5% (30, from 45+60), 2.5 to 3.7% (45) and 4.4 and 5.3% (60).
+- DN-45 differs more from the paper than with total fields, with Y0 lower by 3 to 8%, and DN-30 alone is worse (r at 90 degrees 0.65 to 0.85). The bulge test and the r-values stay as wrong as before.
+- So the false minima come from fields and scales which follow the parameters. Whether fixed fields are as accurate where the truth is known has not been tested.
+
+### Limits
+
+- The errors include edge bias of the smoothing (#37), so the fits are to be repeated after it. Differences of 2 to 3% between repeats of one angle set the scale for all of this.
+- Residuals of several tests have no weights, and the tests have 24 to 47 steps.
+- Total fields took 22 minutes for all 23 fits with 4 threads on a shared machine, a third of it for 45+60, which does not converge. Fixed fields took 2.3 minutes. Single runs, not benchmarks.
+
+```sh
+uv run --project scripts/export_data python scripts/export_data/dc04.py data/dc04_processed data/dc04
+cargo run --release --example dc04 -- export
+cargo run --release --example dc04 -- angles
+cargo run --release --example dc04 -- lean
+cargo run --release --example dc04 -- fit prepared total      # also uniform, fixed
+cargo run --release --example dc04 -- fit prepared manual DN-45-1 DN-45-3 DN-45-4
+cargo run --release --example dc04 -- fit raw total
+cargo run --release --example dc04 -- fit table7 total DN-45-1 DN-45-3 DN-45-4
+cargo run --release --example dc04 -- report prepared         # also raw, table7: all tables
+
 ## Realistic images
 
 2026-12-23, issue 38, `scripts/dic`: `look.py`, `image_statistics.py`, `static_noise.py`.
