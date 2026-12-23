@@ -1,14 +1,15 @@
 # Images of FE models, and displacements from images
 
-Speckle images from FE displacements, and 2D DIC, both with [pyvale](https://github.com/Computer-Aided-Validation-Laboratory/pyvale) 2026.11.2 (MIT licence). Patterns come from [speckle](https://github.com/AleksanderMarek/speckle), pinned to a commit. Every script explains its options with `--help`; run them with `uv run --project scripts/dic scripts/dic/<script>`.
+Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](https://github.com/Computer-Aided-Validation-Laboratory/pyvale) 2026.11.2 (MIT licence). Patterns come from [speckle](https://github.com/AleksanderMarek/speckle), pinned to a commit. Every script explains its options with `--help`; run them with `uv run --project scripts/dic scripts/dic/<script>`.
 
 - `images.py`: speckle images of an FE model at every load step, by Riley, the rasteriser of pyvale, and the exact displacements at the points of the grid.
 - `correlate.py`: images to `Ux/`, `Uy/` in the layout of `data/full_data_displacement`, with the settings of a MatchID job file. `--noise` adds camera noise to the images first, `--unloaded` gives images before loading.
 - `compare.py`: difference of two sets, in pixels.
 - `fe_displacements.py`: the exact displacements of the FE model which deformed the MatchID images, on the same points, with a smooth interpolation between nodes.
 - `known_displacements.py`: error of renderer and DIC, apart, for shifts and stretches.
+- `stereo_images.py`, `stereo_correlate.py`, `known_motions.py`: the same with two cameras, see below. `stereo.py` has the parts.
 - `render.py`, `camera.py`, `dic.py`: the parts, to use from Python.
-- `test_images.py`: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 5 s.
+- `test_images.py`: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 25 s, also runs `test_stereo.py`.
 
 `docs/perf-log.md` has the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
 
@@ -35,4 +36,21 @@ cargo run --release -- data/hole_notches_noise1 --unloaded data/hole_notches_noi
 - **A little blur** (`--blur 0.5`, standard deviation in pixels, assumed). Without it, the sharp edges of the speckles alias in the pixels, as they would in a camera, and the scatter of DIC is 3 times larger. With a blur of 0.8 and more than 4 samples Riley becomes 5 to 80 times slower.
 - **Images are stored without noise**, in 16 bits at 256 per grey level. `correlate.py` adds the noise, then rounds to 8 bits and clips. So one set of images serves many sets of noise.
 - **Camera noise** is Gaussian with variance A + B x grey level, new in every pixel and image, from a seed. The values above are **assumed, not measured**: 10000 electrons at grey level 255 and 10 electrons of read noise, round numbers for an 8-bit machine vision camera. That is 1.0 grey levels at 40 and 2.3 at 200. Replace them once a camera has been measured.
-- What is left out: lens distortion, motion out of plane, uneven light, reflections, and noise fixed to the pixels.
+- What is left out: lens distortion, motion out of plane (stereo has it), uneven light, reflections, and noise fixed to the pixels.
+
+## Stereo DIC
+
+```sh
+uv run --project scripts/dic scripts/dic/stereo_images.py --calculix data/hole_notches_fe \
+    --roi 22 --output data/hole_notches_stereo
+uv run --project scripts/dic scripts/dic/stereo_correlate.py --images data/hole_notches_stereo \
+    --output data/stereo_noise1 --noise 0.065 0.0255 1 --unloaded 10 data/stereo_noise1_unloaded
+uv run --project scripts/dic scripts/dic/known_motions.py --output data/known_motions
+```
+
+- **Cameras**: two equal ones, turned by plus and minus 10 degrees about the vertical axis (`--angle 20`). A 50 mm lens and pixels of 3.45 micrometres put them 293 mm from the sheet at 0.02 mm per pixel, the scale of the 2D images. No lens distortion and no blur from depth of field.
+- **The sheet** is plane in the FE model. Its surface moves back by half the thinning, at constant volume, and the whole sheet moves by `--shift` and `--tilt`, which grow with the load steps. The cameras see the front surface only.
+- **Calibration** by pyvale from 24 poses of a plate of 12 x 9 dots, 1.6 mm apart, turned by up to 25 degrees. `--calibration exact` takes the true parameters instead. The dots are larger than on common plates, because pyvale wants every dot, also the white centres of the three rings, to cover 500 to 10000 pixels.
+- **Axes**: pyvale gives points in the frame of the first camera. The plane through the undeformed sheet gives z, and two marks, points whose place is known on the specimen and in the first image, give the origin and the x axis. A real test needs such marks. **The undeformed sheet must be flat.**
+- **Output**: x to the right and y down as in the 2D images, and `Uz/` positive towards the cameras. The Rust code reads `Ux/` and `Uy/` and ignores `Uz/`. The values are interpolated from the points of pyvale to the grid of the 2D images.
+- **Errors**: `known_motions.py` measures them, with the results in `docs/perf-log.md`. In the plane they are like those of 2D DIC, but motion out of plane adds none. W scatters about 6 times as much as U and V.

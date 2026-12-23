@@ -15,7 +15,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 import riley
-from scipy.interpolate import RBFInterpolator
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
@@ -130,6 +129,16 @@ def render(
     return riley.raster([mesh], cameras, config)[:, :, 0]
 
 
+NEIGHBOURS = 16  # of a grid point, for interpolation
+REACH = 1.5  # steps from a grid point to the nearest point found, at most
+# A point needs this fraction of its subset on the specimen. pyvale correlates the whole
+# subset, with the background in it, so points on the edge are off by up to 0.07 pixels.
+# In 2D the grid stays 4 pixels from straight edges. Here pyvale's points may lie
+# anywhere, so leave out those nearest to the edge. A larger fraction loses more at
+# notches, where displacements must then be extrapolated, than it gains.
+PARTIAL_SUBSET = 0.6
+
+
 # --- Calibration -------------------------------------------------------------------------
 
 
@@ -146,13 +155,13 @@ class Target:
     hole: float = 0.7
     hollow: tuple[tuple[int, int], ...] = ((2, 2), (2, 6), (9, 6))
 
-    def pattern(self, mm_per_pixel: float, texels: int = 2) -> tuple[Pattern, np.ndarray]:
+    def pattern(
+        self, mm_per_pixel: float, texels: int = 2
+    ) -> tuple[Pattern, np.ndarray]:
         """Also the corners of the plate, about its centre, in pixels."""
         size = np.array([self.columns, self.rows]) * self.spacing / mm_per_pixel
         count = np.ceil(size * texels).astype(int) + 1
-        x, y = (
-            (np.arange(n) - (n - 1) / 2) / texels * mm_per_pixel for n in count
-        )
+        x, y = ((np.arange(n) - (n - 1) / 2) / texels * mm_per_pixel for n in count)
         cell = [
             np.clip(np.rint(v / self.spacing + (n - 1) / 2), 0, n - 1)
             for v, n in ((x, self.columns), (y, self.rows))
@@ -173,7 +182,9 @@ class Target:
         black = inside(self.dot) - ring * inside(self.hole)
         half = (count - 1) / 2 / texels
         corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * (half - 1)
-        return Pattern(np.rint(200 - 160 * black).astype(np.uint8), *-half, texels), corners
+        return Pattern(
+            np.rint(200 - 160 * black).astype(np.uint8), *-half, texels
+        ), corners
 
 
 def target_images(
@@ -286,7 +297,7 @@ def correlate(
         num_threads=threads,
         output_results=False,
         print_level=0,
-        **job.settings() | options,
+        **job.settings() | {"partial_subset": PARTIAL_SUBSET} | options,
     ).stereo
     positions = np.stack([result.x_mm, result.y_mm, result.z_mm], -1)
     # The first frame is the reference pair. pyvale drops a later pair which equals it.
@@ -327,20 +338,48 @@ def on_grid(found: Found, x: np.ndarray, y: np.ndarray, step: float) -> np.ndarr
     """Displacements (steps, 3, *x.shape) at the points of a grid, NaN where `x` is.
     pyvale's points are regular in the image and not on the specimen, so interpolate
     between the nearest 16 by cubic radial functions, which are exact for planes. `step`
-    is the pitch in mm: a grid point farther than that from all found ones is an error."""
+    is the pitch in mm. Points at edges are extrapolated, by at most `REACH` steps."""
     kept = np.isfinite(found.displacements).all((0, 2))
-    points = found.points[kept, :2]
+    points = found.points[kept, :2] / step
     wanted = np.isfinite(x)
-    targets = np.c_[x[wanted], y[wanted]]
-    far = cKDTree(points).query(targets)[0] > step
+    targets = np.c_[x[wanted], y[wanted]] / step
+    distance, near = cKDTree(points).query(targets, k=NEIGHBOURS)
+    far = distance[:, 0] > REACH
     if far.any():
         raise ValueError(f"{far.sum()} of {len(far)} grid points were not found")
-    values = np.moveaxis(found.displacements[:, kept], 1, 0)
-    between = RBFInterpolator(
-        points / step, values, neighbors=16, kernel="cubic", degree=1
-    )(targets / step)
-    out = np.full((*between.shape[1:], *x.shape), np.nan)
-    out[..., wanted] = np.moveaxis(between, 0, -1)
+    # One small system for each target gives the weights of its neighbours.
+    away = points[near] - targets[:, None]
+    plane = np.concatenate([np.ones((*near.shape, 1)), away], 2)
+    left = np.zeros((len(targets), NEIGHBOURS + 3, NEIGHBOURS + 3))
+    left[:, :-3, :-3] = np.linalg.norm(away[:, :, None] - away[:, None], axis=3) ** 3
+    left[:, :-3, -3:] = plane
+    left[:, -3:, :-3] = plane.transpose(0, 2, 1)
+    right = np.zeros((len(targets), NEIGHBOURS + 3, 1))
+    right[:, :-3, 0] = distance**3
+    right[:, -3] = 1
+    weights = np.linalg.solve(left, right)[:, :-3, 0]
+    values = found.displacements[:, kept]
+    out = np.full((len(values), 3, *x.shape), np.nan)
+    for t, value in enumerate(values):
+        out[t][:, wanted] = np.einsum("pn,pni->ip", weights, value[near])
+    return out
+
+
+def level(x: np.ndarray, y: np.ndarray, displacements: np.ndarray) -> np.ndarray:
+    """Displacements (steps, 3, *x.shape) in axes which tilt with the sheet: every step
+    is turned about its centre until the plane through the sheet is parallel to that
+    before loading. A two-dimensional F from Ux and Uy needs this: on a tilted sheet the
+    slope of the thinning surface looks like strain, of 1e-4 for a tilt of 0.3 degrees."""
+    wanted = np.isfinite(x)
+    flat = np.c_[x[wanted], y[wanted], np.zeros(wanted.sum())]
+    out = np.full_like(displacements, np.nan)
+    for t, grids in enumerate(displacements):
+        moved = flat + grids[:, wanted].T
+        centre = moved.mean(0)
+        normal = np.linalg.svd(moved - centre, full_matrices=False)[2][2]
+        normal *= np.sign(normal[2])
+        turn = Rotation.align_vectors([[0, 0, 1]], [normal])[0]
+        out[t][:, wanted] = (turn.apply(moved - centre) + centre - flat).T
     return out
 
 

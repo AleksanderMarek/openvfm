@@ -161,7 +161,8 @@ class Setup:
         self.x, self.y = np.meshgrid(*(line * SCALE for line in lines))
         seed = lines[0][len(lines[0]) // 2], lines[1][len(lines[1]) // 2]
         self.marks = Marks.on(
-            self.rig, np.array([[margin, seed[1]], [width - 1 - margin, seed[1]]]) * SCALE
+            self.rig,
+            np.array([[margin, seed[1]], [width - 1 - margin, seed[1]]]) * SCALE,
         )
         at = self.rig.project(
             np.array([[*np.array(seed) * SCALE, 0.0]]), self.rig.turns[0]
@@ -199,7 +200,12 @@ class Setup:
 
     def stereo(self, images: np.ndarray, calibration) -> np.ndarray:
         found = correlate(
-            self.job, calibration, images[:2, 0], images[:2, 1:], self.marks, self.threads
+            self.job,
+            calibration,
+            images[:2, 0],
+            images[:2, 1:],
+            self.marks,
+            self.threads,
         )
         return on_grid(found, self.x, self.y, STEP * SCALE)
 
@@ -258,7 +264,9 @@ def main() -> None:
 
     start = clock()
     target = Target()
-    plates = noisy(target_images(setup.rig, target, args.poses, 1, args.threads), True, 2)
+    plates = noisy(
+        target_images(setup.rig, target, args.poses, 1, args.threads), True, 2
+    )
     seconds["render the target, all"] = clock() - start
     start = clock()
     estimated, reprojection, used = calibrate(plates, target, args.threads)
@@ -296,12 +304,15 @@ def main() -> None:
         strain = green_strain(measured, STEP * SCALE) - true_strain
         print(f"\n### {name}, {grey}\n")
         heads = [f"{c}, px" for c in components] + ["E11", "E22", "E12, 1e-6"]
-        print("| Motion | " + " | ".join(heads) + " |\n" + "|---" * (len(heads) + 1) + "|")
+        print(
+            "| Motion | " + " | ".join(heads) + " |\n" + "|---" * (len(heads) + 1) + "|"
+        )
         rows = []
         for t, motion in enumerate(names):
             both = [(e.mean(), e.std()) for e in (c[interior] for c in error[t])]
             strains = [
-                (1e6 * e.mean(), 1e6 * e.std()) for e in (c[interior] for c in strain[t])
+                (1e6 * e.mean(), 1e6 * e.std())
+                for e in (c[interior] for c in strain[t])
             ]
             cells = [f"{b:+.4f} ± {s:.4f}" for b, s in both]
             cells += [f"{b:+.0f} ± {s:.0f}" for b, s in strains]
