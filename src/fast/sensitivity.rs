@@ -603,6 +603,9 @@ impl<M: Parameters> SensitivityFields<M> {
             2 => self.moments_of::<3>(problem, params),
             5 => self.moments_of::<6>(problem, params),
             6 => self.moments_of::<7>(problem, params),
+            9 => self.moments_of::<10>(problem, params),
+            10 => self.moments_of::<11>(problem, params),
+            11 => self.moments_of::<12>(problem, params),
             _ => unreachable!("no material has this number of parameters"),
         }
     }

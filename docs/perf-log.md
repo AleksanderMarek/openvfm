@@ -1015,3 +1015,105 @@ No change above 1%, and the residual does not favour any. The truth is unknown.
 - MATLAB's option 2 does not rotate the previous stress to the current material frame, for any point. On `full_data`, where R turns by at most 0.28 degrees, that changes stress by 0.5 MPa on average and mean s22 by 0.06% at the last step. Here increments are in the material frame, so the question does not arise.
 - Fast and scalar stress agree within 3.4e-5 MPa on every option, material law and backend, on every third row and column of `exact_linear` with 200 microstrain (`tests/unloading.rs`).
 - Speed, 1 thread, `full_data`, large deformation, minimum in ms: evaluation 8.5 without and 9.4 with a treatment for von Mises, 33.3 and 33.3 to 33.7 for Hill48 with Ludwik; field updates within 2%. With `none`, old and new code alternated agree within 1% on the minimum of stress, evaluation and update, for both. Another job ran on the machine, so medians say little.
+
+## Yld2000-2D in the fast path
+
+`src/fast/yld2000.rs` (theory in its header), exponent 6 or 8, with linear, Swift and Ludwik hardening; the readable reference is `src/constitutive/yld2000.rs`. Everything here comes from `cargo run --release --example yld2000 -- bench | paper | study 20 3 | real 12` and `tests/yld2000*.rs`. DC04 is the material of the 2020 paper (Ludwik 164, 459, 0.43), BH340 that of the 2019 paper (linear 256, 855).
+
+### Accuracy
+
+- **Reference**: with isotropic parameters, exponents 2 and 4 match von Mises within 3e-8 MPa; exponent 6 matches an explicit integration in small steps within 2e-4 MPa after extrapolation.
+- **Kernel against reference**, whole `full_data` strain, small and large deformation, 0, 30, 45 and 90 degrees, three laws, both exponents, SSE2, AVX2 and AVX-512: at most 2.1e-5 MPa for DC04 and BH340, plastic strain 1.3e-9. For a set with extreme `alphas` (0.55 to 1.45) 1.01e-4 MPa. That one comes from storing strain increments as f32: with f64 it is 2.3e-5, and tighter tolerances change nothing.
+- Random paths with `alphas` from 0.5 to 1.5 and much larger steps: at most 2.6e-4 MPa.
+- The Jacobian matches central differences within 1.9e-4 of its largest value, the worst being the exponent n of Swift. Results do not depend on the number of threads.
+- Von Mises and Hill48 results are bitwise equal to those before Yld2000-2D was added, and their times agree within the noise of the comparison (about 3%).
+
+### Timings
+
+2026-12-23, `yld2000 -- bench` and `paper`, minimum / median in ms. The machine was shared, so each model was run on its own and only started when the processor was idle; load that came up during a run was not excluded. Von Mises and Hill48 reproduce the values of the Hill48 section.
+
+`full_data` (16896 points x 50 steps), rolling direction at 30 degrees for the single steps:
+
+| Model | Threads | Stress | Work and Jacobian, small | Same, large deformation | Update of all fields, large | Identify, uniform | Identify, total |
+|---|---|---|---|---|---|---|---|
+| von Mises, linear | 1 | 3.22 / 3.45 | 6.5 / 6.58 | 6.99 / 7.21 | 28.2 / 28.4 | 26.6 / 26.9 | 145 / 145 |
+| von Mises, linear | 4 | 1.26 / 1.33 | 1.89 / 1.95 | 1.98 / 2.33 | 9.51 / 9.82 | 9.59 / 10.1 | 54.7 / 55.9 |
+| von Mises, linear | 8 | 1.37 / 1.46 | 1.57 / 1.63 | 1.55 / 1.78 | 8.79 / 9.58 | 5.84 / 6.81 | 44.6 / 45 |
+| Hill48, linear | 1 | 6.49 / 6.6 | 13 / 13.2 | 14.3 / 14.6 | 79.7 / 79.9 | 200 / 201 | 1234 / 1237 |
+| Hill48, linear | 4 | 1.85 / 2.2 | 3.76 / 3.99 | 3.87 / 4.5 | 30.7 / 33.5 | 73.1 / 77.8 | 475 / 495 |
+| Hill48, linear | 8 | 1.55 / 1.71 | 3.01 / 3.2 | 3.18 / 3.6 | 21.6 / 23.2 | 48.5 / 49.1 | 355 / 358 |
+| Hill48, Ludwik | 1 | 17.3 / 17.4 | 24.1 / 24.2 | 25.5 / 25.7 | 169 / 170 | 444 / 446 | 3251 / 3255 |
+| Hill48, Ludwik | 4 | 5.02 / 5.32 | 7.12 / 7.65 | 7.62 / 8.13 | 52.7 / 54.9 | 138 / 141 | 1315 / 1345 |
+| Hill48, Ludwik | 8 | 3.4 / 3.92 | 5.74 / 5.93 | 5.72 / 6.42 | 44.5 / 45.1 | 109 / 109 | 933 / 1078 |
+| Yld2000, a = 6, linear | 1 | 19.7 / 19.9 | 35.8 / 36 | 37.6 / 37.8 | 267 / 269 | 770 / 774 | 5761 / 5824 |
+| Yld2000, a = 6, linear | 4 | 5.26 / 6.22 | 10.9 / 11.5 | 11.2 / 12 | 85.6 / 88.3 | 289 / 457 | 2330 / 2362 |
+| Yld2000, a = 6, linear | 8 | 4.92 / 5.93 | 10.6 / 11 | 11 / 11.5 | 81.7 / 83.4 | 236 / 236 | 2224 / 2247 |
+| Yld2000, a = 6, Ludwik | 1 | 26.5 / 26.7 | 41.4 / 44.4 | 46.9 / 47.2 | 367 / 368 | 10285 / 10428 | 5981 / 5986 |
+| Yld2000, a = 6, Ludwik | 4 | 8.38 / 10.4 | 13.5 / 14.4 | 13.9 / 15.3 | 120 / 123 | 4133 / 4519 | 2422 / 2470 |
+| Yld2000, a = 6, Ludwik | 8 | 6.58 / 7.74 | 12.9 / 13.4 | 13 / 14.1 | 111 / 112 | 3900 / 3942 | 2243 / 2261 |
+| Yld2000, a = 8, Ludwik | 1 | 27.7 / 27.8 | 45.6 / 45.9 | 47.3 / 47.6 | 374 / 378 | 12518 / 12645 | 7428 / 7437 |
+| Yld2000, a = 8, Ludwik | 4 | 7.67 / 8.64 | 13.9 / 14.4 | 14.4 / 15 | 122 / 123 | 4809 / 4855 | 2963 / 2989 |
+| Yld2000, a = 8, Ludwik | 8 | 6.91 / 7.97 | 13.3 / 13.7 | 13.9 / 14.4 | 112 / 115 | 4719 / 4740 | 2806 / 2817 |
+
+- **Stress on one thread takes 6.1 times as long as von Mises and 3.0 times as long as Hill48** with linear hardening, 1.5 times Hill48 with Ludwik. That is 23 ns for a point and step. Exponent 8 costs little more than 6.
+- Nearly all plastic steps take three Newton iterations. Using the matrix of one iteration for the next where the step was small, and splitting first from second derivatives, saved about 10%.
+- Identification is with three tests (0, 45, 90 degrees), von Mises with one. Evaluations + updates: 7 and 12 + 4 for linear, 77 and 9 + 3 for Ludwik, 91 and 10 + 4 for exponent 8. The uniform field needs so many with Ludwik because of its flat valley.
+
+The problem of the 2019 paper: one test at 45 degrees, BH340, exact data, 27 load steps, two random starts within 50 to 200%.
+
+| Points | Threads | Stress | Work and Jacobian | Start 1, total | Start 1, incremental | Start 2, total | Start 2, incremental |
+|---|---|---|---|---|---|---|---|
+| 20024 | 1 | 11.7 / 12.5 | 22.6 / 22.9 | 1205 / 1205 | 1207 / 1208 | 3395 / 3400 | 3182 / 3184 |
+| 20024 | 4 | 3.17 / 3.52 | 6.39 / 6.69 | 377 / 387 | 380 / 380 | 1503 / 1575 | 1500 / 1720 |
+| 20024 | 8 | 2.87 / 3.22 | 6.11 / 6.38 | 352 / 356 | 359 / 360 | 1264 / 1264 | 1239 / 1322 |
+| 57392 | 1 | 34 / 34.3 | 62.2 / 62.6 | 3241 / 3249 | 2613 / 2615 | 9288 / 9302 | 7081 / 7084 |
+| 57392 | 4 | 9.42 / 10.3 | 18.3 / 19.1 | 1014 / 1168 | 1006 / 1023 | 3504 / 3549 | 2669 / 2681 |
+| 57392 | 8 | 8.15 / 9.76 | 17.9 / 18.3 | 948 / 1038 | 968 / 970 | 3376 / 3397 | 2563 / 2595 |
+
+| | 2019 paper (MATLAB, C stress update by MATLAB Coder) | Here, 1 thread | Here, 8 threads |
+|---|---|---|---|
+| One stress reconstruction, 20024 points x 27 steps | about 10 min | 11.7 ms | 2.9 ms |
+| Identification, incremental fields, Levenberg-Marquardt | 26 h | 1.2 and 3.2 s | 0.36 and 1.2 s |
+| Same with SQP | 278 h; 122 h with uniform fields | not implemented | |
+
+- That is a factor of about 50000 for the stress on one thread and 30000 to 80000 for the identification. It is not a like-for-like comparison: another processor (i5 at 3.2 GHz), a strain field resampled from `full_data` instead of the paper's specimen, exact derivatives instead of finite differences, nine free parameters instead of ten, and external work balanced for every field.
+- The paper used 20024 points for Yld2000-2D. Its grid of 57392 points was for Hill48; it is here to show the scaling.
+- All sensitivity-based fits returned the exact material. The uniform field did from start 1 only (365 ms on one thread).
+
+### What identifies the parameters: synthetic tests
+
+Made as for Hill48: strain of `full_data`, 6000 points x 50 steps, stress of the model itself, external work from that stress for every field. No noise. 20 starts, `alphas` uniform in 0.5 to 1.5 and the law within 50 to 200% of the truth. "Curve known" holds the law and frees all eight `alphas`; "curve free" frees the law and `alpha_2..alpha_8` (see below). Columns: starts which give yield stress within 1% and r-value within 0.02 at every angle, in brackets those with every parameter within 1% if different; largest over smallest singular value of the Jacobian for relative changes; median of evaluations and field updates, at most 500.
+
+| Tests | Fields | DC04, curve known | DC04, curve free | BH340, curve known | BH340, curve free |
+|---|---|---|---|---|---|
+| 45 | uniform | 11, 21000, 295 | 2, 74000, 500 | 11, 22000, 162 | 4 (3), 54000, 500 |
+| 45 | total | 20, 1450, 19 | 20, 940, 26 | 20, 2010, 22 | 19, 1470, 21 |
+| 30 + 45 + 60 | uniform | 19, 1050, 11 | 20 (17), 2750, 142 | 20, 1280, 8 | 19 (12), 2280, 82 |
+| 30 + 45 + 60 | total | 20, 183, 16 | 17, 248, 22 | 20, 250, 15 | 20 (19), 287, 16 |
+| 0 + 45 + 90 | uniform | 18, 658, 9 | 16 (13), 3060, 117 | 19, 817, 9 | 19 (14), 1270, 101 |
+| 0 + 45 + 90 | total | 20, 46, 17 | 20, 139, 20 | 20, 43, 14 | 20, 97, 15 |
+
+- **Levenberg-Marquardt finds the material from almost any start with total fields**, even from one test at 45 degrees. The 2020 paper found it unable to reach a unique minimum with experimental data; with exact data the optimiser is not the obstacle.
+- With the uniform field, one test fails in two ways. With the curve known, 14 of 18 failures end in false minima. With the curve free, most stop at 500 evaluations in a flat valley, with residuals down to 1e-3 N².
+- The false minimum of three tests with total fields (DC04, curve free, 3 starts) has `alpha_6` on its lower bound of 0.3.
+- **Least determined**: `alpha_1`, `alpha_2`, `alpha_3` and `alpha_6`, which change together. `alpha_4`, `alpha_5` and the shear parameters `alpha_7`, `alpha_8` are determined far better. Compare yield stress and r-value against angle, not `alphas`.
+- **One parameter is redundant**: `c alphas` with the law `c Y(c p)` is the same material. `Yld2000Rolling` removes it by making the law the flow curve along the rolling direction (equation 29 of the 2020 paper) and computing `alpha_1` from the others. A first version with ratios to `alpha_1` crept along a curved valley.
+- **A second set of parameters gives exactly the same material**: `(alpha_3, alpha_4, alpha_5, alpha_6)` and `(2 alpha_5, alpha_6 / 2, alpha_3 / 2, 2 alpha_4)`, because the criterion has only squares of its linear forms. Fits do end there, which is part of the difference between the two counts in the table. Bounds near 1 exclude it for most materials.
+
+### Real test at 45 degrees
+
+`data/dn45` with the flow curve held at 164, 459, 0.43 along the rolling direction, as in the paper, exponent 6, large deformation, 12 starts. Yield stress at 0.2% plastic strain in MPa and r-value at 0, 45 and 90 degrees. "RMS" is the force residual of the uniform field.
+
+| Parameters | Yield stress | r-value | Biaxial | RMS, N |
+|---|---|---|---|---|
+| Dogbone and bulge tests, paper | 195.7, 203.6, 198.4 | 1.91, 1.35, 2.05 | 221.2 | 137 |
+| Three notched tests, paper | 195.6, 203.5, 201.4 | 2.37, 1.86, 2.60 | 207.5 | 175 |
+| Here, total, best | 195.7, 202.2, 188.3 | 1.46, 1.65, 1.48 | 210.0 | 138 |
+| Here, total, next seven starts | 195.7, 202 to 202.3, 186 to 188 | 1.34 to 1.47, 1.6 to 1.7, 1.4 to 1.5 | 207 to 210 | 138 |
+| Here, total, other four | 195.7, 201 to 202, 179 to 182 | 1.1 to 1.4, 2.0 to 2.3, 1.1 to 1.7 | 183 to 195 | 140 to 142 |
+| Here, uniform, best | 195.7, 182, 78 | meaningless | 115 | 89 |
+
+- **No fit is established.** None of the 12 fits with total fields converged in 500 evaluations. Along the valley `alpha_2` moves from 0.4 to 1.1 while the cost falls by 11%, and each update of the fields moves the valley. Eight starts still agree on the material within 1.5% in yield stress and 0.13 in r-value.
+- The test determines the yield stress near its own angle (within 1% of the dogbone tests), not across the rolling direction (5% low), nor the r-values.
+- With all eight `alphas` free between 0.5 and 1.5, the fits converge to three points, all with `alpha_6` on its bound. The uniform field gives a smaller force residual and an absurd material.
+- The paper used three tests (30, 45, 60 degrees) for its result. DN-30 and DN-60 are needed to repeat it.

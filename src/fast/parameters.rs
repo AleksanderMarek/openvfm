@@ -46,6 +46,19 @@ pub trait Parameters: Copy + Debug + PartialEq + Send + Sync + 'static {
     #[doc(hidden)]
     fn chain(&self, derivatives: &mut Self::Values);
 
+    /// Number of derivatives which the kernel computes.
+    #[doc(hidden)]
+    const KERNEL_DERIVATIVES: usize = Self::NAMES.len();
+
+    /// As [`chain`](Self::chain), for kernels with another number of derivatives.
+    #[doc(hidden)]
+    fn reduce(&self, kernel: &[f64]) -> Self::Values {
+        let mut derivatives = self.values();
+        derivatives.as_mut().copy_from_slice(kernel);
+        self.chain(&mut derivatives);
+        derivatives
+    }
+
     /// Whether the parameter may be zero.
     #[doc(hidden)]
     fn may_vanish(index: usize) -> bool;

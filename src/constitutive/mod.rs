@@ -21,6 +21,7 @@ pub mod hardening;
 pub mod hill_plasticity;
 mod unloading;
 pub mod vm_plasticity;
+pub mod yld2000;
 
 pub use unloading::Unloading;
 
