@@ -1453,3 +1453,15 @@ One virtual test from FE to the flow curve, made by one command and described in
 uv run --project scripts/demonstrator scripts/demonstrator/run.py
 uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick
 ```
+
+## Realistic images
+
+2026-12-23, issue 38, `scripts/dic`: `look.py`, `image_statistics.py`, `static_noise.py`.
+
+### Plan of the comparison, committed before DIC was run on any static image
+
+- **Real**: 10 images of a deep-notched DC04 specimen at rest, 1 s apart, 25 June 2018, for each of the two cameras. **Virtual**: 10 images of a sheet of about the same outline (`static_noise.py --draw`).
+- 2D DIC by pyvale: subset 21, points 8 pixels apart, the project's prefilter and settings, images 1 to 9 against image 0. Every displacement field loses its shift and rotation. The RMS of the rest, over all points whose subset lies on the specimen, is compared for U and for V.
+- **Tolerance: realistic images give the real RMS within 20%**, in U and in V. Judged three times: a virtual set with blur, brightness and noise of camera 0, one with those of camera 1, and one with `--realistic` as it is, against the mean of both cameras.
+- Reported besides, not judged: the same without the affine part, near and away from the outline, and the old images (ideal look, Manta noise 0.504, 0.0155).
+- The look was matched to grey levels, gradients and spectrum of the images, and the noise to their differences. If it is changed after this comparison, this section says so and why.

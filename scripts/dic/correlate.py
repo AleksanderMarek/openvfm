@@ -57,12 +57,20 @@ def main() -> None:
     )
     parser.add_argument("--threads", type=int, default=3)
     parser.add_argument("--noise", type=float, nargs=3, metavar=("A", "B", "SEED"))
+    parser.add_argument(
+        "--vibration",
+        type=float,
+        default=0.0,
+        help="random motion of every image, standard deviation in pixels; needs --noise",
+    )
     parser.add_argument("--unloaded", nargs=2, metavar=("N", "FOLDER"))
     parser.add_argument("--batch", type=int, default=10, help="images per call")
     args = parser.parse_args()
 
     if args.unloaded and args.noise is None:
         parser.error("without --noise, unloaded images equal the reference")
+    if args.vibration and args.noise is None:
+        parser.error("--vibration takes its seed from --noise")
     job = Job.rendered(args.job) if args.job.is_dir() else Job.read(args.job)
     x_mm, y_mm = (
         np.genfromtxt(args.like / f"{n}.csv", delimiter=",") for n in ("X", "Y")
@@ -93,7 +101,7 @@ def main() -> None:
         if args.noise is None:
             return record(grey)
         random = np.random.default_rng([int(args.noise[2]), number])
-        return record(grey, args.noise[:2], random)
+        return record(grey, args.noise[:2], random, args.vibration)
 
     names = []
     while (args.images / args.name.format(args.first + len(names))).exists():

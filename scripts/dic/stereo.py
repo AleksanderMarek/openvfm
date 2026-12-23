@@ -188,7 +188,12 @@ class Target:
 
 
 def target_images(
-    rig: Rig, target: Target, poses: int = 24, seed: int = 1, threads: int = 3
+    rig: Rig,
+    target: Target,
+    poses: int = 24,
+    seed: int = 1,
+    threads: int = 3,
+    blur: float = 0.5,
 ) -> np.ndarray:
     """Images (cameras, poses, *shape) of the target, held by hand: turned by up to 25
     degrees out of plane and 10 in it, and moved within the view and by up to 4 mm in
@@ -211,6 +216,7 @@ def target_images(
         np.array([[0, 1, 2, 3]]),
         placed - flat,
         pattern,
+        blur=blur,
         background=120.0,
         threads=threads,
     )

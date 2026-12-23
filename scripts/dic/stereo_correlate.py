@@ -47,12 +47,20 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--calibration", choices=("target", "exact"), default="target")
     parser.add_argument("--noise", type=float, nargs=3, metavar=("A", "B", "SEED"))
+    parser.add_argument(
+        "--vibration",
+        type=float,
+        default=0.0,
+        help="random motion of every image, standard deviation in pixels; needs --noise",
+    )
     parser.add_argument("--unloaded", nargs=2, metavar=("N", "FOLDER"))
     parser.add_argument("--keep-tilt", action="store_true")
     parser.add_argument("--threads", type=int, default=3)
     args = parser.parse_args()
     if args.unloaded and args.noise is None:
         parser.error("without --noise, unloaded images equal the reference")
+    if args.vibration and args.noise is None:
+        parser.error("--vibration takes its seed from --noise")
 
     exact = args.images / "exact"
     x, y = (np.genfromtxt(exact / f"{n}.csv", delimiter=",") for n in ("X", "Y"))
@@ -69,7 +77,7 @@ def main() -> None:
             return record(grey)
         # An unloaded image is the first one with new noise.
         random = np.random.default_rng([int(args.noise[2]), camera, kind, number])
-        return record(grey, args.noise[:2], random)
+        return record(grey, args.noise[:2], random, args.vibration)
 
     calibration = calib.loadtxt(args.images / "calibration_exact.csv")
     if args.calibration == "target":
@@ -88,7 +96,7 @@ def main() -> None:
         grey = read_image(args.images / f"cam{c}_00.tiff") / 256
         for n in range(extra):
             random = np.random.default_rng([int(args.noise[2]), c, 2, n])
-            series[c].append(record(grey, args.noise[:2], random))
+            series[c].append(record(grey, args.noise[:2], random, args.vibration))
     images = np.array(series)
     start = time.monotonic()
     found = correlate(
