@@ -1,0 +1,961 @@
+//! Hill48 with Ludwik hardening on the author's ten measured deep-notched DC04 tests, and
+//! what the fits predict of tests they have not seen. Settings and error measures are
+//! those of `docs/dc04-protocol.md`; the data come from `scripts/export_data/dc04.py`.
+//!
+//! ```text
+//! cargo run --release --example dc04 -- export
+//! cargo run --release --example dc04 -- angles
+//! cargo run --release --example dc04 -- fit ROUTE [FIELDS] [GROUP...]
+//! cargo run --release --example dc04 -- report ROUTE
+//! ```
+//!
+//! - `export` compares the new export of DN-45-3 with `data/dn45`.
+//! - `angles` fits three tests with right and wrong material angles.
+//! - ROUTE is where the deformation gradient comes from: `prepared` (the author's, at the
+//!   load steps of the author's files), `raw` (DIC displacements at the same steps, with
+//!   the defaults of this project) or `table7` (the same at the steps of the paper).
+//! - `fit` identifies the groups named, or all of them, with FIELDS `total` (default) or
+//!   `uniform`, and stores each result in `target/dc04/ROUTE/`.
+//! - `report` prints the tables from what is stored.
+//!
+//! `DC04_THREADS` sets the number of threads, 4 by default.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
+use vfm_rust::datasets::DisplacementTest;
+use vfm_rust::displacement::Displacements;
+use vfm_rust::fast::{
+    Bounds, Elasticity, FastError, HillParams, LmOptions, LudwikParams, Parameters, Problem,
+    SensitivityFields, SensitivityOptions, UpdateRule, YieldStresses, identify_tests,
+    identify_tests_with_sensitivity,
+};
+use vfm_rust::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
+use vfm_rust::modes::Modes;
+use vfm_rust::{Coords, Force, GradientSeries, VirtualGradient};
+
+type Failure = Box<dyn std::error::Error>;
+type Hill = HillParams<LudwikParams>;
+
+const ELASTICITY: Elasticity = Elasticity {
+    youngs_modulus: 200_000.0,
+    poisson_ratio: 0.3,
+};
+const THICKNESS: f64 = 1.5;
+const STARTS: usize = 8;
+/// Starts end at the same minimum if every parameter agrees within this part.
+const SAME: f64 = 0.01;
+
+/// Tests, with those which the paper left out for bending marked `false`.
+const TESTS: [(&str, bool); 10] = [
+    ("DN-30-1", true),
+    ("DN-30-2", true),
+    ("DN-30-3", false),
+    ("DN-45-1", true),
+    ("DN-45-2", false),
+    ("DN-45-3", true),
+    ("DN-45-4", true),
+    ("DN-60-1", true),
+    ("DN-60-2", true),
+    ("DN-60-3", false),
+];
+
+/// Published parameters `[Y0, K, n, s22, s33, s12]` of the 2020 paper.
+const DOGBONE_YIELD: [f64; 6] = [164.0, 459.0, 0.43, 166.3, 201.2, 94.1];
+const DOGBONE_LANKFORD: [f64; 6] = [164.0, 459.0, 0.43, 166.1, 201.2, 104.6];
+/// Table 5: sensitivity-based fields, then the three fields chosen by hand.
+const TABLE_5: [(&str, [f64; 6]); 3] = [
+    ("DN-45-1", [176.4, 511.7, 0.55, 182.4, 196.3, 110.4]),
+    ("DN-45-3", [174.3, 504.4, 0.51, 176.7, 190.5, 106.3]),
+    ("DN-45-4", [177.7, 534.0, 0.51, 177.3, 190.0, 106.2]),
+];
+const TABLE_5_MANUAL: [(&str, [f64; 6]); 3] = [
+    ("DN-45-1", [179.1, 525.4, 0.57, 218.4, 199.0, 109.0]),
+    ("DN-45-3", [130.4, 317.0, 0.57, 229.2, 164.0, 111.8]),
+    ("DN-45-4", [169.9, 480.5, 0.53, 100.0, 145.9, 115.7]),
+];
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Angle between pull and rolling direction, from the name.
+fn pull(test: &str) -> f64 {
+    test[3..5].parse().expect("names are DN-<angle>-<number>")
+}
+
+// ------------------------------------------------------------------------- groups
+
+/// Sets of tests identified together.
+fn groups() -> Vec<(String, Vec<&'static str>)> {
+    let select = |angles: &[f64], all: bool| -> Vec<&'static str> {
+        let chosen = TESTS
+            .iter()
+            .filter(|(t, sound)| (all || *sound) && angles.contains(&pull(t)));
+        chosen.map(|(t, _)| *t).collect()
+    };
+    let mut out: Vec<(String, Vec<&str>)> = TESTS
+        .iter()
+        .map(|(t, _)| (t.to_string(), vec![*t]))
+        .collect();
+    for (name, angles) in [
+        ("30", &[30.0][..]),
+        ("45", &[45.0]),
+        ("60", &[60.0]),
+        ("30+45", &[30.0, 45.0]),
+        ("30+60", &[30.0, 60.0]),
+        ("45+60", &[45.0, 60.0]),
+        ("30+45+60", &[30.0, 45.0, 60.0]),
+    ] {
+        out.push((name.into(), select(angles, false)));
+    }
+    for (name, angles) in [
+        ("30all", &[30.0][..]),
+        ("45all", &[45.0]),
+        ("60all", &[60.0]),
+        ("ten", &[30.0, 45.0, 60.0]),
+    ] {
+        out.push((name.into(), select(angles, true)));
+    }
+    out.push(("set1".into(), vec!["DN-30-2", "DN-45-3", "DN-60-2"]));
+    out.push(("set2".into(), vec!["DN-30-1", "DN-45-1", "DN-60-1"]));
+    out
+}
+
+// --------------------------------------------------------------------------- data
+
+#[derive(Clone, Copy, PartialEq)]
+enum Route {
+    Prepared,
+    Raw,
+    Table7,
+}
+
+impl Route {
+    const ALL: [(&'static str, Self); 3] = [
+        ("prepared", Self::Prepared),
+        ("raw", Self::Raw),
+        ("table7", Self::Table7),
+    ];
+
+    fn parse(name: &str) -> Result<Self, Failure> {
+        let found = Self::ALL.iter().find(|(n, _)| *n == name);
+        Ok(found.ok_or("the route is prepared, raw or table7")?.1)
+    }
+
+    fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(_, r)| *r == self)
+            .expect("listed")
+            .0
+    }
+}
+
+struct Test {
+    coords: Coords,
+    force: Force,
+    deformation: GradientSeries,
+    /// Degrees from the horizontal to the rolling direction.
+    material_angle: f64,
+}
+
+/// Rows of a CSV file with a header.
+fn table(file: &Path) -> Result<Vec<Vec<f64>>, Failure> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let row = |line: &str| line.split(',').map(str::parse).collect::<Result<_, _>>();
+    Ok(text.lines().skip(1).map(row).collect::<Result<_, _>>()?)
+}
+
+fn read_prepared(folder: &Path) -> Result<(Coords, Force, GradientSeries), Failure> {
+    let file = |name: &str| folder.join(name);
+    let coords = Coords::from_files(&file("X.csv"), &file("Y.csv"), &file("area.csv"))?;
+    let force = Force::from_csv(&file("FGlob.csv"))?;
+    let deformation = GradientSeries::from_folder(&file("F"))?;
+    if deformation.ntime() != force.len() || deformation.shape != coords.shape() {
+        return Err(format!("{}: files do not match", folder.display()).into());
+    }
+    Ok((coords, force, deformation))
+}
+
+/// F by local linear fits of the DIC displacements, at the load steps marked in `column`
+/// of `steps.csv`.
+fn read_raw(folder: &Path, column: usize) -> Result<(Coords, Force, GradientSeries), Failure> {
+    let steps = table(&folder.join("steps.csv"))?;
+    let use_step: Vec<bool> = steps.iter().map(|s| s[column] > 0.0).collect();
+    let DisplacementTest { measured, force } = DisplacementTest::from_folder(folder)?;
+    let kept = |i: &usize| use_step[*i];
+    let force: Vec<f64> = (0..force.len())
+        .filter(kept)
+        .map(|i| force.values[i])
+        .collect();
+    let steps = measured.steps.into_iter().zip(&use_step);
+    let measured = Displacements {
+        x: measured.x,
+        y: measured.y,
+        steps: steps.filter(|(_, keep)| **keep).map(|(s, _)| s).collect(),
+    };
+    let options = FitOptions {
+        fit: LocalFit::linear(2.65),
+        modes: Modes::All,
+        trim: None,
+    };
+    let (fields, _) = fitted_fields(&measured, THICKNESS, &options)?;
+    Ok((fields.coords, Force::from_vec(force), fields.deformation))
+}
+
+impl Test {
+    fn load(name: &str, route: Route) -> Result<Self, Failure> {
+        let folder = root().join("data/dc04");
+        let raw = folder.join(format!("{name}_displacement"));
+        let (coords, force, deformation) = match route {
+            Route::Prepared => read_prepared(&folder.join(name))?,
+            Route::Raw => read_raw(&raw, 1)?,
+            Route::Table7 => read_raw(&raw, 2)?,
+        };
+        Ok(Self {
+            coords,
+            force,
+            deformation,
+            material_angle: 90.0 - pull(name),
+        })
+    }
+
+    /// With the uniform virtual field.
+    fn problem(&self) -> Result<Problem, FastError> {
+        let (shape, ntime) = (self.deformation.shape, self.force.len());
+        let height = self.coords.calc_roi_height();
+        let fields = [VirtualGradient::uniform_tension(shape, ntime, height)];
+        let (f, area) = (&self.deformation, &self.coords.area);
+        Problem::large_deformation(ELASTICITY, f, &fields, area, &self.force)?
+            .with_material_angle(self.material_angle)
+    }
+
+    /// Reconstructed minus measured force: RMS over RMS of the force and mean over mean
+    /// of the force, in %, and the RMS in N.
+    fn force_error(&self, params: Hill) -> Result<[f64; 3], FastError> {
+        let residuals = self.problem()?.evaluate(params)?.residuals;
+        let rms = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+        let (error, force) = (rms(&residuals), rms(&self.force.values));
+        let sums = (
+            residuals.iter().sum::<f64>(),
+            self.force.values.iter().sum::<f64>(),
+        );
+        Ok([100.0 * error / force, 100.0 * sums.0 / sums.1, error])
+    }
+}
+
+fn load(names: &[&'static str], route: Route) -> Result<BTreeMap<&'static str, Test>, Failure> {
+    names
+        .iter()
+        .map(|n| Ok((*n, Test::load(n, route)?)))
+        .collect()
+}
+
+// --------------------------------------------------------------------------- fits
+
+fn bounds() -> Bounds<Hill> {
+    Bounds {
+        lower: Hill::from_values([80.0, 100.0, 0.1, 80.0, 80.0, 45.0]),
+        upper: Hill::from_values([300.0, 1500.0, 0.9, 300.0, 300.0, 180.0]),
+    }
+}
+
+/// Deterministic starts, spread evenly in the logarithm of the parameters.
+struct Random(u64);
+
+impl Random {
+    fn uniform(&mut self) -> f64 {
+        self.0 = (self.0.wrapping_mul(6_364_136_223_846_793_005))
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn start(&mut self, bounds: &Bounds<Hill>) -> Hill {
+        let (lower, upper) = (bounds.lower.values(), bounds.upper.values());
+        loop {
+            let values =
+                std::array::from_fn(|i| lower[i] * (upper[i] / lower[i]).powf(self.uniform()));
+            let params = Hill::from_values(values);
+            if params.is_admissible() {
+                return params;
+            }
+        }
+    }
+}
+
+struct Found {
+    params: Hill,
+    ssr: f64,
+    /// Starts which converged, and which converged to these parameters.
+    converged: usize,
+    same: usize,
+    /// Median of evaluations and updates of the fields.
+    evaluations: usize,
+    /// SSR and parameters of the next minimum, if any.
+    second: Option<(f64, Hill)>,
+}
+
+fn same(a: &Hill, b: &Hill) -> bool {
+    let pairs = a.values().into_iter().zip(b.values());
+    pairs.into_iter().all(|(a, b)| (a / b - 1.0).abs() < SAME)
+}
+
+/// The best of the starts, where a converged fit comes before one which is not.
+fn identify(tests: &[&Test], total: bool) -> Result<Found, FastError> {
+    let bounds = bounds();
+    let options = LmOptions {
+        max_evaluations: 500,
+        ..Default::default()
+    };
+    let problems: Vec<Problem> = tests
+        .iter()
+        .map(|t| t.problem())
+        .collect::<Result<_, _>>()?;
+    let mut with_fields = Vec::new();
+    if total {
+        for test in tests {
+            let problem = test.problem()?;
+            let settings = SensitivityOptions::default();
+            let fields = SensitivityFields::for_model(&problem, &test.coords, settings)?;
+            with_fields.push((problem, fields));
+        }
+    }
+    let mut random = Random(3);
+    let mut fits = Vec::new();
+    for _ in 0..STARTS {
+        let start = random.start(&bounds);
+        fits.push(if total {
+            let rule = UpdateRule::SELECTIVE;
+            identify_tests_with_sensitivity(&mut with_fields, start, Some(&bounds), &options, rule)?
+        } else {
+            identify_tests(&problems, start, Some(&bounds), &options)?
+        });
+    }
+    fits.sort_by(|a, b| {
+        (!a.converged, a.ssr)
+            .partial_cmp(&(!b.converged, b.ssr))
+            .expect("finite")
+    });
+    let best = fits[0].params;
+    let mut evaluations: Vec<_> = fits
+        .iter()
+        .map(|f| f.evaluations + f.field_updates)
+        .collect();
+    evaluations.sort_unstable();
+    let other = fits.iter().find(|f| f.converged && !same(&f.params, &best));
+    Ok(Found {
+        params: best,
+        ssr: fits[0].ssr,
+        converged: fits.iter().filter(|f| f.converged).count(),
+        same: fits
+            .iter()
+            .filter(|f| f.converged && same(&f.params, &best))
+            .count(),
+        evaluations: evaluations[STARTS / 2],
+        second: other.map(|f| (f.ssr, f.params)),
+    })
+}
+
+fn stored(route: Route) -> PathBuf {
+    root().join("target/dc04").join(route.name())
+}
+
+fn fit(route: Route, fields: &str, wanted: &[String]) -> Result<(), Failure> {
+    let total = match fields {
+        "total" => true,
+        "uniform" => false,
+        _ => return Err("the fields are total or uniform".into()),
+    };
+    let chosen: Vec<_> = (groups().into_iter())
+        .filter(|(name, _)| wanted.is_empty() || wanted.contains(name))
+        .collect();
+    if let Some(unknown) = wanted.iter().find(|w| !chosen.iter().any(|(n, _)| n == *w)) {
+        return Err(format!("no group {unknown}").into());
+    }
+    let mut names: Vec<&str> = chosen.iter().flat_map(|(_, t)| t.clone()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let tests = load(&names, route)?;
+    std::fs::create_dir_all(stored(route))?;
+    for (name, members) in chosen {
+        let members: Vec<&Test> = members.iter().map(|t| &tests[t]).collect();
+        let found = identify(&members, total)?;
+        let mut text = String::new();
+        let v = found.params.values();
+        let list = |v: [f64; 6]| v.map(|x| x.to_string()).join(",");
+        writeln!(text, "{}", list(v))?;
+        writeln!(
+            text,
+            "{},{},{},{}",
+            found.ssr, found.converged, found.same, found.evaluations
+        )?;
+        if let Some((ssr, second)) = found.second {
+            writeln!(text, "{ssr},{}", list(second.values()))?;
+        }
+        std::fs::write(stored(route).join(format!("{name}_{fields}.csv")), text)?;
+        println!(
+            "{name} {fields}: {v:.3?}, SSR {:.4e}, {} of {STARTS} converged, {} the same, \
+             {} evaluations, on bounds {:?}, next {:.4?}",
+            found.ssr,
+            found.converged,
+            found.same,
+            found.evaluations,
+            bounds().active(&found.params),
+            found.second.map(|(s, p)| (s, p.values())),
+        );
+    }
+    Ok(())
+}
+
+struct Stored {
+    group: String,
+    members: Vec<&'static str>,
+    params: Hill,
+    ssr: f64,
+    converged: usize,
+    same: usize,
+}
+
+fn read_fits(route: Route, fields: &str) -> Result<Vec<Stored>, Failure> {
+    let mut out = Vec::new();
+    for (group, members) in groups() {
+        let file = stored(route).join(format!("{group}_{fields}.csv"));
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let mut lines = text.lines();
+        let mut numbers = || -> Result<Vec<f64>, Failure> {
+            let line = lines.next().ok_or("a stored fit is cut off")?;
+            Ok(line.split(',').map(str::parse).collect::<Result<_, _>>()?)
+        };
+        let (params, rest) = (numbers()?, numbers()?);
+        out.push(Stored {
+            group,
+            members,
+            params: Hill::from_values(params.as_slice().try_into()?),
+            ssr: rest[0],
+            converged: rest[1] as usize,
+            same: rest[2] as usize,
+        });
+    }
+    Ok(out)
+}
+
+// -------------------------------------------------- the material under simple loading
+
+/// A material with its flow curve along the rolling direction.
+struct Material {
+    law: LudwikParams,
+    criterion: HillCoefficients,
+}
+
+/// Plastic strains at which curves are compared.
+fn grid(from: f64, to: f64) -> Vec<f64> {
+    (0..=49)
+        .map(|i| from + (to - from) * i as f64 / 49.0)
+        .collect()
+}
+
+/// RMS, mean and largest absolute difference in %.
+fn differences(model: &[f64], reference: &[f64]) -> [f64; 3] {
+    let d: Vec<f64> = (model.iter().zip(reference))
+        .map(|(m, r)| 100.0 * (m / r - 1.0))
+        .collect();
+    let n = d.len() as f64;
+    [
+        (d.iter().map(|x| x * x).sum::<f64>() / n).sqrt(),
+        d.iter().sum::<f64>() / n,
+        d.iter().fold(0.0, |m, x| m.max(x.abs())),
+    ]
+}
+
+impl Material {
+    fn new(params: Hill) -> Result<Self, Failure> {
+        let law = params.hardening;
+        Ok(Self {
+            law,
+            criterion: HillCoefficients::new(law.y0, params.yield_stresses)?,
+        })
+    }
+
+    /// Stress for the plastic strain which works with it, in a state of stress whose
+    /// yield stress is `ratio` times that along the rolling direction.
+    fn stress(&self, ratio: f64, strain: f64) -> f64 {
+        ratio * (self.law.y0 + self.law.k * (strain * ratio).powf(self.law.n))
+    }
+
+    /// True stress in tension at `angle` from the rolling direction, against the axial
+    /// plastic strain.
+    fn tension(&self, angle: f64, strain: &[f64]) -> Vec<f64> {
+        let ratio = self.criterion.yield_stress_ratio(angle);
+        strain.iter().map(|e| self.stress(ratio, *e)).collect()
+    }
+
+    /// Mean absolute difference of the yield stress in % over angles from 0 to 90 degrees
+    /// and equivalent plastic strain from 0 to 0.1, in the way of the paper.
+    fn mean_difference(&self, reference: &Material) -> f64 {
+        let mut sum = 0.0;
+        for angle in 0..=90 {
+            let [a, b] = [self, reference].map(|m| m.criterion.yield_stress_ratio(angle.into()));
+            for step in 0..=100 {
+                let p = 0.1 * f64::from(step) / 100.0;
+                let [y, r] = [self, reference].map(|m| m.law.y0 + m.law.k * p.powf(m.law.n));
+                sum += (a * y / (b * r) - 1.0).abs();
+            }
+        }
+        100.0 * sum / (91.0 * 101.0)
+    }
+}
+
+const DIRECTIONS: [f64; 3] = [0.0, 45.0, 90.0];
+
+/// Curves and strain ratios of the dogbone and bulge tests.
+struct Reference {
+    /// By direction: stress on `grid(0.002, 0.1)`, mean of three specimens.
+    dogbone: [Vec<f64>; 3],
+    lankford: [f64; 3],
+    /// Membrane stress on both ranges of the thickness plastic strain, mean of two.
+    bulge: [Vec<f64>; 2],
+}
+
+const BULGE_RANGES: [(f64, f64); 2] = [(0.01, 0.1), (0.1, 0.3)];
+/// Published ratio of the plastic strains in the bulge test.
+const BIAXIAL_STRAIN_RATIO: f64 = 0.77;
+
+/// Linear between the first point beyond each strain and the one before it.
+fn interpolate(strain: &[f64], stress: &[f64], at: &[f64]) -> Result<Vec<f64>, Failure> {
+    let value = |e: &f64| {
+        let i = strain.iter().position(|s| s >= e).filter(|i| *i > 0);
+        let i = i.ok_or("a curve does not cover the range of strain")?;
+        let part = (e - strain[i - 1]) / (strain[i] - strain[i - 1]);
+        Ok(stress[i - 1] + part * (stress[i] - stress[i - 1]))
+    };
+    at.iter().map(value).collect()
+}
+
+fn mean(curves: &[Vec<f64>]) -> Vec<f64> {
+    let sum = |i: usize| curves.iter().map(|c| c[i]).sum::<f64>();
+    (0..curves[0].len())
+        .map(|i| sum(i) / curves.len() as f64)
+        .collect()
+}
+
+impl Reference {
+    fn load() -> Result<Self, Failure> {
+        let folder = root().join("data/dc04/reference");
+        let column = |rows: &[Vec<f64>], i: usize| rows.iter().map(|r| r[i]).collect::<Vec<_>>();
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .map_err(|e| format!("{}: {e}", folder.display()))?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, std::io::Error>>()?;
+        names.sort_unstable();
+        let (mut dogbone, mut lankford) = (Vec::new(), Vec::new());
+        for angle in DIRECTIONS {
+            let (mut curves, mut ratios) = (Vec::new(), Vec::new());
+            for name in names
+                .iter()
+                .filter(|n| n.starts_with(&format!("DB-{angle}-")))
+            {
+                let rows = table(&folder.join(name))?;
+                let (axial, stress) = (column(&rows, 0), column(&rows, 2));
+                curves.push(interpolate(&axial, &stress, &grid(0.002, 0.1))?);
+                // A line through the origin, from 8 to 12% as in the paper.
+                let used = rows.iter().filter(|r| r[0] > 0.08 && r[0] < 0.12);
+                let sums = used.fold((0.0, 0.0), |s, r| (s.0 + r[0] * r[1], s.1 + r[0] * r[0]));
+                let slope = sums.0 / sums.1;
+                ratios.push(-slope / (1.0 + slope));
+            }
+            if curves.len() != 3 {
+                return Err(format!("{} dogbone tests at {angle} degrees", curves.len()).into());
+            }
+            dogbone.push(mean(&curves));
+            lankford.push(ratios.iter().sum::<f64>() / 3.0);
+        }
+        let mut bulge = Vec::new();
+        for (from, to) in BULGE_RANGES {
+            let mut curves = Vec::new();
+            for name in ["bulge-1.csv", "bulge-2.csv"] {
+                let rows = table(&folder.join(name))?;
+                // The thickness strain in the file is the sum of the in-plane strains.
+                let elastic = 2.0 * (1.0 - ELASTICITY.poisson_ratio) / ELASTICITY.youngs_modulus;
+                let strain: Vec<f64> = rows.iter().map(|r| r[0] + r[1] - elastic * r[2]).collect();
+                curves.push(interpolate(&strain, &column(&rows, 2), &grid(from, to))?);
+            }
+            bulge.push(mean(&curves));
+        }
+        let missing = |_| "three directions and two ranges";
+        Ok(Self {
+            dogbone: dogbone.try_into().map_err(missing)?,
+            lankford: lankford.try_into().map_err(|_| "three directions")?,
+            bulge: bulge.try_into().map_err(missing)?,
+        })
+    }
+}
+
+// ------------------------------------------------------------------------- tables
+
+fn describe(params: Hill) -> Result<String, Failure> {
+    let m = Material::new(params)?;
+    let [y0, k, n, s22, s33, s12] = params.values();
+    let at = |angle: f64| m.tension(angle, &[0.002])[0];
+    let on = bounds().active(&params);
+    Ok(format!(
+        "{y0:.1} | {k:.0} | {n:.3} | {s22:.1} | {s33:.1} | {s12:.1} | {} | {} | {}",
+        DIRECTIONS.map(|a| format!("{:.0}", at(a))).join(", "),
+        DIRECTIONS
+            .map(|a| format!("{:.2}", m.criterion.lankford(a)))
+            .join(", "),
+        if on.is_empty() {
+            "-".into()
+        } else {
+            on.join(", ")
+        }
+    ))
+}
+
+/// Sources of parameters which do not come from the fits here.
+fn others() -> Vec<(String, Hill)> {
+    let y0 = DOGBONE_YIELD[0];
+    let isotropic = HillParams {
+        hardening: Hill::from_values(DOGBONE_YIELD).hardening,
+        yield_stresses: YieldStresses::isotropic(y0),
+    };
+    let mut out = vec![
+        (
+            "dogbones, yield stresses".into(),
+            Hill::from_values(DOGBONE_YIELD),
+        ),
+        (
+            "dogbones, Lankford".into(),
+            Hill::from_values(DOGBONE_LANKFORD),
+        ),
+        ("dogbone at 0, isotropic".into(), isotropic),
+    ];
+    for (name, values) in TABLE_5 {
+        out.push((format!("paper {name}"), Hill::from_values(values)));
+    }
+    out
+}
+
+fn print_fits(route: Route, fields: &str) -> Result<(), Failure> {
+    println!("\n### Fits, {} data, {fields} fields\n", route.name());
+    println!(
+        "| Tests | Y0 | K | n | s22 | s33 | s12 | Stress at 0.002, 0/45/90 | r, 0/45/90 | On bounds | SSR | Converged | Same |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for fit in read_fits(route, fields)? {
+        println!(
+            "| {} | {} | {:.3e} | {} / {STARTS} | {} / {STARTS} |",
+            fit.group,
+            describe(fit.params)?,
+            fit.ssr,
+            fit.converged,
+            fit.same
+        );
+    }
+    Ok(())
+}
+
+fn print_published(route: Route) -> Result<(), Failure> {
+    let reference = Material::new(Hill::from_values(DOGBONE_YIELD))?;
+    println!(
+        "\n### Against Table 5 of the paper, {} data\n",
+        route.name()
+    );
+    println!(
+        "| Test, fields | Difference of Y0, K, n, s22, s33, s12, % | Tension at 0/45/90, RMS % (largest) | r here - paper, 0/45/90 | Mean difference from dogbones, % (paper's values) |"
+    );
+    println!("|---|---|---|---|---|");
+    for (kind, published) in [("total", TABLE_5), ("uniform", TABLE_5_MANUAL)] {
+        let fits = read_fits(route, kind)?;
+        for (name, values) in published {
+            let Some(fit) = fits.iter().find(|f| f.group == name) else {
+                continue;
+            };
+            let paper = Hill::from_values(values);
+            let mut relative = fit.params.values();
+            relative
+                .iter_mut()
+                .zip(values)
+                .for_each(|(a, b)| *a = 100.0 * (*a / b - 1.0));
+            let ours = Material::new(fit.params)?;
+            let label = if kind == "total" {
+                "total"
+            } else {
+                "uniform (paper: 3 by hand)"
+            };
+            let Ok(paper) = Material::new(paper) else {
+                println!("| {name}, {label} | {relative:+.1?} | paper's set is not convex | | |");
+                continue;
+            };
+            let strain = grid(0.002, 0.1);
+            let curves = DIRECTIONS.map(|a| {
+                let d = differences(&ours.tension(a, &strain), &paper.tension(a, &strain));
+                format!("{:.1} ({:.1})", d[0], d[2])
+            });
+            let r = DIRECTIONS.map(|a| {
+                format!(
+                    "{:+.2}",
+                    ours.criterion.lankford(a) - paper.criterion.lankford(a)
+                )
+            });
+            println!(
+                "| {name}, {label} | {} | {} | {} | {:.1} ({:.1}) |",
+                relative.map(|x| format!("{x:+.1}")).join(", "),
+                curves.join(", "),
+                r.join(", "),
+                ours.mean_difference(&reference),
+                paper.mean_difference(&reference),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Error of the force of every test, in bold where the parameters have seen the test.
+fn print_forces(route: Route, sources: &[(String, Vec<&str>, Hill)]) -> Result<(), Failure> {
+    let names = TESTS.map(|(t, _)| t);
+    let tests = load(&names, route)?;
+    println!(
+        "\n### Force error, RMS % (mean %), {} data; brackets [ ] = test was fitted\n",
+        route.name()
+    );
+    println!(
+        "| Parameters | {} | Unseen sound tests |",
+        names.join(" | ")
+    );
+    println!("|---{}|---|", "|---".repeat(names.len()));
+    for (source, members, params) in sources {
+        let (mut cells, mut unseen) = (Vec::new(), Vec::new());
+        for (name, sound) in TESTS {
+            let [rms, mean, _] = tests[name].force_error(*params)?;
+            let seen = members.contains(&name);
+            if sound && !seen {
+                unseen.push(rms);
+            }
+            let text = format!("{rms:.1} ({mean:+.1})");
+            cells.push(if seen { format!("[{text}]") } else { text });
+        }
+        let average = unseen.iter().sum::<f64>() / unseen.len() as f64;
+        let average = if unseen.is_empty() {
+            "-".into()
+        } else {
+            format!("{average:.1}")
+        };
+        println!("| {source} | {} | {average} |", cells.join(" | "));
+    }
+    Ok(())
+}
+
+/// Errors against the dogbone and bulge tests.
+fn print_simple_tests(sources: &[(String, Vec<&str>, Hill)]) -> Result<(), Failure> {
+    let reference = Reference::load()?;
+    let r = reference.lankford;
+    println!("\n### Dogbone and bulge tests, model minus test\n");
+    println!(
+        "Measured: r = {:.2}, {:.2}, {:.2}; rb = {BIAXIAL_STRAIN_RATIO}",
+        r[0], r[1], r[2]
+    );
+    println!(
+        "\n| Parameters | Tension 0, RMS % (mean %) | 45 | 90 | r 0/45/90 | Bulge to 0.1, RMS % (mean %) | Bulge 0.1 to 0.3 | rb |"
+    );
+    println!("|---|---|---|---|---|---|---|---|");
+    for (source, _, params) in sources {
+        let m = Material::new(*params)?;
+        let show = |model: &[f64], test: &[f64]| {
+            let d = differences(model, test);
+            format!("{:.1} ({:+.1})", d[0], d[1])
+        };
+        let strain = grid(0.002, 0.1);
+        let tension = DIRECTIONS.map(|a| m.tension(a, &strain));
+        let tension: Vec<_> = (tension.iter().zip(&reference.dogbone))
+            .map(|(model, test)| show(model, test))
+            .collect();
+        let (ratio, strain_ratio) = m.criterion.biaxial();
+        let bulge: Vec<_> = (BULGE_RANGES.iter().zip(&reference.bulge))
+            .map(|((from, to), test)| {
+                let model = grid(*from, *to)
+                    .iter()
+                    .map(|e| m.stress(ratio, *e))
+                    .collect::<Vec<_>>();
+                show(&model, test)
+            })
+            .collect();
+        let lankford: Vec<_> = (DIRECTIONS.iter().zip(r))
+            .map(|(a, r)| format!("{:+.2}", m.criterion.lankford(*a) - r))
+            .collect();
+        println!(
+            "| {source} | {} | {} | {} | {strain_ratio:.2} |",
+            tension.join(" | "),
+            lankford.join(", "),
+            bulge.join(" | "),
+        );
+    }
+    Ok(())
+}
+
+fn report(route: Route) -> Result<(), Failure> {
+    print_fits(route, "total")?;
+    print_fits(route, "uniform")?;
+    print_published(route)?;
+    let mut sources: Vec<(String, Vec<&str>, Hill)> = Vec::new();
+    for (name, params) in others() {
+        let seen = name
+            .strip_prefix("paper ")
+            .map(|n| vec![n.to_owned()])
+            .unwrap_or_default();
+        let seen = TESTS
+            .map(|(t, _)| t)
+            .into_iter()
+            .filter(|t| seen.iter().any(|s| s == t));
+        sources.push((name.clone(), seen.collect(), params));
+    }
+    for fields in ["total", "uniform"] {
+        for fit in read_fits(route, fields)? {
+            sources.push((format!("{}, {fields}", fit.group), fit.members, fit.params));
+        }
+    }
+    print_forces(route, &sources)?;
+    print_simple_tests(&sources)
+}
+
+// ------------------------------------------------------------------------- checks
+
+/// The new export of DN-45-3 against `data/dn45`, by points and load steps in common.
+fn export() -> Result<(), Failure> {
+    let folder = root().join("data/dn45");
+    let (coords, force, old) = read_prepared(&folder)?;
+    let new = Test::load("DN-45-3", Route::Prepared)?;
+    println!(
+        "grids {:?} and {:?}, steps {} and {}",
+        old.shape,
+        new.deformation.shape,
+        force.len(),
+        new.force.len()
+    );
+    let (x, y) = (
+        read_2d_array_from_csv(&folder.join("X.csv"))?,
+        read_2d_array_from_csv(&folder.join("Y.csv"))?,
+    );
+    let worst = |a: &ndarray::Array2<f64>, b: &ndarray::Array2<f64>| {
+        let pairs = a
+            .iter()
+            .zip(b)
+            .filter(|(a, b)| a.is_finite() && b.is_finite());
+        pairs.fold((0_usize, 0.0_f64), |(n, m), (a, b)| {
+            (n + 1, m.max((a - b).abs()))
+        })
+    };
+    println!(
+        "largest difference of X, Y: {:?}, {:?}",
+        worst(&x, &new.coords.x),
+        worst(&y, &new.coords.y)
+    );
+    println!("of area: {:?} mm3", worst(&coords.area, &new.coords.area));
+    let raw_steps = read_1d_array_from_csv(&root().join("data/dn45/FGlob.csv"))?;
+    let (mut largest, mut common) = ([0.0_f64; 4], 0);
+    for (t, value) in raw_steps.iter().enumerate() {
+        let close = |f: &f64| (f - value).abs() < 1e-3;
+        let Some(k) = new.force.values.iter().position(close) else {
+            println!("step {t} of dn45, {value:.1} N, is not in the new export");
+            continue;
+        };
+        common += 1;
+        let (a, b) = (&old.time_steps[t], &new.deformation.time_steps[k]);
+        let grids = [
+            (&a.c11, &b.c11),
+            (&a.c12, &b.c12),
+            (&a.c21, &b.c21),
+            (&a.c22, &b.c22),
+        ];
+        for (m, (a, b)) in largest.iter_mut().zip(grids) {
+            *m = m.max(worst(a, b).1);
+        }
+    }
+    println!(
+        "{common} common steps; largest difference of F11, F12, F21, F22: {:?}",
+        largest.map(|x| format!("{x:.1e}"))
+    );
+    let extra = new
+        .force
+        .values
+        .iter()
+        .filter(|f| !raw_steps.iter().any(|o| (*f - o).abs() < 1e-3));
+    println!(
+        "only in the new export: {:.1?} N",
+        extra.collect::<Vec<_>>()
+    );
+    let old = Test {
+        coords,
+        force,
+        deformation: old,
+        material_angle: 45.0,
+    };
+    for (name, test) in [("data/dn45", &old), ("new export", &new)] {
+        let found = identify(&[test], true)?;
+        println!(
+            "{name}: {:.3?}, SSR {:.4e}, {} of {STARTS} the same, force RMS {:.1} N",
+            found.params.values(),
+            found.ssr,
+            found.same,
+            test.force_error(found.params)?[2]
+        );
+    }
+    Ok(())
+}
+
+/// One test per angle fitted together with right and wrong material angles.
+fn angles() -> Result<(), Failure> {
+    let names = ["DN-30-1", "DN-45-3", "DN-60-1"];
+    let mut tests = load(&names, Route::Prepared)?;
+    println!(
+        "| Material angles of {} | Total fields: SSR | Force RMS, % | Same | Parameters |",
+        names.join(", ")
+    );
+    println!("|---|---|---|---|---|");
+    for (what, wrong) in [
+        ("90 - pull", [60.0, 45.0, 30.0]),
+        ("pull", [30.0, 45.0, 60.0]),
+        ("mirrored, pull - 90", [-60.0, -45.0, -30.0]),
+        ("mirrored, -pull", [-30.0, -45.0, -60.0]),
+        ("all 45", [45.0; 3]),
+    ] {
+        for (name, angle) in names.iter().zip(wrong) {
+            tests.get_mut(name).expect("loaded").material_angle = angle;
+        }
+        let members: Vec<&Test> = names.iter().map(|n| &tests[n]).collect();
+        let found = identify(&members, true)?;
+        let errors = members.iter().map(|t| Ok(t.force_error(found.params)?[0]));
+        let errors: Vec<f64> = errors.collect::<Result<_, FastError>>()?;
+        println!(
+            "| {what}: {wrong:?} | {:.4e} | {errors:.2?} | {} / {STARTS} | {:.3?} |",
+            found.ssr,
+            found.same,
+            found.params.values()
+        );
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), Failure> {
+    let threads = std::env::var("DC04_THREADS").map_or(Ok(4), |t| t.parse())?;
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build_global()?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let route = || Route::parse(args.get(1).map_or("", String::as_str));
+    match args.first().map(String::as_str) {
+        Some("export") => export(),
+        Some("angles") => angles(),
+        Some("fit") => {
+            let fields = args.get(2).map_or("total", String::as_str);
+            fit(route()?, fields, args.get(3..).unwrap_or_default())
+        }
+        Some("report") => report(route()?),
+        _ => Err("use export, angles, fit or report; see the top of examples/dc04.rs".into()),
+    }
+}
