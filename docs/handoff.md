@@ -27,12 +27,12 @@ Known weak spots of the new default:
 1. Issue 18: a safer time filter and width rule for the plane fit. Needs a specimen not used for tuning.
 2. Hill48 on DN-30 and DN-60, if the user has the data: predict their forces from the 45 degree fit, as in Fig. 21 of the 2020 paper.
 3. Issue 8, more materials. The paper's Yld2000-2D is the natural next one; there Levenberg-Marquardt failed to find a unique minimum in MATLAB, and SQP did.
-4. Issues 6 (optimisers), 7 (JAX), 11 (dashboard). Issue 9 (GPU) is postponed.
+4. Issues 6 (optimisers), 7 (JAX), 11 (dashboard), and synthetic images with the user's speckle library (Blender), which needs a clean-up first. Issue 9 (GPU) is postponed.
+5. Open question: with noisy strain and von Mises, our incremental fields do worse than the uniform field (perf-log, "How noise causes bias"), while Table 3 of the 2017 paper has them better. Total fields do better than uniform here. Rebuilding the paper's test would settle it.
 
 ## Waiting for the user
 
-- Download the PhD datasets from the Southampton repository (doi:10.5258/SOTON/D0878 and eprints 426382); it blocks automated access.
-- DN-30 and DN-60 test data, in the form of the DN-45-3 file.
+- The experimental data, including DN-30 and DN-60, which the user may have on a drive. The Southampton copies (doi:10.5258/SOTON/D0878) are on request only.
 - Feedback on the map viewer: `cargo run --release --example view -- <dataset>`.
 
 CalculiX was installed in a temporary folder and may be gone; `scripts/fe/README.md` says how to install it again.
