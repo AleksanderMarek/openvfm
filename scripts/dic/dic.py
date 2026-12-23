@@ -1,6 +1,7 @@
 """Subset-based 2D DIC with pyvale, using the settings of a MatchID job file."""
 
 import contextlib
+import json
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,19 +20,28 @@ PARTIAL_SUBSET = 0.4
 
 @dataclass(frozen=True)
 class Job:
-    """What is used of a MatchID job file. Lengths and positions in pixels."""
+    """What is used of a MatchID job file. Lengths and positions in pixels. The defaults
+    are the settings of the job behind `data/full_data_displacement`."""
 
-    subset: int
-    step: int
     mm_per_pixel: float
-    precision: float
-    iterations: int
-    threshold: float
-    smoothing_kernel: int
-    max_displacement: int
-    polygon: np.ndarray
-    cut_circles: list[tuple[int, int, int]]
     seed: tuple[int, int]
+    polygon: np.ndarray | None = None
+    cut_circles: tuple[tuple[int, int, int], ...] = ()
+    region: np.ndarray | None = None  # mask of the specimen, instead of the polygon
+    subset: int = 21
+    step: int = 8
+    precision: float = 0.001
+    iterations: int = 20
+    threshold: float = 0.9
+    smoothing_kernel: int = 5
+    max_displacement: int = 100
+
+    @classmethod
+    def rendered(cls, folder: Path) -> "Job":
+        """For images made by `images.py` from a CalculiX model."""
+        setup = json.loads((folder / "setup.json").read_text())
+        region = read_image(folder / "mask.png") > 0
+        return cls(setup["mm_per_pixel"], tuple(setup["seed"]), region=region)
 
     @classmethod
     def read(cls, path: Path) -> "Job":
@@ -73,11 +83,13 @@ class Job:
             smoothing_kernel=int(single["Kernel$size"]),
             max_displacement=int(single["Maximal$rigid"]),
             polygon=np.array(numbers[1 : 1 + 2 * count]).reshape(-1, 2),
-            cut_circles=[tuple(int(v) for v in s[3:6]) for s in circles],
+            cut_circles=tuple(tuple(int(v) for v in s[3:6]) for s in circles),
             seed=tuple(numbers[1 + 2 * count : 3 + 2 * count]),
         )
 
     def mask(self, shape: tuple[int, int]) -> np.ndarray:
+        if self.region is not None:
+            return self.region
         mask = np.zeros(shape, np.uint8)
         cv2.fillPoly(mask, [self.polygon], 1)
         rows, cols = np.mgrid[: shape[0], : shape[1]]

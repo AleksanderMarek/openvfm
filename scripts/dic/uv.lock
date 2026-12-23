@@ -1186,6 +1186,17 @@ wheels = [
 ]
 
 [[package]]
+name = "speckle"
+version = "0.0.1"
+source = { git = "https://github.com/AleksanderMarek/speckle?rev=d102cf812de355b66cfc53b96f8f87fb2a88479f#d102cf812de355b66cfc53b96f8f87fb2a88479f" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "scipy" },
+]
+
+[[package]]
 name = "sympy"
 version = "1.14.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1233,6 +1244,7 @@ dependencies = [
     { name = "opencv-python" },
     { name = "pyvale" },
     { name = "scipy" },
+    { name = "speckle" },
 ]
 
 [package.metadata]
@@ -1241,6 +1253,7 @@ requires-dist = [
     { name = "opencv-python" },
     { name = "pyvale", specifier = "==2026.11.2" },
     { name = "scipy" },
+    { name = "speckle", git = "https://github.com/AleksanderMarek/speckle?rev=d102cf812de355b66cfc53b96f8f87fb2a88479f" },
 ]
 
 [[package]]

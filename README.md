@@ -83,7 +83,7 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 | `src/local_fit.rs`, `src/displacement.rs` | from displacements to the deformation gradient |
 | `src/vfs` | virtual fields and the virtual mesh |
 | `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
-| `scripts` | FE test data (CalculiX), DIC on synthetic images (pyvale), export from `.mat` files |
+| `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
 | `reference` | the original MATLAB code, its reports, and papers |
 | [`docs/perf-log.md`](docs/perf-log.md) | every measurement, with the command behind it |
 | [`docs/literature`](docs/literature/README.md) | notes on papers |

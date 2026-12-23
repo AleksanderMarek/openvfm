@@ -35,6 +35,21 @@ def nodes(path: Path) -> np.ndarray:
     return np.array(sorted(rows))
 
 
+def affine_to_image(model: Path) -> np.ndarray:
+    """Pixel = [x y 1] @ affine, with whole pixels at their centres."""
+    project = (model / "image_deformation_vonMises_linear.mtind").read_text()
+    points = np.array(
+        [
+            [float(v) for v in match.split(";")[2:6]]
+            for match in re.findall(
+                r"^<Alignment\$Point>=<(.*)>", project, re.MULTILINE
+            )
+        ]
+    )
+    # The file lists pixels and then x, y.
+    return np.linalg.solve(np.c_[points[:, 2:], np.ones(len(points))], points[:, :2])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -44,17 +59,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
-    project = (args.model / "image_deformation_vonMises_linear.mtind").read_text()
-    points = np.array(
-        [
-            [float(v) for v in match.split(";")[2:6]]
-            for match in re.findall(r"^<Alignment\$Point>=<(.*)>", project, re.M)
-        ]
-    )
-    # Pixel = [x y 1] @ affine, with the file listing pixels and then x, y.
-    model = np.c_[points[:, 2:], np.ones(len(points))]
-    affine = np.linalg.solve(model, points[:, :2])
-
+    affine = affine_to_image(args.model)
     reference = nodes(args.model / "DN_vonMises_linear.mesh")
     in_image = np.c_[reference[:, 1:], np.ones(len(reference))] @ affine
     x, y = (
