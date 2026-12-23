@@ -65,6 +65,8 @@ curve_spread = 0.5      # %, largest difference between two noise seeds
 residual = 0.5          # %, RMS residual of the uniform field with noise / largest force
 stress = 0.05           # MPa, stress update against an independent one, all points and steps
 
+repeat = 0.1            # %, flow curves of a second run from an empty folder
+
 # What wrong input must do, predicted by hand before the runs. They use the first noise
 # seed and total fields, and compare with the fit of the unspoilt data.
 [predictions]
