@@ -611,3 +611,75 @@ fn truth_of_another_law_is_shown_but_not_compared_with() {
         assert!(line.contains("+0.14%"), "{line}");
     }
 }
+
+/// What `--write` leaves is a folder which gives the same fit, with residuals and stress
+/// that belong to it.
+#[test]
+fn written_results_can_be_identified_again() {
+    let folder = Folder::new("write");
+    let written = folder.0.join("written");
+    for (formulation, fields) in [
+        ("large", "uniform"),
+        ("small", "uniform"),
+        ("large", "total"),
+    ] {
+        let options = ["--formulation", formulation, "--fields", fields];
+        let mut args = vec![folder.path(), "--write", written.to_str().unwrap()];
+        args.extend(MATERIAL);
+        args.extend(options);
+        let expected = fit(&args);
+        let elasticity = ["--youngs-modulus", "200000", "--poisson-ratio", "0.3"];
+        let mut again = vec![written.to_str().unwrap()];
+        again.extend(elasticity);
+        again.extend(options);
+        assert_eq!(fit(&again), expected);
+        assert!(output(&again).contains("prepared strain"));
+
+        let table = |name: &str| -> Vec<Vec<String>> {
+            let text = fs::read_to_string(written.join(name)).unwrap();
+            let cells = |line: &str| line.split(',').map(str::to_string).collect();
+            text.lines().skip(1).map(cells).collect()
+        };
+        let fits = table("fits.csv");
+        let number = |text: &str| text.parse::<f64>().unwrap();
+        assert!((number(&fits[0][2]) - expected.0).abs() < 1e-4);
+        assert_eq!(fits[0][6], "true");
+        let name = if fields == "total" {
+            "work_sensitivity.csv"
+        } else {
+            "work_uniform.csv"
+        };
+        let work = table(name);
+        let ssr: f64 = (work.iter())
+            .map(|row| (number(&row[2]) - number(&row[3])).powi(2))
+            .sum();
+        // The internal work was written as residual plus external work.
+        assert!(
+            (ssr - number(&fits[0][4])).abs() < 1e-9 * (1.0 + ssr),
+            "{ssr}"
+        );
+        let external = table("work_uniform.csv")
+            .iter()
+            .map(|r| number(&r[3]))
+            .collect::<Vec<_>>();
+        let force = fs::read_to_string(folder.0.join("FGlob.csv")).unwrap();
+        for (work, force) in external.iter().zip(force.lines()) {
+            assert!((work - number(force)).abs() < 1e-9 * work);
+        }
+        let stress = fs::read_to_string(written.join("stress/c22/5.csv")).unwrap();
+        let middle = stress.lines().nth(7).unwrap().split(',').nth(5).unwrap();
+        // With small strain the force belongs to a section which has not shrunk.
+        let true_stress = if formulation == "large" { 320.0 } else { 308.9 };
+        assert!((number(middle) - true_stress).abs() < 0.1, "{middle}");
+        fs::remove_dir_all(&written).unwrap();
+    }
+
+    let mut args = vec![written.to_str().unwrap()];
+    args.extend(MATERIAL);
+    fs::create_dir_all(written.join("strain")).unwrap();
+    let error = String::from_utf8(run(&args).stderr).unwrap();
+    assert!(
+        error.contains("--thickness is for displacements"),
+        "{error}"
+    );
+}

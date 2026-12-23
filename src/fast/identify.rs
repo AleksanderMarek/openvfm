@@ -331,6 +331,12 @@ impl Problem {
         Ok(())
     }
 
+    /// External virtual work of every load step and field, in the order and scale of
+    /// the residuals.
+    pub fn external(&self) -> &[f64] {
+        &self.external
+    }
+
     pub fn evaluate<M: Parameters>(&self, params: M) -> Result<Evaluation<M>, FastError> {
         let (mut residuals, jacobian) = self
             .model(params)?
