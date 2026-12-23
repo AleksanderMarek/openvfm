@@ -3,7 +3,7 @@
 Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear hardening, or, from Python, a Fortran UMAT. Every script explains its options with `--help`.
 
 ```sh
-export CCX=<path to ccx>
+export CCX=<path to ccx>    # see Installing CalculiX below
 uv run --project scripts/fe scripts/fe/specimen.py --shape hole-notches \
     --output data/fe_hole_notches --exact data/fe_hole_notches_exact \
     --size 0.7 --size-at-cuts 0.25 --pull 0.4 --ramp 1.5 --threads 6
@@ -21,25 +21,26 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 
 ## Installing CalculiX
 
-No system packages or root needed. CalculiX 2.23 and gfortran come from conda-forge through [micromamba](https://github.com/mamba-org/micromamba-releases/releases), a single file (version 2.10.0-1 was used). Compare its SHA-256 with the `.sha256` file beside it; micromamba checks the packages itself.
+Run this once, from the root of the repository:
 
 ```sh
-curl -fLO https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-64
-curl -fL https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-64.sha256
-sha256sum micromamba-linux-64    # must equal the line above
-chmod +x micromamba-linux-64
-./micromamba-linux-64 create --root-prefix <folder> --no-rc --file scripts/fe/environment.yml
-export CCX=<folder>/envs/fe/bin/ccx
+sh scripts/fe/install_ccx.sh
 ```
 
-That takes about 1.5 GB. For CalculiX without the compilers, `calculix=2.23` alone is enough.
+It puts CalculiX 2.23 and gfortran from conda-forge into `$HOME/.local/share/vfm-fe` (about 1.3 GB, 210 MB to download) and prints the line which sets `CCX`:
+
+```sh
+export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
+```
+
+Run that line in every new shell, or add it to your shell profile yourself. Another folder can be given as the argument. It needs Linux on x86-64 and `curl`, but no root. It downloads micromamba 2.10.0-1, stops if its SHA-256 is wrong, and creates the environment of `environment.yml`. Run again, it only prints the line.
 
 ## Fortran UMATs
 
 The packaged CalculiX cannot load a UMAT. It does not say so either: it runs a linear elastic example instead. So `build_ccx.sh` compiles CalculiX from the source on dhondt.de with the UMAT linked in: 1.5 minutes the first time, seconds after that.
 
 ```sh
-scripts/fe/build_ccx.sh <folder>/envs/fe scripts/fe/umat_j2.f <build folder>
+scripts/fe/build_ccx.sh $HOME/.local/share/vfm-fe/envs/fe scripts/fe/umat_j2.f <build folder>
 export CCX=<build folder>/ccx
 ```
 

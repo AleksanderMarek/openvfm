@@ -190,9 +190,9 @@ impl VMPlasticity {
             let mut s22 = 0.0;
             let mut s12 = 0.0;
             let mut memory = Memory::new(self.unloading);
-            for t in 0..ntime {
+            for (t, &strain_increment) in incr_history.iter().enumerate() {
                 let peeq = peeq_map[[y, x]];
-                let increment = memory.increment(incr_history[t], |de| {
+                let increment = memory.increment(strain_increment, |de| {
                     self.yields(&self.trial_stress(&(s11, s22, s12), &de), peeq)
                 });
 
@@ -322,7 +322,7 @@ impl VMPlasticity {
 
             // Update plastic multiplier using Newton-Raphson
             if df_dlam.abs() > 1e-12 {
-                dlambda = dlambda - f / df_dlam;
+                dlambda -= f / df_dlam;
                 dlambda = dlambda.max(0.0); // Ensure non-negative
             } else {
                 // Derivative too small, use bisection or small step
