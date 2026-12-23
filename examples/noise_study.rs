@@ -28,6 +28,14 @@
 //! averages to a point inside. False plastic strain alone would raise the stress.
 //! Few draws leave noise in the averaged stress, which hides part of its deficit.
 //!
+//! PART `unloading`: the options for elastic steps of yielding points, on 50 steps and
+//! on every 2nd, without noise and with independent noise. In `50 + 5 unloading`,
+//! without noise only, five steps of real elastic unloading to half the load follow the
+//! test: stress and force shrink in proportion, which keeps equilibrium, and strain by
+//! Hooke's law. The last columns count, at the true parameters, the elastic steps right
+//! after a plastic one, and all those after first yield, in % of the plastic ones. Fits
+//! which did not converge are left out of the means and counted.
+//!
 //! Every treatment is also applied to the exact strain; that error is not from
 //! noise. Bias is relative to the truth and includes it. Plastic strain is the mean
 //! over the points at the last step, at the true parameters.
@@ -38,7 +46,7 @@ use ndarray::Zip;
 use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
     FastError, FastVonMises, LinearHardeningParams, PackedStrain, Problem, SensitivityFields,
-    SensitivityKind, SensitivityOptions, StressHistory,
+    SensitivityKind, SensitivityOptions, StressHistory, Unloading,
 };
 use vfm_rust::models::Tensor2D;
 use vfm_rust::{Force, TimeSeries, VirtualGradient};
@@ -220,6 +228,7 @@ struct Study<'a> {
     data: &'a Measurements,
     force: Force,
     fields: Vec<Fields>,
+    unloading: Unloading,
 }
 
 type Found = (f64, Vec<Option<LinearHardeningParams>>);
@@ -234,13 +243,14 @@ impl Study<'_> {
     }
 
     fn problem(&self, strain: &TimeSeries) -> Result<Problem, FastError> {
-        Problem::small_strain(
+        let problem = Problem::small_strain(
             self.dataset.elasticity,
             strain,
             &[self.uniform(strain.ntime())],
             &self.data.coords.area,
             &self.force,
-        )
+        )?;
+        Ok(problem.with_unloading(self.unloading))
     }
 
     fn run(&self, strain: &TimeSeries) -> Result<Found, FastError> {
@@ -371,6 +381,7 @@ fn history(
             data,
             force: Force::from_vec(force),
             fields: vec![None, Some((TOTAL, 0.15)), Some((INCREMENTAL, 0.15))],
+            unloading: Unloading::Elastic,
         };
         let print = |noise: &str, runs: &[Found]| {
             let errors: Vec<_> = (0..3).map(|i| study.errors(runs, i)).collect();
@@ -399,12 +410,109 @@ fn history(
     Ok(())
 }
 
+fn unloading(
+    dataset: &Dataset,
+    data: &Measurements,
+    draws: usize,
+    amplitude: f64,
+) -> Result<(), Box<dyn Error>> {
+    println!(
+        "| History | Noise | Unloading | Uniform: Y0, H | Total: Y0, H | Incremental: Y0, H | After plastic, % | After yield, % |\n\
+         |---|---|---|---|---|---|---|---|"
+    );
+    let (unloaded, unloaded_force) = with_real_unloading(dataset, data)?;
+    let original = (&data.strain, &data.force.values);
+    let unloaded = (&unloaded, &unloaded_force);
+    for (name, (strain, force), treatment, draws) in [
+        ("50 steps", original, Treatment::None, draws),
+        ("every 2nd step", original, Treatment::Skip(2), draws),
+        ("50 + 5 unloading", unloaded, Treatment::None, 0),
+    ] {
+        let kept = treatment.kept(force.len());
+        let exact = [treatment.apply(strain)];
+        let noisy: Vec<_> = (0..draws)
+            .map(|draw| {
+                let noisy = add_noise(strain, Noise::Independent, amplitude, 1, draw);
+                treatment.apply(&noisy)
+            })
+            .collect();
+        let mut study = Study {
+            dataset,
+            data,
+            force: Force::from_vec(kept.map(|t| force[t]).collect()),
+            fields: vec![None, Some((TOTAL, 0.15)), Some((INCREMENTAL, 0.15))],
+            unloading: Unloading::Elastic,
+        };
+        for (noise, strains) in [("none", &exact[..]), ("independent", &noisy)] {
+            if strains.is_empty() {
+                continue;
+            }
+            for unloading in [
+                Unloading::Elastic,
+                Unloading::Hold,
+                Unloading::Extrapolate,
+                Unloading::HoldUntilYield,
+            ] {
+                study.unloading = unloading;
+                let runs = strains
+                    .iter()
+                    .map(|strain| study.run(strain))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let errors: Vec<_> = (0..3).map(|i| study.errors(&runs, i)).collect();
+                let count = study.problem(&strains[0])?.count_unloading(dataset.truth)?;
+                let part = |n: usize| 100.0 * n as f64 / count.plastic as f64;
+                println!(
+                    "| {name} | {noise} | {unloading:?} | {} | {:.1} | {:.1} |",
+                    errors.join(" | "),
+                    part(count.unloading),
+                    part(count.elastic_after_yield)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The history with elastic unloading to half the load in five more steps, and its force.
+fn with_real_unloading(
+    dataset: &Dataset,
+    data: &Measurements,
+) -> Result<(TimeSeries, Vec<f64>), Box<dyn Error>> {
+    let stress = dataset.load_fe_stress()?.ok_or("needs the FE stress")?;
+    let (e, nu) = (
+        dataset.elasticity.youngs_modulus,
+        dataset.elasticity.poisson_ratio,
+    );
+    let mut strain = data.strain.clone();
+    let mut force = data.force.values.clone();
+    let (Some(last), Some(s), Some(&peak)) = (
+        data.strain.time_steps.last(),
+        stress.time_steps.last(),
+        force.last(),
+    ) else {
+        return Err("no load steps".into());
+    };
+    let elastic = Tensor2D::from_components(
+        (&s.c11 - &(&s.c22 * nu)) / e,
+        (&s.c22 - &(&s.c11 * nu)) / e,
+        &s.c12 * ((1.0 + nu) / e),
+    );
+    for k in 1..=5 {
+        let part = 0.1 * f64::from(k);
+        let terms = [(1.0, last), (-part, &elastic)];
+        strain.time_steps.push(combine(strain.shape, terms));
+        force.push((1.0 - part) * peak);
+    }
+    Ok((strain, force))
+}
+
 fn amplitudes(dataset: &Dataset, data: &Measurements, draws: usize) -> Result<(), Box<dyn Error>> {
     let study = Study {
         dataset,
         data,
         force: Force::from_vec(data.force.values.clone()),
         fields: vec![None],
+        unloading: Unloading::Elastic,
     };
     println!(
         "| Noise, microstrain | Independent: plastic strain, % | Y0, H | Constant: plastic strain, % | Y0, H |\n\
@@ -442,6 +550,7 @@ fn mechanism(
         data,
         force: Force::from_vec(data.force.values.clone()),
         fields: Vec::new(),
+        unloading: Unloading::Elastic,
     };
     let model = FastVonMises::new(dataset.elasticity, dataset.truth)?;
     // Stress history, work of the uniform field, and mean plastic strain.
@@ -565,6 +674,7 @@ fn refined(
             // Replaced by consistent external work.
             force: Force::new(ntime),
             fields: fields.clone(),
+            unloading: Unloading::Elastic,
         };
         let exact = [study.run_consistent(&strain, &strain)?];
         let packed = PackedStrain::from_strain(&strain)?;
@@ -628,9 +738,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let data = dataset.load()?;
     match part.as_str() {
         "history" => history(dataset, &data, draws, microstrain * 1e-6),
+        "unloading" => unloading(dataset, &data, draws, microstrain * 1e-6),
         "amplitude" => amplitudes(dataset, &data, draws),
         "mechanism" => mechanism(dataset, &data, draws, microstrain * 1e-6),
         "refined" => refined(dataset, &data, draws, microstrain * 1e-6),
-        _ => Err("PART is history, amplitude, mechanism or refined".into()),
+        _ => Err("PART is history, unloading, amplitude, mechanism or refined".into()),
     }
 }

@@ -45,7 +45,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - `cargo run --release --example view -- <dataset>` writes an HTML page of full-field maps to `target/view/` (options as for identification, see `examples/view.rs`). `src/report.rs` collects and stores the values, `examples/view/template.html` draws them.
 - `reference/papers` holds the user's three papers on the method, with the published DC04 parameters in its `README.md`.
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
-- `reference/matlab` holds the original algorithms: von Mises and Hill48 stress updates, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
+- `reference/matlab` holds the original algorithms (its `README.md` has the origin of the Yld2000-2D routine): von Mises and Hill48 stress updates, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
 
 ## Formulation decisions
 
@@ -53,7 +53,9 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - **Smoothing bias comes from edges.** A Gaussian average is biased wherever an edge cuts its window, so the command line fits planes by default (`local_fit::fitted_fields`, `LocalFit::linear(2.65)`, `Modes::All`); `specimen_fields` with `Smoothing` is the Gaussian. The filter in time (`--modes auto`) helps on the first specimen (independent image noise, sigma 2.7: H 1562 uniform, 1611 total, 1561 incremental, against 1395, 1467, 1270 with the Gaussian) but stays off, as it breaks incremental fields on the second. The Gaussian needs a trim of the loaded ends: untrimmed, `image_clean` loses 100 MPa of H, with the linear fit 6. `src/local_fit.rs` has the rule for `sigma`, `src/filter.rs` the fast filters behind both. `cargo run --release --example smoothing_study` compares methods; judge them on exact displacements too, since smoothing and noise bias cancel.
 - **The local linear fit and its width are calibrated on one specimen.** On the second it still beats the Gaussian for uniform and total fields, but tight notches still bias Y0 by about -3% at the default width, even with exact displacements, and the automatic number of modes is too small for incremental fields (H +37%). See `docs/perf-log.md`; with `--modes auto`, check incremental results against `--modes 12` and more.
 - **CalculiX has no true plane stress element.** Only `CPS8R` in a thin model with scaled force matches Abaqus S4R (0.06% in force); four-node elements are up to 1% too stiff after yield.
+- **E and nu are fixed inputs to the plastic identification.** In practice they are identified separately, from elastic-only images or elastic unloading, not in the optimisation loop (the user's decision).
 - **Virtual fields are displacement gradients** (`VirtualGradient`): non-symmetric, constant or varying in time. `Problem::set_virtual_fields` replaces them without preparing the strain again.
+- **Spurious elastic unloading** (`Unloading`, `--unloading none|hold|extrapolate|hold-until-yield`, default none): what to do where noise makes a yielding point elastic for a step. Holding the stress removes much of the bias from strong noise and gains 1 to 2% in H with the default smoothing. It is wrong for tests which really unload, and makes residuals jump. See `docs/perf-log.md`; the default is the user's decision.
 - **Hill48 in the fast path** is `FastHill<L>` with parameters `HillParams<L>`, `L` one of `LinearHardeningParams`, `SwiftParams`, `LudwikParams`; s11 is the initial yield stress of the law. `Problem::with_material_angle` turns strain and weights once, so the kernel never rotates. Give `identify_tests` and `identify_tests_with_sensitivity` bounds.
 - **One uniform field does not determine Hill48.** Sensitivity-based fields do, from almost any start. Tests at several angles with the uniform field do too, apart from one false minimum with a large residual. Neither removes the bias from strain noise.
 - **Synthetic tests on a borrowed strain field** use `Problem::set_balanced_stress`, because a force that balances the uniform field does not balance the others.
@@ -82,3 +84,5 @@ The five default roles, with label names unchanged. See `docs/agents/triage-labe
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.
+
+`docs/literature` has notes on papers and what they mean for this project; read its `README.md` before choosing a method (derivatives, optimiser, virtual fields, noise, FEMU) or adding a material.

@@ -5,7 +5,7 @@ use super::layout::{BLOCK, NC, Stored, Turn};
 use super::prepare::{self, FieldGrids, FieldSource, Mapping};
 use super::{
     Bounds, Elasticity, FastError, FastModel, LinearHardeningParams, PackedStrain,
-    PackedVirtualFields, Parameters,
+    PackedVirtualFields, Parameters, Unloading, UnloadingCount,
 };
 use crate::models::{Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use ndarray::Array2;
@@ -28,6 +28,7 @@ pub struct Problem {
     /// Include the factor J in the internal work.
     pub(super) volume_change: bool,
     large_deformation: bool,
+    pub(super) unloading: Unloading,
     /// See [`Problem::set_balanced_stress`]. `[block][time][a, b, c][point]`, in the
     /// stress variables of the kernel and material axes.
     balanced_stress: Option<Vec<f64>>,
@@ -148,6 +149,7 @@ impl Problem {
             external: Vec::new(),
             volume_change: false,
             large_deformation: false,
+            unloading: Unloading::default(),
             balanced_stress: None,
         })
     }
@@ -224,6 +226,29 @@ impl Problem {
     pub fn with_volume_change(mut self, enabled: bool) -> Self {
         self.volume_change = enabled;
         self
+    }
+
+    /// How to treat elastic steps of yielding points, here and in the
+    /// sensitivity-based fields computed from now on.
+    pub fn with_unloading(mut self, unloading: Unloading) -> Self {
+        self.unloading = unloading;
+        self
+    }
+
+    /// How many point-steps flow at these parameters, and how many are elastic
+    /// although the point has yielded before.
+    pub fn count_unloading<M: Parameters>(&self, params: M) -> Result<UnloadingCount, FastError> {
+        Ok(self.model(params)?.count_unloading(&self.strain))
+    }
+
+    pub(super) fn jumps(&self) -> bool {
+        self.unloading != Unloading::Elastic
+    }
+
+    fn model<M: Parameters>(&self, params: M) -> Result<FastModel<M>, FastError> {
+        Ok(FastModel::new(self.elasticity, params)?
+            .with_volume_change(self.volume_change)
+            .with_unloading(self.unloading))
     }
 
     /// Replace the virtual fields, and the external work with them.
@@ -307,9 +332,9 @@ impl Problem {
     }
 
     pub fn evaluate<M: Parameters>(&self, params: M) -> Result<Evaluation<M>, FastError> {
-        let model = FastModel::new(self.elasticity, params)?.with_volume_change(self.volume_change);
-        let (mut residuals, jacobian) =
-            model.internal_work_and_jacobian(&self.strain, &self.fields)?;
+        let (mut residuals, jacobian) = self
+            .model(params)?
+            .internal_work_and_jacobian(&self.strain, &self.fields)?;
         for (r, e) in residuals.iter_mut().zip(&self.external) {
             *r -= e;
         }
@@ -371,6 +396,10 @@ pub(super) trait Objective<M: Parameters> {
     /// Relative increase of the sum of squares which still counts as none.
     fn slack(&self) -> f64;
 
+    /// Whether the residuals jump with the parameters. They do when a treatment of
+    /// elastic unloading replaces something as soon as a point stops yielding.
+    fn jumps(&self) -> bool;
+
     /// Called at accepted parameters before the next step. Returns true if the
     /// objective has changed. `step_below(tol)` tells whether that step is below a
     /// relative size; `step_tolerance` is the size which ends the iteration.
@@ -396,6 +425,10 @@ impl<M: Parameters> Objective<M> for Fixed<'_> {
 
     fn slack(&self) -> f64 {
         0.0
+    }
+
+    fn jumps(&self) -> bool {
+        self.0.iter().any(Problem::jumps)
     }
 
     fn update(
@@ -441,9 +474,10 @@ pub(super) fn levenberg_marquardt<M: Parameters>(
             break; // The data do not depend on one of the parameters.
         };
         let values = params.values();
-        let step_below = |tolerance: f64| {
+        let below = |step: &Vector, tolerance: f64| {
             (step.iter().zip(values.as_ref())).all(|(d, v)| d.abs() <= tolerance * v.abs())
         };
+        let step_below = |tolerance: f64| below(&step, tolerance);
         if moved && objective.update(params, options.step_tolerance, &step_below)? {
             current = objective.evaluate(params)?;
             ssr = current.ssr();
@@ -455,7 +489,10 @@ pub(super) fn levenberg_marquardt<M: Parameters>(
         // A step which is tiny only because of heavy damping is not
         // convergence. A tiny undamped step is not worth evaluating.
         if step_below(options.step_tolerance) {
-            converged = damping < 1e-2;
+            converged = damping < 1e-2
+                || (objective.jumps()
+                    && bounded_step(&current, &params, bounds, 0.0)
+                        .is_some_and(|step| below(&step, JUMP_TOLERANCE)));
             break;
         }
         let positive = objective.needs_positive();
@@ -494,6 +531,10 @@ pub(super) fn levenberg_marquardt<M: Parameters>(
 }
 
 const MAX_DAMPING: f64 = 1e20;
+
+/// Where the sum of squares jumps, every step may be refused although the undamped one
+/// is not tiny. Below this relative size that still counts as convergence.
+const JUMP_TOLERANCE: f64 = 1e-3;
 
 type Vector = [f64; MAX_PARAMS];
 

@@ -1,12 +1,13 @@
-# Papers on sensitivity-based virtual fields
+# Papers
 
-Publisher versions, open access under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), unchanged.
+Unchanged copies. The three papers by Marek et al. are publisher versions, open access under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The paper by Kumar et al. is the arXiv version, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Notes on papers are in [`docs/literature`](../../docs/literature/README.md).
 
 | File | Reference | Read it for |
 |---|---|---|
 | `marek-2017-sensitivity-based-virtual-fields.pdf` | A. Marek, F. M. Davis, F. Pierron. Sensitivity-based virtual fields for the non-linear virtual fields method. *Computational Mechanics* 60, 409-431 (2017). [doi:10.1007/s00466-017-1411-6](https://doi.org/10.1007/s00466-017-1411-6) | The method, for small strain |
 | `marek-2019-large-deformation-anisotropic-plasticity.pdf` | A. Marek, F. M. Davis, M. Rossi, F. Pierron. Extension of the sensitivity-based virtual fields to large deformation anisotropic plasticity. *International Journal of Material Forming* 12, 457-476 (2019). [doi:10.1007/s12289-018-1428-1](https://doi.org/10.1007/s12289-018-1428-1) | First Piola-Kirchhoff work, Hill48 and Yld2000-2D, effect of smoothing |
 | `marek-2020-experimental-validation.pdf` | A. Marek, F. M. Davis, J.-H. Kim, F. Pierron. Experimental validation of the sensitivity-based virtual fields for identification of anisotropic plasticity models. *Experimental Mechanics* 60, 639-664 (2020). [doi:10.1007/s11340-019-00575-3](https://doi.org/10.1007/s11340-019-00575-3) | The DC04 tests, one of which (DN-45-3) is `data/dn45` |
+| `kumar-2025-femu-vfm-exact-sensitivities.pdf` | S. Kumar, D. T. Seidl, B. N. Granzow, J. Yang, J. N. Fuhg. A comparative study of calibration techniques for finite strain elastoplasticity: Numerically-exact sensitivities for FEMU and VFM. [arXiv:2503.19782v1](https://arxiv.org/abs/2503.19782) (2025) | Exact derivatives, FEMU against VFM; see the [note](../../docs/literature/kumar-2025-femu-vfm-exact-sensitivities.md) |
 
 ## Published values for DC04 (2020 paper)
 

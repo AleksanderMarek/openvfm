@@ -47,6 +47,8 @@ pub unsafe trait Simd:
     fn gt(self, b: Self) -> Self::Mask;
     fn and(a: Self::Mask, b: Self::Mask) -> Self::Mask;
     fn or(a: Self::Mask, b: Self::Mask) -> Self::Mask;
+    /// `a` without `b`.
+    fn and_not(a: Self::Mask, b: Self::Mask) -> Self::Mask;
     fn any(m: Self::Mask) -> bool;
     /// `if m { a } else { b }`, lane by lane.
     fn select(m: Self::Mask, a: Self, b: Self) -> Self;
@@ -233,6 +235,10 @@ unsafe impl Simd for Portable {
         std::array::from_fn(|i| a[i] | b[i])
     }
     #[inline(always)]
+    fn and_not(a: Self::Mask, b: Self::Mask) -> Self::Mask {
+        std::array::from_fn(|i| a[i] & !b[i])
+    }
+    #[inline(always)]
     fn any(m: Self::Mask) -> bool {
         m[0] | m[1] | m[2] | m[3]
     }
@@ -341,6 +347,10 @@ pub(crate) mod x86 {
         #[inline(always)]
         fn or(a: Self::Mask, b: Self::Mask) -> Self::Mask {
             a | b
+        }
+        #[inline(always)]
+        fn and_not(a: Self::Mask, b: Self::Mask) -> Self::Mask {
+            a & !b
         }
         #[inline(always)]
         fn any(m: Self::Mask) -> bool {
@@ -493,6 +503,10 @@ pub(crate) mod x86 {
         #[inline(always)]
         fn or(a: Self::Mask, b: Self::Mask) -> Self::Mask {
             unsafe { _mm256_or_pd(a, b) }
+        }
+        #[inline(always)]
+        fn and_not(a: Self::Mask, b: Self::Mask) -> Self::Mask {
+            unsafe { _mm256_andnot_pd(b, a) }
         }
         #[inline(always)]
         fn any(m: Self::Mask) -> bool {

@@ -37,11 +37,8 @@ use std::fmt;
 use ndarray::Array2;
 
 use super::hardening::{Hardening, LinearHardening, SwiftHardening};
-use super::{ConstitutiveModel, IdentifiableModel};
+use super::{ConstitutiveModel, IdentifiableModel, Memory, Tensor, Unloading};
 use crate::models::{StrainInput, Stress, TimeSeries};
-
-/// `(c11, c22, c12)`, with tensor shear.
-type Tensor = (f64, f64, f64);
 
 /// Accepted distance from the yield surface, relative to the yield stress.
 pub const YIELD_TOLERANCE: f64 = 1e-10;
@@ -167,6 +164,7 @@ pub struct HillPlasticity {
     hardening: Box<dyn Hardening>,
     yield_stresses: YieldStresses,
     coefficients: HillCoefficients,
+    unloading: Unloading,
 }
 
 impl HillPlasticity {
@@ -199,7 +197,14 @@ impl HillPlasticity {
             hardening,
             yield_stresses,
             coefficients,
+            unloading: Unloading::default(),
         })
+    }
+
+    /// How to treat elastic steps of yielding points.
+    pub fn with_unloading(mut self, unloading: Unloading) -> Self {
+        self.unloading = unloading;
+        self
     }
 
     /// `params` in MATLAB order without `E` and `nu`: `[s11, s22, s33, s12, H]`.
@@ -319,13 +324,16 @@ impl HillPlasticity {
             // In material axes.
             let mut stress = (0.0, 0.0, 0.0);
             let mut peeq = 0.0;
+            let mut memory = Memory::new(self.unloading);
             for (t, increments) in strain_increments.time_steps.iter().enumerate() {
                 if increments.is_nan_at(y, x) {
                     break;
                 }
                 let increment = to_rotated_axes(increments.at_point(y, x), self.material_angle);
+                let increment = memory.increment(increment, |de| self.yields(stress, peeq, de));
                 (stress, peeq) = self.update(stress, peeq, increment);
-                let (s11, s22, s12) = to_rotated_axes(stress, -self.material_angle);
+                let reported = memory.report(stress);
+                let (s11, s22, s12) = to_rotated_axes(reported, -self.material_angle);
                 stress_history.at_time_mut(t).set_point(y, x, s11, s22, s12);
             }
             peeq_map[[y, x]] = peeq;
@@ -337,18 +345,27 @@ impl HillPlasticity {
     /// to the yield surface if it lies outside. Gives the new stress and
     /// equivalent plastic strain.
     pub fn update(&self, stress: Tensor, peeq: f64, strain_increment: Tensor) -> (Tensor, f64) {
-        let (de11, de22, de12) = strain_increment;
+        let trial = self.trial_stress(stress, strain_increment);
+        if self.yields(stress, peeq, strain_increment) {
+            self.return_to_yield_surface(trial, peeq)
+        } else {
+            (trial, peeq)
+        }
+    }
+
+    fn trial_stress(&self, stress: Tensor, (de11, de22, de12): Tensor) -> Tensor {
         let elastic = self.elastic_stress((de11, de22, 2.0 * de12));
-        let trial = (
+        (
             stress.0 + elastic.0,
             stress.1 + elastic.1,
             stress.2 + elastic.2,
-        );
-        if self.coefficients.equivalent_stress(trial) <= self.yield_stress(peeq) {
-            (trial, peeq)
-        } else {
-            self.return_to_yield_surface(trial, peeq)
-        }
+        )
+    }
+
+    /// Whether the trial stress of a step lies outside the yield surface.
+    fn yields(&self, stress: Tensor, peeq: f64, strain_increment: Tensor) -> bool {
+        let trial = self.trial_stress(stress, strain_increment);
+        self.coefficients.equivalent_stress(trial) > self.yield_stress(peeq)
     }
 
     /// Plane-stress Hooke's law, `D e`, with engineering shear.
