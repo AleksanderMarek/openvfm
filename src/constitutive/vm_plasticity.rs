@@ -1,5 +1,5 @@
-use crate::constitutive::IdentifiableModel;
 use crate::constitutive::hardening::Hardening;
+use crate::constitutive::{IdentifiableModel, Memory, Unloading};
 use crate::models::{StrainInput, Stress, TimeSeries};
 use ndarray::Array2;
 
@@ -25,6 +25,7 @@ pub struct VMPlasticity {
     d66: f64,
     // Precomputed shear modulus G = E / (2*(1+ν))
     shear_modulus: f64,
+    unloading: Unloading,
 }
 
 impl VMPlasticity {
@@ -50,7 +51,14 @@ impl VMPlasticity {
             d12,
             d66,
             shear_modulus,
+            unloading: Unloading::default(),
         }
+    }
+
+    /// How to treat elastic steps of yielding points.
+    pub fn with_unloading(mut self, unloading: Unloading) -> Self {
+        self.unloading = unloading;
+        self
     }
 
     /// Convenience constructor for linear hardening (backward compatibility).
@@ -181,12 +189,16 @@ impl VMPlasticity {
             let mut s11 = 0.0;
             let mut s22 = 0.0;
             let mut s12 = 0.0;
+            let mut memory = Memory::new(self.unloading);
             for t in 0..ntime {
-                let (de11, de22, de12) = incr_history[t];
+                let peeq = peeq_map[[y, x]];
+                let increment = memory.increment(incr_history[t], |de| {
+                    self.yields(&self.trial_stress(&(s11, s22, s12), &de), peeq)
+                });
 
                 // Radial return: compute stress and update PEEQ
                 let ((s11_new, s22_new, s12_new), new_peeq) =
-                    self.radial_return(&(s11, s22, s12), &(de11, de22, de12), &peeq_map[[y, x]]);
+                    self.radial_return(&(s11, s22, s12), &increment, &peeq);
 
                 // Update stress for next iteration
                 s11 = s11_new;
@@ -197,6 +209,7 @@ impl VMPlasticity {
                 peeq_map[[y, x]] = new_peeq;
 
                 // Store stress at this point and time
+                let (s11, s22, s12) = memory.report((s11, s22, s12));
                 stress_ts.at_time_mut(t).set_point(y, x, s11, s22, s12);
             }
         }
@@ -356,45 +369,43 @@ impl VMPlasticity {
         strain_incr: &(f64, f64, f64),
         previous_peeq: &f64,
     ) -> ((f64, f64, f64), f64) {
-        // Use precomputed elasticity matrix components (computed once in new())
-        let d11 = self.d11;
-        let d12 = self.d12;
-        let d66 = self.d66;
-
-        // Step 1: Elastic predictor
-        // σ_trial = σ_prev + D·Δε
-        // In Voigt notation: [σ11, σ22, σ12] = [σ11_prev, σ22_prev, σ12_prev] + D·[Δε11, Δε22, 2Δε12]
-        let (s11_prev, s22_prev, s12_prev) = previous_stress;
-        let (de11, de22, de12) = strain_incr;
-
-        let s11_trial = s11_prev + d11 * de11 + d12 * de22;
-        let s22_trial = s22_prev + d12 * de11 + d11 * de22;
-        let s12_trial = s12_prev + d66 * (2.0 * de12); // Note: engineering shear strain is 2*ε12
-
-        // Step 2: Compute equivalent stress squared (von Mises)
-        // σ_eq² = 1/3 * (σ11² + σ22² - σ11*σ22 + 3*σ12²)
-        // We compute squared first to avoid sqrt in the common elastic case
-        let sigma_eq_squared = 1.0 / 3.0
-            * (s11_trial * s11_trial + s22_trial * s22_trial - s11_trial * s22_trial
-                + 3.0 * s12_trial * s12_trial);
-
-        // Step 3: Compute yield stress using the hardening law
-        // The exact formula depends on which hardening implementation is used
-        let (y, _dydpeeq) = self.hardening(*previous_peeq);
-
-        // Step 4: Check yield criterion (compare squared values to avoid sqrt)
-        // Yield criterion: σ_eq² > (1/3) * Y²
-        let yield_threshold_squared = (1.0 / 3.0) * y * y;
-        let is_yielding = sigma_eq_squared > yield_threshold_squared;
-
-        if !is_yielding {
+        let trial = self.trial_stress(previous_stress, strain_incr);
+        if !self.yields(&trial, *previous_peeq) {
             // Elastic: trial stress is final stress, PEEQ unchanged
-            ((s11_trial, s22_trial, s12_trial), *previous_peeq)
+            (trial, *previous_peeq)
         } else {
             // Plastic: Newton-Raphson radial return algorithm
             // Solve for plastic multiplier λ such that yield function f = 0
-            self.newton_raphson_return((s11_trial, s22_trial, s12_trial), *previous_peeq)
+            self.newton_raphson_return(trial, *previous_peeq)
         }
+    }
+
+    /// Elastic predictor `σ_trial = σ_prev + D·Δε`. In Voigt notation:
+    /// `[σ11, σ22, σ12] = [σ11_prev, σ22_prev, σ12_prev] + D·[Δε11, Δε22, 2Δε12]`
+    fn trial_stress(
+        &self,
+        previous_stress: &(f64, f64, f64),
+        strain_incr: &(f64, f64, f64),
+    ) -> (f64, f64, f64) {
+        // Use precomputed elasticity matrix components (computed once in new())
+        let (d11, d12, d66) = (self.d11, self.d12, self.d66);
+        let (s11_prev, s22_prev, s12_prev) = previous_stress;
+        let (de11, de22, de12) = strain_incr;
+        (
+            s11_prev + d11 * de11 + d12 * de22,
+            s22_prev + d12 * de11 + d11 * de22,
+            s12_prev + d66 * (2.0 * de12), // Note: engineering shear strain is 2*ε12
+        )
+    }
+
+    /// Whether a trial stress lies outside the yield surface.
+    fn yields(&self, trial: &(f64, f64, f64), previous_peeq: f64) -> bool {
+        let &(s11, s22, s12) = trial;
+        // σ_eq² = 1/3 * (σ11² + σ22² - σ11*σ22 + 3*σ12²)
+        // Squared values are compared to avoid the square root.
+        let sigma_eq_squared = 1.0 / 3.0 * (s11 * s11 + s22 * s22 - s11 * s22 + 3.0 * s12 * s12);
+        let (y, _dydpeeq) = self.hardening(previous_peeq);
+        sigma_eq_squared > (1.0 / 3.0) * y * y
     }
 }
 

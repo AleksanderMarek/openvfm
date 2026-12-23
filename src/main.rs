@@ -14,7 +14,8 @@ use vfm_rust::displacement::{
 };
 use vfm_rust::fast::{
     Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
-    SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
+    SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, Unloading,
+    UnloadingCount, UpdateRule,
 };
 use vfm_rust::kinematics;
 use vfm_rust::loaders::LoadError;
@@ -43,6 +44,13 @@ Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
                   else small]
   --fields F      virtual fields: uniform, or sensitivity-based from the total or
                   incremental stress sensitivity [default: uniform]
+  --unloading U   where a point which yielded in the previous step is elastic in
+                  this one, mostly by noise: none, take the measured strain as it
+                  is; hold, report the stress of the previous step, once;
+                  extrapolate, repeat the previous strain increment;
+                  hold-until-yield, report the stress of the last plastic step
+                  until the point yields again. All but none are wrong where the
+                  specimen really unloads [default: none]
   --youngs-modulus E
                   in MPa [default: that of the dataset: 205000 for
                   exact_linear, 200500 for those from images or CalculiX]
@@ -165,6 +173,7 @@ struct Options {
     /// Settings of the sensitivity-based fields; `kind` there is not used.
     sensitivity: SensitivityOptions,
     update: UpdateRule,
+    unloading: Unloading,
     starts: Vec<LinearHardeningParams>,
     /// 0 lets rayon choose.
     threads: usize,
@@ -306,6 +315,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
     let mut kind = None;
     let mut sensitivity = SensitivityOptions::default();
     let mut update = UpdateRule::SELECTIVE;
+    let mut unloading = Unloading::default();
     // A setting of the sensitivity-based fields which was given.
     let mut sensitivity_setting = None;
     let mut starts = Vec::new();
@@ -332,6 +342,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--dx" => sensitivity.perturbation = parse_number(&value()?)?,
             "--scale-fraction" => sensitivity.scaling_fraction = parse_number(&value()?)?,
             "--update" => update = parse_update(&value()?)?,
+            "--unloading" => unloading = parse_unloading(&value()?)?,
             "--start" => starts.push(parse_start(&value()?)?),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
@@ -358,6 +369,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
         kind,
         sensitivity,
         update,
+        unloading,
         starts,
         threads,
         repeats,
@@ -458,6 +470,19 @@ fn parse_fields(text: &str) -> Result<Option<SensitivityKind>, String> {
         "incremental" => Ok(Some(SensitivityKind::Incremental)),
         _ => Err(format!(
             "unknown virtual fields '{text}': use uniform, total or incremental"
+        )),
+    }
+}
+
+fn parse_unloading(text: &str) -> Result<Unloading, String> {
+    match text {
+        "none" => Ok(Unloading::Elastic),
+        "hold" => Ok(Unloading::Hold),
+        "extrapolate" => Ok(Unloading::Extrapolate),
+        "hold-until-yield" => Ok(Unloading::HoldUntilYield),
+        _ => Err(format!(
+            "unknown treatment of unloading '{text}': use none, hold, extrapolate or \
+             hold-until-yield"
         )),
     }
 }
@@ -829,6 +854,20 @@ fn print_noise(raw: &Raw, modes: &ModesFound, y0: Option<f64>, elasticity: Elast
     }
 }
 
+/// How many point-steps `--unloading` is about.
+fn print_unloading(count: UnloadingCount) {
+    let part = |n: usize| 100.0 * n as f64 / count.plastic.max(1) as f64;
+    println!(
+        "\nelastic right after a plastic step: {} point-steps, {:.2}% of the {} plastic ones \
+         (elastic at any time after yield: {}, {:.2}%)",
+        count.unloading,
+        part(count.unloading),
+        count.plastic,
+        count.elastic_after_yield,
+        part(count.elastic_after_yield),
+    );
+}
+
 fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     let repeats = options.repeats;
     let source = &options.source;
@@ -842,7 +881,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     let loaded = read(source, formulation, repeats)?;
     let input = &loaded.input;
     let prepared = time(repeats, || prepare(elasticity, input))?;
-    let problem = prepared.result;
+    let problem = prepared.result.with_unloading(options.unloading);
 
     let description = match source {
         Source::Prepared(dataset) => Some(dataset.description),
@@ -900,7 +939,8 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
                 settings.elements, settings.perturbation, settings.scaling_fraction, options.update,
             );
             println!("SSR is scaled, so it has no unit");
-            Some((prepare(elasticity, input)?, mesh.result))
+            let problem = prepare(elasticity, input)?.with_unloading(options.unloading);
+            Some((problem, mesh.result))
         }
         None => {
             println!("virtual fields: uniform; SSR in N^2");
@@ -908,8 +948,12 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         }
     };
 
+    if options.unloading != Unloading::Elastic {
+        println!("elastic steps after plastic ones: {:?}", options.unloading);
+    }
+
     print_header(truth);
-    let mut found_y0 = None;
+    let mut found = None;
     for &start in &options.starts {
         let lm = LmOptions::default();
         let fit = match &mut sensitivity {
@@ -920,13 +964,16 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         };
         print_row(start, &fit.result, truth, (fit.min, fit.median));
         if fit.result.converged {
-            found_y0 = found_y0.or(Some(fit.result.params.y0));
+            found = found.or(Some(fit.result.params));
         }
     }
-    if let (Source::Displacements(raw), Some((found, _))) = (source, &loaded.fields)
-        && let Some(modes) = &found.modes
+    if let Some(params) = found {
+        print_unloading(problem.count_unloading(params)?);
+    }
+    if let (Source::Displacements(raw), Some((fields, _))) = (source, &loaded.fields)
+        && let Some(modes) = &fields.modes
     {
-        print_noise(raw, modes, found_y0, elasticity);
+        print_noise(raw, modes, found.map(|p| p.y0), elasticity);
     }
     println!("\n{:<18}{:>11}{:>11}", "", "min ms", "median ms");
     println!(
@@ -951,6 +998,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     {
         let mut history = StressHistory::for_strain(problem.strain());
         FastVonMises::new(elasticity, dataset.truth)?
+            .with_unloading(options.unloading)
             .stress_into(problem.strain(), &mut history)?;
         let errors = stress_errors(&history.to_time_series(problem.strain()), &expected)?;
         println!("\nstress at the true parameters against FE, MPa");
@@ -1005,7 +1053,8 @@ fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
             elasticity.poisson_ratio,
             start.y0,
             start.h,
-        );
+        )
+        .with_unloading(options.unloading);
         let fit = time(1, || {
             optimizer.optimize(&mut model, &strain, &fields, coords, &input.force)
         })?;

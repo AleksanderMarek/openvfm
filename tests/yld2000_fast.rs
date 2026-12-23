@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 
 use ndarray::{Array2, s};
+use vfm_rust::constitutive::Unloading;
 use vfm_rust::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
@@ -557,4 +558,87 @@ fn rejects_what_it_cannot_solve() {
         problem.evaluate(params),
         Err(FastError::NotConverged)
     ));
+}
+
+/// Holding the stress of a point which stops yielding needs the kernel to know which
+/// steps are plastic. Here that comes from the plastic strain without treatment, after
+/// every number of steps.
+#[test]
+fn held_stress_is_the_last_plastic_one() {
+    const STEPS: usize = 30;
+    let mut seed = 7_u64;
+    let mut random = || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let shape = (20, 20);
+    let mut increments = TimeSeries {
+        time_steps: Vec::new(),
+        shape,
+    };
+    for _ in 0..STEPS {
+        let mut step = Tensor2D::new(shape.0, shape.1);
+        for y in 0..shape.0 {
+            for x in 0..shape.1 {
+                // Loading along 2 with noise strong enough to unload now and then.
+                let mut value = |mean: f64| mean + 1.5e-3 * (random() - 0.5);
+                step.set_point(y, x, value(-1.2e-4), value(3e-4), value(5e-5));
+            }
+        }
+        increments.time_steps.push(step);
+    }
+    let packed = PackedStrain::from_increments(&increments).unwrap();
+
+    for backend in backends() {
+        let model = |unloading| {
+            FastModel::new(ELASTICITY, yld::<_, 6>(LUDWIK, SETS[0]))
+                .unwrap()
+                .with_backend(backend)
+                .with_unloading(unloading)
+        };
+        let stress = |unloading| {
+            let mut out = StressHistory::for_strain(&packed);
+            model(unloading).stress_into(&packed, &mut out).unwrap();
+            out
+        };
+        let plain = stress(Unloading::Elastic);
+        let hold = stress(Unloading::Hold);
+        let until = stress(Unloading::HoldUntilYield);
+        let plastic_strain: Vec<_> = (1..=STEPS)
+            .map(|n| {
+                let first = TimeSeries {
+                    time_steps: increments.time_steps[..n].to_vec(),
+                    shape,
+                };
+                let packed = PackedStrain::from_increments(&first).unwrap();
+                model(Unloading::Elastic).plastic_strain(&packed)
+            })
+            .collect();
+
+        let mut held = 0;
+        for i in 0..packed.len() {
+            let mut before = 0.0;
+            let mut was_plastic = false;
+            let mut last_plastic = None;
+            for (t, now) in plastic_strain.iter().enumerate() {
+                let plastic = now[i] > before;
+                let stopped = was_plastic && !plastic;
+                if plastic {
+                    last_plastic = Some(plain.at(i, t));
+                }
+                held += usize::from(stopped);
+                let expected = plain.at(i, if stopped { t - 1 } else { t });
+                assert_eq!(hold.at(i, t), expected, "{backend:?}, point {i}, step {t}");
+                let expected = last_plastic.unwrap_or(plain.at(i, t));
+                assert_eq!(until.at(i, t), expected, "{backend:?}, point {i}, step {t}");
+                was_plastic = plastic;
+                before = now[i];
+            }
+        }
+        let count = model(Unloading::Elastic).count_unloading(&packed);
+        println!("{backend:?}: {held} held, {count:?}");
+        assert!(held > 1000 && held == count.unloading);
+    }
 }

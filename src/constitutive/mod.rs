@@ -12,14 +12,18 @@
 // (LinearElastic, NonlinearElastic, Plastic, etc.), each in their own file.
 
 use crate::models::{StrainInput, Stress};
+use unloading::{Memory, Tensor};
 
 // Re-export the trait so users can do: use constitutive::ConstitutiveModel;
 
 // Declare submodules - each implementation gets its own file
 pub mod hardening;
 pub mod hill_plasticity;
+mod unloading;
 pub mod vm_plasticity;
 pub mod yld2000;
+
+pub use unloading::Unloading;
 
 /// Trait defining the interface for constitutive models.
 ///

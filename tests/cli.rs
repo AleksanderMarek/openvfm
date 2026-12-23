@@ -222,6 +222,7 @@ fn bad_input_is_an_error_without_a_panic() {
         (["--poisson-ratio", "0.5"], "Poisson's ratio"),
         (["--method", "cubic"], "unknown method"),
         (["--modes", "0"], "modes must be"),
+        (["--unloading", "yes"], "unknown treatment of unloading"),
         (["--modes", "7"], "number of modes"),
         (["--modes", "auto"], "at least 20 load steps"),
         (["--unloaded", "no_such_folder"], "no_such_folder"),
@@ -259,6 +260,21 @@ fn bad_input_is_an_error_without_a_panic() {
     fails(&with(&[]), "differ in shape");
     fs::remove_file(file("X.csv")).unwrap();
     fails(&with(&[]), "X.csv");
+}
+
+/// The folder loads without noise, so no option has anything to do.
+#[test]
+fn every_treatment_of_unloading_is_accepted_and_counts() {
+    let folder = Folder::new("unloading");
+    let mut args = vec![folder.path(), "--smoothing", "none"];
+    args.extend(MATERIAL);
+    let expected = fit(&args);
+    assert!(output(&args).contains("elastic right after a plastic step: 0 point-steps"));
+    for option in ["none", "hold", "extrapolate", "hold-until-yield"] {
+        let mut args = args.clone();
+        args.extend(["--unloading", option]);
+        assert_eq!(fit(&args), expected);
+    }
 }
 
 /// Values of `examples/dic_study.rs` and `tests/displacement.rs`, in

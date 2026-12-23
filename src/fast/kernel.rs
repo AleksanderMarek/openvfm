@@ -33,6 +33,8 @@ use std::fmt::Debug;
 
 use super::layout::{BLOCK, NC, Stored, Turn};
 use super::simd::{Simd, SimdTask};
+use super::unloading::Memory;
+use crate::constitutive::Unloading;
 
 pub(crate) const SQRT_3: f64 = 1.732_050_807_568_877_2;
 
@@ -74,6 +76,8 @@ pub trait MaterialVectors<S: Simd>: Copy {
     fn start(&self) -> (Self::State, Self::Derivatives);
     /// Advance by one strain increment. With `JAC`, also advance the derivatives.
     fn step<const JAC: bool>(&self, st: &mut Self::State, d: &mut Self::Derivatives, de: [S; NC]);
+    /// Whether [`step`](Self::step) would return to the yield surface.
+    fn yields(&self, st: &Self::State, de: [S; NC]) -> S::Mask;
     /// `(a, b, c)`
     fn stress(&self, st: &Self::State) -> [S; NC];
     fn plastic_strain(&self, st: &Self::State) -> S;
@@ -193,6 +197,17 @@ impl<S: Simd> MaterialVectors<S> for Splat<S> {
     #[inline(always)]
     fn start(&self) -> (State<S>, [State<S>; NP]) {
         (State::zero(), [State::zero(); NP])
+    }
+
+    #[inline(always)]
+    fn yields(&self, st: &State<S>, de: [S; NC]) -> S::Mask {
+        // The arithmetic of `step`, for the same answer.
+        let a = self.stiff[0].mul_add(de[0], st.s[0]);
+        let b = self.stiff[1].mul_add(de[1], st.s[1]);
+        let c = self.stiff[2].mul_add(de[2], st.s[2]);
+        let q2 = a * a + b.mul_add(b, c * c);
+        let y = self.h.mul_add(st.p, self.y0);
+        q2.gt(y * y)
     }
 
     #[inline(always)]
@@ -325,21 +340,23 @@ impl<S: Simd> MaterialVectors<S> for Splat<S> {
 }
 
 #[inline(always)]
-unsafe fn load3<S: Simd>(p: *const Stored) -> [S; NC] {
+pub(super) unsafe fn load3<S: Simd>(p: *const Stored) -> [S; NC] {
     unsafe { [load(p), load(p.add(BLOCK)), load(p.add(2 * BLOCK))] }
 }
 
-/// Writes the stress history of a run of whole blocks, in specimen axes.
-pub(crate) struct StressTask<'a, M> {
+/// Writes the reported stress history of a run of whole blocks, in specimen axes.
+/// `TREAT` says whether to look at `unloading`; without it, it must be `Elastic`.
+pub(crate) struct StressTask<'a, M, const TREAT: bool> {
     pub material: M,
     pub ntime: usize,
+    pub unloading: Unloading,
     /// Axes of `strain`, see [`PackedStrain`](super::PackedStrain).
     pub turn: Option<Turn>,
     pub strain: &'a [Stored],
     pub out: &'a mut [f64],
 }
 
-impl<M: Material> SimdTask for StressTask<'_, M> {
+impl<M: Material, const TREAT: bool> SimdTask for StressTask<'_, M, TREAT> {
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
         // SAFETY: as for this function.
@@ -352,7 +369,7 @@ impl<M: Material> SimdTask for StressTask<'_, M> {
     }
 }
 
-impl<M: Material> StressTask<'_, M> {
+impl<M: Material, const TREAT: bool> StressTask<'_, M, TREAT> {
     /// # Safety
     /// As for [`SimdTask::run`].
     #[inline(always)]
@@ -366,16 +383,20 @@ impl<M: Material> StressTask<'_, M> {
         for (strain, out) in blocks.zip(self.out.chunks_exact_mut(block_len)) {
             let (start, mut unused) = k.start();
             let mut state = [start; MAX_VECS];
+            let mut memory = [Memory::new(self.unloading); MAX_VECS];
             for (de, out) in strain
                 .chunks_exact(step_len)
                 .zip(out.chunks_exact_mut(step_len))
             {
                 for (g, st) in state[..BLOCK / S::LANES].iter_mut().enumerate() {
+                    let memory = &mut memory[g];
                     let at = g * S::LANES;
                     // SAFETY: at + LANES <= BLOCK, and both slices hold 3 BLOCK.
                     unsafe {
-                        k.step::<false>(st, &mut unused, load3(de.as_ptr().add(at)));
-                        let [a, mut b, mut c] = k.stress(st);
+                        let de = load3(de.as_ptr().add(at));
+                        let de = memory.increment::<TREAT, _>(&k, st, de);
+                        k.step::<false>(st, &mut unused, de);
+                        let [a, mut b, mut c] = memory.report::<TREAT>(k.stress(st));
                         if TURN {
                             (b, c) = (
                                 b.mul_add(cos, c * sin),
@@ -394,15 +415,16 @@ impl<M: Material> StressTask<'_, M> {
 }
 
 /// Writes the plastic strain after the last load step, for a run of whole blocks.
-pub(crate) struct PlasticStrainTask<'a, M> {
+pub(crate) struct PlasticStrainTask<'a, M, const TREAT: bool> {
     pub material: M,
     pub ntime: usize,
+    pub unloading: Unloading,
     pub strain: &'a [Stored],
     /// `[block][point]`
     pub out: &'a mut [f64],
 }
 
-impl<M: Material> SimdTask for PlasticStrainTask<'_, M> {
+impl<M: Material, const TREAT: bool> SimdTask for PlasticStrainTask<'_, M, TREAT> {
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
         let k = self.material.splat::<S>();
@@ -411,9 +433,11 @@ impl<M: Material> SimdTask for PlasticStrainTask<'_, M> {
         for (strain, out) in blocks.zip(self.out.chunks_exact_mut(BLOCK)) {
             for at in (0..BLOCK).step_by(S::LANES) {
                 let (mut state, mut unused) = k.start();
+                let mut memory = Memory::new(self.unloading);
                 for de in strain.chunks_exact(step_len) {
                     // SAFETY: at + LANES <= BLOCK, and the slice holds 3 BLOCK.
                     let de = unsafe { load3(de.as_ptr().add(at)) };
+                    let de = memory.increment::<TREAT, _>(&k, &state, de);
                     k.step::<false>(&mut state, &mut unused, de);
                 }
                 // SAFETY: at + LANES <= BLOCK, the length of `out`.
@@ -427,10 +451,11 @@ impl<M: Material> SimdTask for PlasticStrainTask<'_, M> {
 ///
 /// `out` is `[time][field][work, derivatives...]`, with one derivative for each
 /// parameter of the kernel. They are left at zero unless `JAC`. With `VOL`, stress is
-/// multiplied by the elastic volume change.
-pub(crate) struct WorkTask<'a, M, const JAC: bool, const VOL: bool> {
+/// multiplied by the elastic volume change. `TREAT` is as for [`StressTask`].
+pub(crate) struct WorkTask<'a, M, const JAC: bool, const VOL: bool, const TREAT: bool> {
     pub material: M,
     pub ntime: usize,
+    pub unloading: Unloading,
     pub nfields: usize,
     /// Time steps of `weights`: 1 if they are constant, otherwise `ntime`.
     pub weight_steps: usize,
@@ -439,7 +464,9 @@ pub(crate) struct WorkTask<'a, M, const JAC: bool, const VOL: bool> {
     pub out: &'a mut [f64],
 }
 
-impl<M: Material, const JAC: bool, const VOL: bool> SimdTask for WorkTask<'_, M, JAC, VOL> {
+impl<M: Material, const JAC: bool, const VOL: bool, const TREAT: bool> SimdTask
+    for WorkTask<'_, M, JAC, VOL, TREAT>
+{
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
         let k = self.material.splat::<S>();
@@ -465,6 +492,7 @@ impl<M: Material, const JAC: bool, const VOL: bool> SimdTask for WorkTask<'_, M,
             let (start, start_derivatives) = k.start();
             let mut state = [start; MAX_VECS];
             let mut deriv = [start_derivatives; MAX_VECS];
+            let mut memory = [Memory::new(self.unloading); MAX_VECS];
             for (t, (de, acc)) in strain
                 .chunks_exact(step_len)
                 .zip(acc.chunks_exact_mut(sums_len))
@@ -473,10 +501,13 @@ impl<M: Material, const JAC: bool, const VOL: bool> SimdTask for WorkTask<'_, M,
                 let weights = &weights[t * stride..][..weights_len];
                 let vecs = state.iter_mut().zip(&mut deriv).take(BLOCK / S::LANES);
                 for (g, (st, d)) in vecs.enumerate() {
+                    let memory = &mut memory[g];
                     let at = g * S::LANES;
                     // SAFETY: at + LANES <= BLOCK, and each slice holds 3 BLOCK.
-                    unsafe { k.step::<JAC>(st, d, load3(de.as_ptr().add(at))) };
-                    let stress = k.values(st);
+                    let de = unsafe { load3(de.as_ptr().add(at)) };
+                    let de = memory.increment::<TREAT, _>(&k, st, de);
+                    k.step::<JAC>(st, d, de);
+                    let stress = memory.report::<TREAT>(k.values(st));
                     // J, and the derivatives of ln J.
                     let mut volume = zero;
                     let mut dvolume = [zero; MAX_PARAMS];

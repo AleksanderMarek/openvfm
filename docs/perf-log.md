@@ -527,6 +527,75 @@ Load steps split by linear interpolation of the strain, 20 microstrain, 10 draws
 
 Not shown: that the same holds when fields are updated during the fit, on real load histories with finer steps, or for large deformation.
 
+## Tables 2 and 3 of the 2017 paper, and why the ranking of the fields differs
+
+2026-12-23. `cargo run --release --example paper_2017 -- tables|reset 30|changes` (4.5 min, 29 min, 9 min on 4 threads). Marek, Davis and Pierron 2017, linear hardening: 150 microstrain of white noise on strain, 30 draws, incremental sensitivity, dX = 0.05, mesh 7 x 7. White noise is for comparison with the paper only.
+
+**Result.** Table 3 comes out within 0.004 in Y0 and 0.012 in H if the stress update loses the plastic strain of a point whenever noise makes one of its steps elastic. Without that loss sensitivity-based fields still beat the uniform one, by less. In our noise study incremental fields lose because they are scaled by 30% of the internal work values; the paper used 15%.
+
+### Specimen
+
+```sh
+uv run --project scripts/fe scripts/fe/specimen.py --shape paper-2017 --output <scratch> \
+    --exact data/paper_2017_linear --points 150,150 --centroids --small-strain --clamped \
+    --steps 100 --thickness 0.2 --e 199000 --nu 0.32 --y0 297.5 --h 3170 \
+    --size 0.27 --size-at-cuts 0.2 --substeps 1 --threads 4
+```
+
+- CalculiX without geometric nonlinearity, 13996 CPS8R (paper: 12120 CPS8), 25 min. Strain is linear between element centroids, as with `griddata`. 17880 points.
+- Inferred from the force curve, as the paper does not say: thickness 0.2 mm, and both ends held along x. Force at 0.039 and 0.060 mm is 1011.1 and 1088.4 N (paper 1011 and 1085), at 0.3 mm 1319 N. With only the bottom held along x it is 3% too low before yield.
+- Mean e22 increment after yielding (steps 15 to 100): 178 microstrain (paper: 165).
+- Without noise (Table 2), Y0 and H relative to the truth: uniform 0.999, 1.002 (paper 1.003, 0.994); incremental 0.998, 1.005 (paper 1.000, 1.001); total 0.999, 1.001.
+
+### Table 3
+
+Relative to the truth, Y0 / H. "Reset": plastic strain set to zero by an elastic step.
+
+| Steps | Fields | Paper | Reset | Correct stress |
+|---|---|---|---|---|
+| 100 | uniform | 1.137 / 0 | 1.135 / 0 | 1.040 / 0.924 |
+| 50 | uniform | 1.013 / 1.346 | 1.009 / 1.334 | 1.026 / 0.907 |
+| 33 | uniform | 1.022 / 0.967 | 1.019 / 0.967 | 1.020 / 0.919 |
+| 25 | uniform | 1.019 / 0.944 | 1.016 / 0.948 | 1.016 / 0.933 |
+| 100 | incremental | 1.037 / 1.254 ± 13% | 1.034 / 1.243 ± 3% | 1.031 / 0.959 |
+| 50 | incremental | 1.022 / 0.999 | 1.019 / 1.006 | 1.021 / 0.927 |
+| 33 | incremental | 1.014 / 0.994 | 1.012 / 0.993 | 1.013 / 0.957 |
+| 25 | incremental | 1.012 / 0.978 | 1.010 / 0.978 | 1.011 / 0.965 |
+| 100 | total | | 1.139 / 0 | 1.037 / 0.938 |
+| 50 | total | | 1.010 / 1.266 | 1.023 / 0.933 |
+| 33 | total | | 1.016 / 0.975 | 1.017 / 0.945 |
+| 25 | total | | 1.013 / 0.965 | 1.013 / 0.957 |
+
+- Coefficients of variation not shown are at most 0.04% in Y0 (0.07% for incremental at 100 steps) and 0.54% in H. With the correct stress all fits converged, and six starts on the exact data and on two draws agree within 2e-6. With the reset 8 of 30 incremental fits at 100 steps did not settle to 0.1% and are left out.
+- **The reset is inferred, not seen.** The code of 2017 is not here. `reference/matlab/vonMises.m` is correct, and has a line with the comment "Carry on PEEQ from previous time step (for elastic unloading)"; without that line it would reset. Exact data do not show the fault, since nothing unloads. With noise 13% of all point-steps at 100 load steps unload, hardening is lost each time, and H has no effect: the flat valley of Fig. 11d.
+- Two other readings of the paper matter. (1) Noise on the engineering shear which Abaqus gives, so 75 microstrain on tensor shear; chosen on the uniform field alone, where 150 gives H 0.946 and 0.924 at 33 and 25 steps. (2) The "15 highest values" of 100 steps as 15% of any number of steps; always 15 values give incremental H of 0.900, 0.934 and 0.932 at 50, 33 and 25 steps.
+- The reset hurts uniform and total fields most, as they use all steps after yielding. That exaggerated the advantage of incremental fields at 100 and 50 steps, and may be why the paper found that total sensitivity "failed to accurately identify the parameters".
+
+### One change at a time, correct stress, 10 draws
+
+Y0 / H relative to the truth. First column: the test of the paper at 50 steps. Second: our noise study, 200 microstrain, dX = 0.15, mesh 10 x 10, scaled by 30%.
+
+| Incremental fields | Paper's test | `exact_linear` |
+|---|---|---|
+| (uniform field, for comparison) | 1.026 / 0.907 | 1.074 / 0.772 |
+| scaled by the largest value | 1.013 / 0.990 | 1.036 / 0.958 |
+| scaled by 10% | 1.018 / 0.948 | 1.048 / 0.869 |
+| scaled by 15% | **1.021 / 0.927** | 1.057 / 0.807 |
+| scaled by 30% | 1.029 / 0.869 | **1.077 / 0.666** |
+| scaled by 100% | 1.035 / 0.825 | 1.090 / 0.576 |
+| dX 0.05 | base | 1.075 / 0.683 |
+| dX 0.15 | 1.021 / 0.931 | base |
+| mesh 7 x 7 | base | 1.078 / 0.673 |
+| mesh 10 x 10 | 1.021 / 0.928 | base |
+| fields and scale computed again at every evaluation | 1.022 / 0.925 | 1.078 / 0.662 |
+
+- **The scale decides the ranking on both specimens**; nothing else tried does. Noise level and shear noise move all fields together.
+- Likely reason: incremental sensitivity to Y0 gives work in a few steps only. A mean over more steps than that is small, so the Y0 field gets a large weight, and with it the noise in all later steps. Total fields hardly react (H 0.823 to 0.848 on `exact_linear`), nor does anything without noise.
+- Total fields beat the uniform one everywhere here, whatever the scale. With incremental fields the result depends on a parameter with no physical argument behind it.
+- Smaller shares are better in both tests, down to the largest value alone. Both have white noise and linear hardening, so this is not yet a reason to change the default of 30%.
+- Updating the fields inside the cost function (equation 8 read literally) hardly changes the result, but has a false minimum with H about 5 times too high from some starts, on exact data too.
+- Excluded as cause of the 0 and 1.346 in the paper: number of steps, live fields, starts and bounds, and options 1 and 2 of `vonMises.m` for elastic unloading (tried in a separate program: uniform H of 0.86 and 0.92 at 100 and 50 steps with option 1, 0.59 and 0.84 with option 2, two draws, noise on tensor shear).
+
 ## Hill48 in the fast path
 
 `src/fast/hill.rs` (theory in its header), with linear, Swift and Ludwik hardening. Everything here comes from `cargo run --release --example hill48 -- bench | study 30 20 | real 16` and `tests/hill_fast.rs`.
@@ -843,6 +912,109 @@ Without modes in time, the linear fit has a smaller error in H than the Gaussian
 - The width suggested from the noise is 2.0, the least the rule gives, for all four datasets from displacements. The noise it sees is only that which changes between load steps.
 - F and areas: 11 to 14 ms minimum on 4 threads, 50 steps.
 - Older tables were made with other defaults. For those on raw displacements add `--method gaussian` (implied by `--window` and `--smoothing none`); where they used `--method linear` without `--modes`, add `--modes auto`; for E = 205000 on the image datasets add `--youngs-modulus 205000`. `dic_study` and `bench_fast` keep 205000.
+
+## Spurious elastic unloading
+
+2026-12-23. Noise can take a yielding point back inside the yield surface for a step. Options for a step which is elastic right after a plastic one, in `src/constitutive/unloading.rs` and `--unloading`; sensitivity-based fields use the same one for the reference and the perturbed stress:
+
+- `none` (MATLAB 0, default): take the strain as measured.
+- `hold` (MATLAB 1): report the stress of the previous step. The state follows the elastic step, and a second elastic step in a row is reported as it is.
+- `extrapolate` (MATLAB 2): repeat the previous strain increment, once. The measured one is lost.
+- `hold-until-yield` (new): as `hold`, but report the last plastic stress until the point yields again. Dropping the increments from the state as well was tried and removed: worse with strong noise and noisier between draws, and about the same with the default smoothing.
+
+**Result: it helps a lot with strong noise, and little with the noise left after the default plane fit. It is wrong where the specimen really unloads.** For uniform and total fields, with all modes in time, `hold-until-yield` removes most of the noise bias and `hold` a third to a half; incremental fields gain less. `extrapolate` is unreliable.
+
+### White noise on strain
+
+`noise_study -- unloading 20 <microstrain>`, `exact_linear`, error in % for Y0, H, mean of 20 draws. Standard deviations are at most 0.09 and 0.7, for `extrapolate` 0.2 and 1.3. Without noise there is no unloading and all options agree to every digit. "Elastic": steps right after a plastic one / all after first yield, in % of the plastic point-steps, at the true parameters.
+
+| Noise, steps | Elastic, % | Option | Uniform | Total | Incremental |
+|---|---|---|---|---|---|
+| 150, 50 | 5.3 / 12.4 | none | +4.3, -14.9 | +3.7, -10.8 | +4.6, -21.9 |
+| | | hold | +3.1, -8.3 | +2.7, -6.1 | +3.0, -11.1 (7) |
+| | | extrapolate | +5.0, -14.1 (2) | +4.8, -17.9 (5) | +3.4, -14.0 (6) |
+| | | hold-until-yield | +1.3, +0.6 (1) | +1.4, +1.2 | +2.6, -7.6 |
+| 150, every 2nd | 2.5 / 6.5 | none | +2.8, -10.5 | +2.2, -7.0 | +3.0, -15.0 |
+| | | hold | +2.0, -5.6 | +1.7, -3.8 | +2.2, -9.5 |
+| | | extrapolate | +2.3, -4.7 | +2.1, -5.5 | +2.3, -9.8 (1) |
+| | | hold-until-yield | +1.3, -2.7 | +1.1, -0.6 | +2.2, -8.5 |
+| 200, 50 | 8.0 / 17.3 | none | +7.4, -22.8 | +6.5, -17.2 | +7.8, -33.6 |
+| | | hold | +5.5, -14.8 | +4.9, -11.6 | +5.1, -18.5 (4) |
+| | | extrapolate | +9.0, -26.3 (7) | +8.7, -33.1 (4) | +6.1, -24.4 (12) |
+| | | hold-until-yield | +2.6, -0.4 (1) | +2.6, +0.6 | +4.2, -11.1 (2) |
+| 200, every 2nd | 3.5 / 8.7 | none | +5.0, -17.7 | +4.0, -12.1 | +5.2, -25.1 |
+| | | hold | +3.6, -9.4 | +3.0, -6.5 | +3.8, -16.3 (6) |
+| | | extrapolate | +4.3, -9.1 (1) | +3.7, -10.3 (1) | +4.0, -17.1 (4) |
+| | | hold-until-yield | +2.3, -4.5 | +2.0, -1.1 | +3.7, -14.5 (3) |
+
+In brackets: fits of 20 which did not converge, left out of the mean.
+
+### Images with independent noise
+
+`data/image_independent1..3`, E = 200500, large deformation, Y0 / H, mean of the three sets; truth 210 / 1600. "Clean" is `image_clean` with the same smoothing and no treatment: its errors are those of smoothing, so the distance to it is the effect of noise.
+
+| Smoothing | Elastic, % | Option | Uniform | Total | Incremental |
+|---|---|---|---|---|---|
+| 2.65, all modes (default) | 1.2 / 2.1 | none | 211.1 / 1544 | 210.3 / 1591 | 210.7 / 1494 |
+| | | hold | 210.7 / 1561 | 209.9 / 1607 | 210.4 / 1511 |
+| | | extrapolate | 210.4 / 1556 | 209.3 / 1615 | 210.2 / 1492 |
+| | | hold-until-yield | 210.4 / 1572 | 209.5 / 1622 | 210.3 / 1510 |
+| | | *clean* | 209.5 / 1584 | 209.1 / 1620 | 209.0 / 1599 |
+| 2.65, automatic modes | 0.2 / 0.5 | none | 210.1 / 1557 | 209.4 / 1607 | 210.2 / 1545 |
+| | | hold | 210.1 / 1558 | 209.3 / 1609 | 209.9 / 1563 |
+| | | extrapolate | 210.3 / 1570 | 209.1 / 1616 | 209.8 / 1572 |
+| | | hold-until-yield | 210.2 / 1555 | 209.2 / 1615 | 209.9 / 1558 |
+| | | *clean* | 209.5 / 1584 | 209.1 / 1620 | 209.1 / 1600 |
+| 1.5, all modes | 5.9 / 9.6 | none | 223.4 / 1224 | 220.8 / 1336 | 225.9 / 691 * |
+| | | hold | 220.0 / 1338 * | 217.9 / 1431 | 223.1 / 845 * |
+| | | extrapolate | 223.7 / 1133 | 221.2 / 1208 * | 224.1 / 819 * |
+| | | hold-until-yield | 216.7 / 1478 * | 215.2 / 1542 | 222.2 / 928 * |
+| | | *clean* | 210.4 / 1576 | 210.1 / 1590 | 210.6 / 1393 |
+| 1.5, automatic modes | 0.4 / 1.8 | none | 214.2 / 1378 | 212.1 / 1500 | 220.3 / 991 |
+| | | hold | 214.1 / 1384 | 212.0 / 1504 | 219.8 / 1015 |
+| | | extrapolate | 213.4 / 1423 | 211.3 / 1533 | 219.7 / 1016 * |
+| | | hold-until-yield | 213.4 / 1421 | 211.3 / 1533 | 219.8 / 1016 |
+| | | *clean* | 210.3 / 1574 | 210.0 / 1591 | 211.0 / 1391 |
+
+\* At least one of the three fits did not converge.
+
+- All three sets move the same way for `hold` and `hold-until-yield`; subtracting `image_independent_unloaded` from set 1 changes the level, not the comparison.
+- With the default smoothing the gain is 1 to 2% in H. For total fields `none` is 9 MPa low, `hold` 7 high and `hold-until-yield` 22 high: the treatment removes noise bias which had partly cancelled that of smoothing. Against the clean images it is an improvement.
+- A narrower fit with treatment does not beat the default width, so this does not replace smoothing.
+- Modes in time already remove most of the unloading, and leave little to treat.
+
+### Real unloading, and data without noise
+
+Y0 / H for uniform, total and incremental fields:
+
+| Data | none | hold | extrapolate | hold-until-yield |
+|---|---|---|---|---|
+| `full_data` (0.07 / 0.23% elastic) | 211.30 / 1491.6, 210.19 / 1536.5, 210.97 / 1471.4 | 211.30 / 1491.6, 210.18 / 1536.8, 211.00 / 1469.5 | 211.63 / 1489.3, 210.25 / 1535.5, 210.97 / 1469.6 | 211.51 / 1486.0, 210.14 / 1537.8, 211.00 / 1469.5 |
+| `fe_hole_notches_exact` (0.07 / 0.29%) | 210.06 / 1605.6, 210.10 / 1604.3, 210.11 / 1602.9 | 210.06 / 1606.0, 210.09 / 1604.4, 210.09 / 1604.0 | 209.93 / 1617.5, 209.98 / 1613.6, 209.97 / 1612.9 | 209.97 / 1616.4, 210.03 / 1612.9, 210.02 / 1612.2 |
+| `exact_linear` and five steps of elastic unloading to half the load, error in % | -0.01, -0.1; -0.01, 0.0; 0.00, 0.0 | +0.5, -6.7; +0.7, -7.1; 0.00, 0.0 | fails; fails; +2.2, -49.9 | fails; fails; 0.00, 0.0 |
+
+The unloading in `fe_hole_notches_exact` is real: the strain is exact, and some points stop flowing as the load moves elsewhere. `hold` is wrong for one step of each such event, `hold-until-yield` for all that follow.
+
+### Real test, `data/dn45`
+
+`hill48 -- unloading 8`: Ludwik, total fields, eight starts. 0.6% of the plastic point-steps are followed by an elastic one, 0.8% with all later ones.
+
+| Option | Y0 | K | n | s22 | s33 | s12 | RMS, N | Starts ending there |
+|---|---|---|---|---|---|---|---|---|
+| none | 172.2 | 530.0 | 0.511 | 171.5 | 185.8 | 103.6 | 143.7 | 8 / 8 |
+| hold | 172.1 | 528.9 | 0.509 | 171.3 | 185.6 | 103.5 | 144.2 | 8 / 8 |
+| extrapolate | 172.6 | 534.8 | 0.509 | 171.3 | 185.3 | 103.1 | 143.8 | 2 / 8 |
+| hold-until-yield | 172.0 | 528.6 | 0.509 | 171.3 | 185.6 | 103.5 | 144.2 | 8 / 8 |
+
+No change above 1%, and the residual does not favour any. The truth is unknown.
+
+### Notes
+
+- **The residuals jump** with the parameters for every option but `none`, as soon as a point stops yielding. Where all damped steps are refused, a fit counts as converged if the undamped step is below 1e-3 instead of 1e-6. Derivatives are exact between jumps: an elastic step leaves them unchanged, so a held stress has the present ones.
+- The command line always prints the number of elastic steps at the solution. Read it as a measure of noise.
+- MATLAB's option 2 does not rotate the previous stress to the current material frame, for any point. On `full_data`, where R turns by at most 0.28 degrees, that changes stress by 0.5 MPa on average and mean s22 by 0.06% at the last step. Here increments are in the material frame, so the question does not arise.
+- Fast and scalar stress agree within 3.4e-5 MPa on every option, material law and backend, on every third row and column of `exact_linear` with 200 microstrain (`tests/unloading.rs`).
+- Speed, 1 thread, `full_data`, large deformation, minimum in ms: evaluation 8.5 without and 9.4 with a treatment for von Mises, 33.3 and 33.3 to 33.7 for Hill48 with Ludwik; field updates within 2%. With `none`, old and new code alternated agree within 1% on the minimum of stress, evaluation and update, for both. Another job ran on the machine, so medians say little.
 
 ## Yld2000-2D in the fast path
 

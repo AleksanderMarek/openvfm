@@ -882,6 +882,17 @@ impl<S: Simd, L: Law, const A: usize> MaterialVectors<S> for Yld2000Vectors<S, L
     }
 
     #[inline(always)]
+    fn yields(&self, st: &Self::State, de: [S; NC]) -> S::Mask {
+        // The arithmetic of `step`, for the same answer.
+        let trial = [
+            self.stiff[0].mul_add(de[0], st.z[0]),
+            self.stiff[1].mul_add(de[1], st.z[1]),
+            self.stiff[2].mul_add(de[2], st.z[2]),
+        ];
+        self.value(&trial).gt(power::<S, A>(st.q))
+    }
+
+    #[inline(always)]
     fn stress(&self, st: &Self::State) -> [S; NC] {
         self.weights(st.z)
     }

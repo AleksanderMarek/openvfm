@@ -41,7 +41,8 @@ use super::kernel::{Material, StressTask, exp_small};
 use super::layout::{BLOCK, NC, Stored, Turn};
 use super::prepare::{Block, BlockMap, FieldSource, NG};
 use super::simd::{self, Backend, Simd, SimdTask};
-use super::{Bounds, FastError, Fit, LinearHardeningParams, LmOptions, Parameters};
+use super::unloading::with_treatment;
+use super::{Bounds, FastError, Fit, LinearHardeningParams, LmOptions, Parameters, Unloading};
 use crate::models::{Coords, Gradient2D, GradientSeries, VirtualGradient};
 use crate::vfs::mesh::{ElementGradient, Location, Moments, Target, VirtualMesh};
 
@@ -192,10 +193,11 @@ impl Task {
 /// Piola-Kirchhoff stress for large deformation.
 ///
 /// `NSTRESS` is one more than the number of parameters: the stress at the current
-/// ones, and with each of them perturbed.
-struct MomentTask<'a, M, const NSTRESS: usize> {
+/// ones, and with each of them perturbed. All treat elastic unloading in the same way.
+struct MomentTask<'a, M, const NSTRESS: usize, const TREAT: bool> {
     materials: [M; NSTRESS],
     ntime: usize,
+    unloading: Unloading,
     turn: Option<Turn>,
     task: &'a Task,
     strain: &'a [Stored],
@@ -207,7 +209,9 @@ struct MomentTask<'a, M, const NSTRESS: usize> {
     out: &'a mut [[Moments; NSTRESS]],
 }
 
-impl<M: Material, const NSTRESS: usize> SimdTask for MomentTask<'_, M, NSTRESS> {
+impl<M: Material, const NSTRESS: usize, const TREAT: bool> SimdTask
+    for MomentTask<'_, M, NSTRESS, TREAT>
+{
     #[inline(always)]
     unsafe fn run<S: Simd>(self) {
         let step_len = NC * BLOCK;
@@ -222,9 +226,10 @@ impl<M: Material, const NSTRESS: usize> SimdTask for MomentTask<'_, M, NSTRESS> 
                 .into_iter()
                 .zip(stress.chunks_exact_mut(block_len))
             {
-                let task = StressTask {
+                let task = StressTask::<_, TREAT> {
                     material,
                     ntime: self.ntime,
+                    unloading: self.unloading,
                     turn: self.turn,
                     strain,
                     out,
@@ -637,11 +642,12 @@ impl<M: Parameters> SensitivityFields<M> {
             .enumerate()
             .map(|(i, ((task, strain), area))| {
                 let mut out = vec![[Moments::default(); NSTRESS]; task.elements.len() * ntime];
-                simd::dispatch(
+                with_treatment!(problem.unloading, TREAT => simd::dispatch(
                     backend,
-                    MomentTask {
+                    MomentTask::<_, NSTRESS, TREAT> {
                         materials,
                         ntime,
+                        unloading: problem.unloading,
                         turn,
                         task,
                         strain,
@@ -651,7 +657,7 @@ impl<M: Parameters> SensitivityFields<M> {
                         volume_rate,
                         out: &mut out,
                     },
-                );
+                ));
                 out
             })
             .collect();
@@ -885,6 +891,10 @@ impl<M: Parameters> Objective<M> for Updating<'_, M> {
     /// small kinks. Refusing those steps would only build up damping.
     fn slack(&self) -> f64 {
         1e-8
+    }
+
+    fn jumps(&self) -> bool {
+        self.tests.iter().any(|(problem, _)| problem.jumps())
     }
 
     fn update(

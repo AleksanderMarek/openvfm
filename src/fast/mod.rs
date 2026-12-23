@@ -12,7 +12,8 @@
 //! - virtual work, and its derivatives with respect to the parameters, are summed on
 //!   the fly, so identification never stores a stress field;
 //! - `sensitivity`: virtual fields which follow the stress sensitivity, updated
-//!   during identification.
+//!   during identification;
+//! - `unloading`: what to do where noise unloads a yielding point, see [`Unloading`].
 //!
 //! The type of the parameters chooses the material model, see [`Parameters`]. Data do
 //! not depend on it, except for the angle of the rolling direction.
@@ -73,8 +74,10 @@ mod parameters;
 mod prepare;
 mod sensitivity;
 pub(crate) mod simd;
+mod unloading;
 mod yld2000;
 
+pub use crate::constitutive::Unloading;
 pub use crate::constitutive::hill_plasticity::YieldStresses;
 pub use identify::{Evaluation, Fit, LmOptions, Problem, identify_tests};
 pub use layout::{PackedStrain, PackedVirtualFields, StressHistory};
@@ -87,12 +90,14 @@ pub use sensitivity::{
     identify_tests_with_sensitivity,
 };
 pub use simd::Backend;
+pub use unloading::UnloadingCount;
 pub use yld2000::{Yld2000Law, Yld2000Params, Yld2000Rolling};
 
 use crate::vfs::MeshError;
 use kernel::{PlasticStrainTask, StressTask, WorkTask};
 use layout::{BLOCK, NC};
 use rayon::prelude::*;
+use unloading::{CountTask, with_treatment};
 
 /// Blocks handed to a thread at a time.
 const BLOCKS_PER_TASK: usize = 16;
@@ -172,6 +177,7 @@ pub struct FastModel<M: Parameters> {
     material: M::Material,
     backend: Backend,
     volume_change: bool,
+    unloading: Unloading,
 }
 
 /// Von Mises with linear hardening.
@@ -187,6 +193,7 @@ impl<M: Parameters> FastModel<M> {
             material: params.material(elasticity)?,
             backend: Backend::detect(),
             volume_change: false,
+            unloading: Unloading::default(),
         })
     }
 
@@ -200,6 +207,12 @@ impl<M: Parameters> FastModel<M> {
     /// volume change, as large deformation requires. Stress is not affected.
     pub fn with_volume_change(mut self, enabled: bool) -> Self {
         self.volume_change = enabled;
+        self
+    }
+
+    /// How to treat elastic steps of yielding points.
+    pub fn with_unloading(mut self, unloading: Unloading) -> Self {
+        self.unloading = unloading;
         self
     }
 
@@ -218,16 +231,17 @@ impl<M: Parameters> FastModel<M> {
             .par_chunks(task_len)
             .zip(out.data.par_chunks_mut(task_len))
             .for_each(|(strain_part, out)| {
-                simd::dispatch(
+                with_treatment!(self.unloading, TREAT => simd::dispatch(
                     self.backend,
-                    StressTask {
+                    StressTask::<_, TREAT> {
                         material: self.material,
                         ntime: strain.ntime,
+                        unloading: self.unloading,
                         turn: strain.turn(),
                         strain: strain_part,
                         out,
                     },
-                )
+                ))
             });
         Ok(())
     }
@@ -240,16 +254,40 @@ impl<M: Parameters> FastModel<M> {
             .par_chunks(BLOCKS_PER_TASK * strain.ntime * NC * BLOCK)
             .zip(out.par_chunks_mut(BLOCKS_PER_TASK * BLOCK))
             .for_each(|(strain_part, out)| {
-                let task = PlasticStrainTask {
-                    material: self.material,
-                    ntime: strain.ntime,
-                    strain: strain_part,
-                    out,
-                };
-                simd::dispatch(self.backend, task)
+                with_treatment!(self.unloading, TREAT => simd::dispatch(
+                    self.backend,
+                    PlasticStrainTask::<_, TREAT> {
+                        material: self.material,
+                        ntime: strain.ntime,
+                        unloading: self.unloading,
+                        strain: strain_part,
+                        out,
+                    },
+                ))
             });
         out.truncate(strain.len());
         out
+    }
+
+    /// How many point-steps flow, and how many are elastic although the point has
+    /// yielded before.
+    pub fn count_unloading(&self, strain: &PackedStrain) -> UnloadingCount {
+        strain
+            .data
+            .par_chunks(BLOCKS_PER_TASK * strain.ntime * NC * BLOCK)
+            .map(|strain_part| {
+                let mut out = UnloadingCount::default();
+                let task = CountTask {
+                    material: self.material,
+                    ntime: strain.ntime,
+                    unloading: self.unloading,
+                    strain: strain_part,
+                    out: &mut out,
+                };
+                simd::dispatch(self.backend, task);
+                out
+            })
+            .reduce(UnloadingCount::default, UnloadingCount::add)
     }
 
     /// Internal virtual work `[time * nfields + field]`, without storing stress.
@@ -292,6 +330,14 @@ impl<M: Parameters> FastModel<M> {
         strain: &PackedStrain,
         fields: &PackedVirtualFields,
     ) -> Result<Vec<f64>, FastError> {
+        with_treatment!(self.unloading, TREAT => self.accumulate_as::<JAC, VOL, TREAT>(strain, fields))
+    }
+
+    fn accumulate_as<const JAC: bool, const VOL: bool, const TREAT: bool>(
+        &self,
+        strain: &PackedStrain,
+        fields: &PackedVirtualFields,
+    ) -> Result<Vec<f64>, FastError> {
         if !fields.matches(strain) {
             return Err(FastError::Shape("virtual fields and strain differ"));
         }
@@ -311,9 +357,10 @@ impl<M: Parameters> FastModel<M> {
                 let mut out = vec![0.0; nsums];
                 simd::dispatch(
                     self.backend,
-                    WorkTask::<_, JAC, VOL> {
+                    WorkTask::<_, JAC, VOL, TREAT> {
                         material: self.material,
                         ntime,
+                        unloading: self.unloading,
                         nfields,
                         weight_steps: steps,
                         strain: strain_part,
