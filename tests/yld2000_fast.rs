@@ -402,6 +402,20 @@ fn the_scale_of_the_parameters_is_redundant() {
         for (a, b) in back.others.iter().zip(rolling.others) {
             assert!((a / b - 1.0).abs() < 1e-14);
         }
+        // Values for which no `α1` exists are moved to some for which it does.
+        for others in [[0.3; 7], [3.0; 7]].into_iter().chain((0..7).flat_map(|i| {
+            [0.3, 3.0].map(|value| {
+                let mut others = [1.0; 7];
+                others[i] = value;
+                others
+            })
+        })) {
+            assert!(
+                Yld2000Rolling { others, ..rolling }
+                    .repaired()
+                    .is_admissible()
+            );
+        }
     }
     let problem = thinned().problem(45.0, true);
     check(&problem, LINEAR, &[LINEAR.y0, 2.0 * LINEAR.h]);

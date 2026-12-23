@@ -60,7 +60,8 @@ use crate::constitutive::yld2000::{Yld2000, return_to_yield_surface};
 const MAX_ITER: usize = 10;
 
 /// Stop when the last Newton step changed the stress by less than this fraction. What is
-/// left is about ten times its square.
+/// left is about ten times its square, or up to a fiftieth of it after a step with the
+/// matrix of the one before.
 const STEP_TOL: f64 = 1e-5;
 
 /// After a step below this fraction, the next one uses the same matrix.
@@ -1184,22 +1185,22 @@ impl<L: Yld2000Law, const A: usize> Parameters for Yld2000Rolling<L, A> {
         index < L::COUNT && <L as HardeningParameters>::may_vanish(index)
     }
 
-    /// Moves `α5`, and `α2` if that is not enough, to just inside the condition.
+    /// If the condition has no solution with a positive `α1`, moves `α3` towards `α4` and
+    /// lowers `α5`, then `α2`, until it has one.
     fn repaired(self) -> Self {
         let mut out = Self {
             hardening: self.hardening.repaired(),
             ..self
         };
-        let [_, _, _, a5, a6, _, _] = self.others;
-        if !(self.first_term(a5) > 0.5) {
-            // 1.09 to the power 6 and 1.07 to the power 8 leave some room below 2.
+        let [_, a3, a4, a5, a6, _, _] = self.others;
+        let first_term = self.first_term(a5);
+        if first_term.is_nan() || first_term < 0.5 {
+            // The two powers together stay below 1.8 of the 2 there are.
             let largest = if A == 6 { 1.09 } else { 1.07 };
+            out.others[1] = a4 + (a3 - a4).clamp(-1.05, 1.05);
             out.others[3] = a5.min((3.0 * largest + a6) / 4.0);
         }
-        let limit = 2.9 * out.first_term(out.others[3]);
-        if out.others[0] > limit {
-            out.others[0] = limit;
-        }
+        out.others[0] = out.others[0].min(2.9 * out.first_term(out.others[3]));
         out
     }
 }

@@ -196,9 +196,9 @@ fn derivatives_match_differences_even_for_equal_principal_values() {
                     };
                     let (up, down) = (side(1e-3), side(-1e-3));
                     assert!((n[i] - (up.0 - down.0) / 2e-3).abs() < 1e-7);
-                    for j in 0..3 {
+                    for (j, second) in hessian[i].iter().enumerate() {
                         let difference = (up.1[j] - down.1[j]) / 2e-3;
-                        let error = (hessian[i][j] - difference).abs() * q;
+                        let error = (second - difference).abs() * q;
                         assert!(error < 1e-5, "{s:?} {i}{j}: {error:.1e}");
                     }
                 }
