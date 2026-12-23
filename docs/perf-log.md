@@ -739,7 +739,7 @@ With exact strain and F (`fe_hole_notches_exact`), large deformation, the parame
 
 Stress in the exact set is extrapolated within each element from its 2 x 2 integration points. Against a stress update on the exported strain it differs by 0.005 MPa RMS in the elastic steps and by 2 to 5 MPa once points yield, with single edge points up to 235 MPa off. So take the strain or F as exact, not the stress at edges.
 
-The mesh has 4012 elements, 0.25 mm at the cuts and 0.7 mm elsewhere, and four increments per load step: 572 s (9 to 14 minutes for other settings). Eight increments change displacements by at most 0.15 µm, the force by at most 0.007% and H without smoothing by 1 MPa.
+The mesh has 4012 elements, 0.25 mm at the cuts and 0.7 mm elsewhere, and four increments per load step: 572 s (9 to 14 minutes for other settings). Eight increments change displacements by at most 0.15 µm, the force by at most 0.007% and H without smoothing by 1 MPa. A mesh of 7166 elements, 0.15 and 0.5 mm, changes displacements by at most 0.4 µm, the force by 0.003%, H without smoothing by up to 4 MPa and nothing at sigma 2.6.
 
 ### Noise without images
 
@@ -765,6 +765,8 @@ What remains (-16, +19 and +3 MPa in H of the linear fit) resembles the error of
 ### Does the linear fit with its width rule carry over?
 
 **Better than the Gaussian average for the uniform and total fields, but with a bias of 2 to 3% in Y0 that the first specimen did not show. For incremental fields it fails with the automatic number of modes.** The rule was used unchanged: noise 118e-6 to 119e-6 at sigma 2, so sigma 2.6 (in all five draws).
+
+`cargo run --release --example smoothing_study -- --trim none --method LIST data/fe_hole_notches data/fe_hole_notches NOISY...`, noise from seeds 1 to 5.
 
 Mean of five noise draws ± standard deviation of one. "Curve" is the RMS error of Y0 + H ep relative to the truth over ep = 0 to 5%, RMS over the draws.
 

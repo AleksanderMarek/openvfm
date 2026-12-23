@@ -1,6 +1,6 @@
 # Test data from CalculiX
 
-Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear hardening, or a Fortran UMAT. Every script explains its options with `--help`.
+Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear hardening, or, from Python, a Fortran UMAT. Every script explains its options with `--help`.
 
 ```sh
 export CCX=<path to ccx>
@@ -9,7 +9,7 @@ uv run --project scripts/fe scripts/fe/specimen.py --shape hole-notches \
     --size 0.7 --size-at-cuts 0.25 --pull 0.4 --ramp 1.5 --threads 6
 uv run --project scripts/fe scripts/fe/noise.py \
     --input data/fe_hole_notches --output data/fe_hole_notches_noise1 --seed 1
-cargo run --release -- fe_hole_notches --method linear --smoothing 2.7
+cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 ```
 
 - `specimen.py`: the pipeline. A shape is a rectangular sheet less ellipses, which are holes, or notches where they cross the edge: `--cut X,Y,R` or `X,Y,RX,RY,ANGLE`, repeated. `--work` keeps the files of CalculiX, `--reuse` exports them again on another grid.
