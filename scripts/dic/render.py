@@ -52,6 +52,51 @@ def speckle_pattern(
     return Pattern(texture, *low, texels)
 
 
+def facing_camera(nodes: np.ndarray, elements: np.ndarray) -> np.ndarray:
+    """Riley leaves out elements which face away from the camera, without a warning, so
+    turn them if they do."""
+    a, b, c, d = np.moveaxis(nodes[elements[:, :4]], 1, 0)
+    p, q = c - a, d - b
+    area = p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]
+    if (area < 0).all():
+        return elements
+    if (area > 0).all():
+        return elements[:, [0, 3, 2, 1, 7, 6, 5, 4][: elements.shape[1]]]
+    raise ValueError("elements of both orientations, or degenerate ones")
+
+
+def textured_mesh(
+    nodes: np.ndarray,
+    elements: np.ndarray,
+    displacements: np.ndarray,
+    pattern: Pattern,
+    interpolation: riley.TextureSample = riley.TextureSample.cubic_catmull_rom,
+    size: float = 1.0,
+) -> riley.Mesh:
+    """A flat sheet with the pattern, for Riley, whose y is up. `nodes` (x, y) and
+    `displacements` (steps, nodes, 3) are in pixels, y down and z towards the camera.
+    One pixel is `size` units of length for Riley."""
+    elements = facing_camera(nodes, elements)
+    kind, mesh_type = MESH_TYPES[elements.shape[1]]
+    x, y, z = size * np.moveaxis(displacements, 2, 0)
+    return riley.create_mesh(
+        convention=riley.ConnectConvention(
+            kind, riley.EConnectAxis.ROW, 0, riley.ENodeOrder.RILEY
+        ),
+        mesh_type=mesh_type,
+        coords=np.c_[size * nodes[:, 0], -size * nodes[:, 1], np.zeros(len(nodes))],
+        connect=elements,
+        disp=(x.T, -y.T, z.T),
+        shaders=riley.MeshShaderSet(
+            mono=riley.TextureShader(
+                uvs=pattern.uv(nodes),
+                texture=pattern.texture[None],
+                sample=interpolation,
+            )
+        ),
+    )
+
+
 def render(
     nodes: np.ndarray,
     elements: np.ndarray,
@@ -70,15 +115,6 @@ def render(
     pixel is the mean of `samples` x `samples` points, after a Gaussian blur of the lens
     with standard deviation `blur` pixels."""
     height, width = shape
-    a, b, c, d = np.moveaxis(nodes[elements[:, :4]], 1, 0)
-    p, q = c - a, d - b
-    if not (p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0] < 0).all():
-        # Riley leaves out elements which face away from the camera, without a warning.
-        turned = [0, 3, 2, 1, 7, 6, 5, 4][: elements.shape[1]]
-        elements = elements[:, turned]
-        p, q = c - a, b - d
-        if not (p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0] < 0).all():
-            raise ValueError("elements of both orientations, or degenerate ones")
     # Riley has y up. At this distance and focal length, one unit is one pixel.
     distance = 1e4
     centre = (width - 1) / 2, -(height - 1) / 2
@@ -96,23 +132,13 @@ def render(
         psf_sigma_y=blur,
         psf_support_rad=4 * blur,
     )
-    kind, mesh_type = MESH_TYPES[elements.shape[1]]
-    flat = np.zeros((len(nodes), len(displacements)))
-    mesh = riley.create_mesh(
-        convention=riley.ConnectConvention(
-            kind, riley.EConnectAxis.ROW, 0, riley.ENodeOrder.RILEY
-        ),
-        mesh_type=mesh_type,
-        coords=np.c_[nodes[:, 0], -nodes[:, 1], np.zeros(len(nodes))],
-        connect=elements,
-        disp=(displacements[..., 0].T, -displacements[..., 1].T, flat),
-        shaders=riley.MeshShaderSet(
-            mono=riley.TextureShader(
-                uvs=pattern.uv(nodes),
-                texture=pattern.texture[None],
-                sample=interpolation,
-            )
-        ),
+    flat = np.zeros((*displacements.shape[:2], 1))
+    mesh = textured_mesh(
+        nodes,
+        elements,
+        np.concatenate([displacements, flat], axis=2),
+        pattern,
+        interpolation,
     )
     config = riley.RasterConfig(
         parallel=threads, save_strategy=riley.SaveStrategy.memory

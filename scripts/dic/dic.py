@@ -87,6 +87,24 @@ class Job:
             seed=tuple(numbers[1 + 2 * count : 3 + 2 * count]),
         )
 
+    def settings(self) -> dict:
+        """For pyvale, in two and three dimensions."""
+        return {
+            "subset_size": self.subset,
+            "subset_step": self.step,
+            "correlation_criteria": "ZNSSD",
+            "shape_function": "QUAD",
+            "optimizer": "ICGN",
+            "interpolation_routine": "BSPLINE",
+            "max_iterations": self.iterations,
+            "precision": self.precision,
+            "threshold": self.threshold,
+            "max_displacement": self.max_displacement,
+            "image_filter_kernel": self.smoothing_kernel,
+            "image_filter_sigma": 1.0,
+            "partial_subset": PARTIAL_SUBSET,
+        }
+
     def mask(self, shape: tuple[int, int]) -> np.ndarray:
         if self.region is not None:
             return self.region
@@ -129,22 +147,7 @@ def correlate(
     half = job.subset // 2
     x0, y0 = (int((c.min() - half) % job.step) for c in (points.x, points.y))
     crop = np.s_[y0:, x0:]
-    settings = {
-        "subset_size": job.subset,
-        "subset_step": job.step,
-        "correlation_criteria": "ZNSSD",
-        "shape_function": "QUAD",
-        "optimizer": "ICGN",
-        "interpolation_routine": "BSPLINE",
-        "max_iterations": job.iterations,
-        "precision": job.precision,
-        "threshold": job.threshold,
-        "max_displacement": job.max_displacement,
-        "image_filter_kernel": job.smoothing_kernel,
-        "image_filter_sigma": 1.0,
-        "partial_subset": PARTIAL_SUBSET,
-        **options,
-    }
+    settings = job.settings() | options
     result = dic.calculate_2d(
         np.ascontiguousarray(reference[crop]),
         np.stack([image[crop] for image in deformed]),
