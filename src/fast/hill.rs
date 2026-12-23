@@ -479,6 +479,16 @@ impl<S: Simd, L: Law> MaterialVectors<S> for HillVectors<S, L> {
     }
 
     #[inline(always)]
+    fn yields(&self, st: &Self::State, de: [S; NC]) -> S::Mask {
+        // The arithmetic of `step`, for the same answer.
+        let [[k11, k12], [k21, k22]] = self.stiff;
+        let y1 = k11.mul_add(de[0], k12.mul_add(de[1], st.y[0]));
+        let y2 = k21.mul_add(de[0], k22.mul_add(de[1], st.y[1]));
+        let y3 = self.stiff_shear.mul_add(de[2], st.y[2]);
+        (y1 * y1 + y2 * y2 + y3 * y3).gt(st.q * st.q)
+    }
+
+    #[inline(always)]
     fn stress(&self, st: &Self::State) -> [S; NC] {
         let [[a1, a2], [b1, b2]] = self.inverse;
         [
