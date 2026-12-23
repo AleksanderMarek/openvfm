@@ -1548,3 +1548,17 @@ uv run --project scripts/dic scripts/dic/static_noise.py <folder>/*.tiff --outpu
 uv run --project scripts/dic scripts/dic/static_noise.py --compare real.json virtual.json
 uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic
 ```
+
+## Free edges: from displacements to F
+
+2026-12-23, issue 37, `examples/edge_study.rs`.
+
+### Protocol, committed before the comparison
+
+- **Development specimen**: the demonstrator (two wide elliptical notches, Ludwik). Data: exact displacements; stereo DIC of realistic images without noise; the same with noise, seeds 1 to 3.
+- **Test specimen**, not used to choose or tune anything: hole and two tight notches. Data: exact displacements with linear hardening (`fe_hole_notches`) and with Ludwik (`fe_ludwik`, coarser mesh); new realistic 2D images of the first, without noise and with noise and vibration, seeds 1 to 3. One camera scatters more than two, so its noise is higher than that of the demonstrator.
+- **Raised edge noise**: every noisy set once more, with the part of its error which noise makes (noisy minus noise-free DIC, less a plane for each step) multiplied by 1.4 at points within 5 grid points (40 pixels) of a free edge.
+- **Measures**: largest relative error of the flow curve from a plastic strain of 0.001 to the 99% quantile at the last step, uniform and total fields, as in the demonstrator. RMS error of ln U at the last step by distance to the free edge. Incremental fields are reported, not judged.
+- **Candidates must** (1) have at most half the error of the default on exact displacements, in both fields; (2) have no larger error than the default on the worst seed, in both fields, with the noise as it is and raised; (3) have a spread of seeds at most 1.5 times that of the default.
+- **Choice**: of those, the smallest worst case over exact displacements, all seeds, both noises and both fields. Within 0.1% of the best, the simplest wins: an order or a width before a new term, few new constants before many.
+- **Test**: the one chosen method and the default on the test specimen, once. It is recommended as default only if it meets (1) with "smaller" instead of "half", and (2). Other methods may be shown there afterwards, marked as such, and do not change the choice.
