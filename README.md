@@ -50,9 +50,101 @@ On a real 45 degree test of DC04 steel, the Hill48 fit agrees with the [publishe
 - **From raw DIC displacements** to the deformation gradient, with local fits that are not biased at edges.
 - **E and nu are inputs.** They are identified separately, from elastic images or elastic unloading.
 
+## Prerequisites and setup
+
+The commands are run from the root of the repository. Only the solver is needed to fit your own data; add the others for what you want to do.
+
+| For | You need |
+|---|---|
+| the solver | Linux, `git`, a C linker, Rust 1.89 or newer |
+| export of `.mat` files | [uv](https://docs.astral.sh/uv/) |
+| new FE data | uv, CalculiX (about 1.3 GB), a few system libraries |
+| speckle images and DIC | uv, about 2.7 GB for [pyvale](https://github.com/Computer-Aided-Validation-Laboratory/pyvale) and what it needs |
+
+### The solver
+
+On Debian or Ubuntu, then Rust from [rustup.rs](https://rustup.rs):
+
+```sh
+sudo apt install git curl build-essential
+git clone https://github.com/AleksanderMarek/vfm_rust.git
+cd vfm_rust
+cargo build --release
+```
+
+Rust 1.89 is the oldest which compiles it (the AVX-512 code needs it). No build flags: the processor is checked at run time. With AVX-512 the kernel works on 8 points at a time, with AVX2 and FMA on 4, and otherwise in portable code. Without AVX-512 expect longer times than those above. Only x86-64 Linux has been used.
+
+### Python
+
+uv fetches Python and the packages at the first `uv run`; there is nothing else to install. Versions: 3.12 or newer for `scripts/fe`, 3.12 or 3.13 for `scripts/dic`, 3.13 or newer according to the project file of `scripts/export_data`.
+
+### CalculiX
+
+**CalculiX is only needed to make FE data. One script installs it, without root:**
+
+```sh
+sh scripts/fe/install_ccx.sh
+export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
+```
+
+See [`scripts/fe/README.md`](scripts/fe/README.md) for what it does. The mesher of `scripts/fe` (gmsh) and the image library of `scripts/dic` (OpenCV) also use graphics libraries which a server or minimal install may lack:
+
+```sh
+sudo apt install libgl1 libglu1-mesa libglib2.0-0 libgomp1 libfontconfig1 \
+    libx11-6 libxext6 libxrender1 libxfixes3 libxcursor1 libxft2 libxinerama1
+```
+
+That list comes from what the libraries link to; it has not been tried on a clean machine.
+
+### Data
+
+**No data are in git.** Everything goes in `data/`.
+
+| Dataset | Where it comes from |
+|---|---|
+| `exact_linear`, `full_data`, `full_data_displacement` | the author's `.mat` files, by `uv run scripts/export_data/export_data.py <input.mat> data/<dataset>` |
+| `dn45` (real test) | the author |
+| `image_clean`, `image_noise1pc` | `scripts/dic`, from the author's synthetic images |
+| `fe_hole_notches`, `fe_hole_notches_exact` | made here with CalculiX, [`scripts/fe/README.md`](scripts/fe/README.md) |
+| `paper_2017_linear` | made here with CalculiX, command in [`docs/perf-log.md`](docs/perf-log.md) |
+
+- `cargo run --release -- <dataset>` needs that dataset.
+- `--example view` takes `exact_linear`, `full_data` or `fe_hole_notches_exact`.
+- `bench_fast`, `hill48` and `yld2000` need `full_data`; their `real` parts use `dn45`.
+- `noise_study` and `perturbation_study` need `exact_linear`; `paper_2017` also `paper_2017_linear`.
+- `--help` and `cargo doc` need no data.
+
+`cargo test --release` needs `exact_linear`, `full_data` and `full_data_displacement`. Without `data/`, the tests which use them **fail** (they are not skipped), about 70 of 165.
+
+### A first result without the author's data
+
+This makes a specimen with a hole and two notches from known parameters and identifies them. It needs uv and CalculiX.
+
+```sh
+sh scripts/fe/install_ccx.sh
+export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
+uv run --project scripts/fe scripts/fe/specimen.py --shape hole-notches \
+    --output data/fe_hole_notches --size 0.7 --size-at-cuts 0.25 --pull 0.4 --ramp 1.5
+cargo run --release -- fe_hole_notches
+```
+
+The FE run is the slow part: 16 minutes with `--threads 2` on a busy 4-core laptop. The fit gives Y0 = 203.6 and H = 1668 MPa, where the truth is 210 and 1600. The error is the known effect of tight notches (see Accuracy), not a fault of your setup.
+
+### Check the setup
+
+| Command | Expected |
+|---|---|
+| `cargo --version` | 1.89 or newer |
+| `cargo run --release -- --help` | starts with `Identify Y0 and H` |
+| `cargo test --release --lib --test cli --test dic --test local_fit --test yld2000` | all pass, without data |
+| `"$CCX" -v` | `This is Version 2.23` |
+| `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
+| `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |
+| `cargo run --release -- exact_linear` | Y0 = 209.974, H = 1598.580, with that dataset |
+
 ## Use
 
-You need stable Rust. The datasets are not in the repository; the commands below expect them in `data/`.
+The commands below expect the datasets in `data/` (see above).
 
 ```sh
 cargo run --release -- exact_linear                             # exact FE strain, uniform field
@@ -85,6 +177,7 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 | `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
 | `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
 | `reference` | the original MATLAB code, its reports, and papers |
+| [`docs/conventions.md`](docs/conventions.md) | conventions and assumptions: units, axes, shear, frames, angles |
 | [`docs/perf-log.md`](docs/perf-log.md) | every measurement, with the command behind it |
 | [`docs/literature`](docs/literature/README.md) | notes on papers |
 | [`AGENTS.md`](AGENTS.md) | rules for agents, facts about the data, and decisions on the formulation |
@@ -95,6 +188,6 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 cargo test --release
 ```
 
-Many tests compare against the datasets, so they need `data/`.
+Many tests compare against the datasets, so they need `data/` (see [Data](#data)).
 
 Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).
