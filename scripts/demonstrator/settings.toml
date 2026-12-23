@@ -1,0 +1,105 @@
+# The virtual experiment of docs/demonstrator.md. Everything a run depends on is here.
+# To try other values without changing this file: run.py --set truth.n=0.3 --output <folder>
+
+[truth]                 # what the identification must find; FE uses it, the fit does not
+y0 = 174.0              # MPa
+k = 504.0               # MPa
+n = 0.51
+
+[elastic]               # given to FE and to the fit
+youngs_modulus = 200000.0   # MPa
+poisson_ratio = 0.3
+
+# Two unequal notches at different heights. Chosen on 2026-12-23 from FE strain on coarse
+# meshes, before any identification, out of six shapes: see "Why this shape" in the document.
+[specimen]
+width = 24.0            # mm
+height = 36.0           # mm, between the grips
+thickness = 1.5         # mm
+cuts = ["-12,2.5,5.5,7", "12,-2.5,4.5,6"]   # ellipses x,y,rx,ry in mm
+roi = 18.0              # height of the region which is measured, mm
+pull = 0.8              # last displacement of the upper grip, mm
+
+[fe]
+steps = 28
+ramp = 1.5              # pull (step / steps)^ramp, so finer steps near yield
+substeps = 4
+size = 0.85             # of elements, mm
+size_at_cuts = 0.45
+coarse_size = 1.2       # of the second mesh
+coarse_size_at_cuts = 0.6
+
+[images]
+shift = 0.1             # along z at the last step, mm
+tilt = [0.2, 0.3]       # about x and y at the last step, degrees
+poses = 24              # of the calibration plate
+seed = 1                # of speckles and poses
+
+[noise]                 # variance = a + b x grey level: Manta camera of the user
+a = 0.504
+b = 0.0155
+seeds = [1, 2, 3]
+unloaded = 10           # image pairs taken before loading
+
+[run]
+threads = 6
+
+# Written and committed before the first identification of this specimen. A flow curve
+# error is the largest relative difference from the true curve between an equivalent
+# plastic strain of 0.001 and the strain which 99% of the points stay below at the end.
+# It applies to uniform and total fields, with the default settings of the command line.
+[tolerances]
+fe_strip = 0.05         # %, force on a plain strip against a hand calculation
+fe_meshes = 0.2         # %, largest difference in force of the two meshes, all steps
+fe_sections = 0.5       # %, force through sections, from FE stress, against the reaction
+dic_clean_uv = 0.003    # pixels RMS at interior points, all steps
+dic_clean_w = 0.012
+dic_noise_uv = 0.009
+dic_noise_w = 0.045
+strain = 5e-4           # RMS of strain 22, measured minus FE, last step, all points
+curve_exact = 0.5       # %, flow curve from exact deformation gradients
+curve_displacements = 1.0   # from exact displacements
+curve_clean = 1.5       # from stereo DIC without noise
+curve_noise = 2.0       # from stereo DIC with noise, every seed
+curve_spread = 0.5      # %, largest difference between two noise seeds
+residual = 0.5          # %, RMS residual of the uniform field with noise / largest force
+stress = 0.05           # MPa, stress update against an independent one, all points and steps
+
+# What wrong input must do, predicted by hand before the runs. They use the first noise
+# seed and total fields, and compare with the fit of the unspoilt data.
+[predictions]
+force_factor = 1.05
+force_shift = 5.0       # %: all stress scales with the force, so does the flow curve
+force_margin = 0.5
+# Small strain takes the undeformed section, so stress is low by exp(-p): the change of the
+# flow curve at the largest plastic strain p of the range is exp(-p) - 1.
+small_strain_margin = 1.5   # points of %
+# The best straight line misses the true curve up to p = 0.08 by 2.4% RMS. In the force this
+# partly averages out: 0.4% was seen on another specimen. SSR in N^2, uniform field.
+linear_residual = [0.2, 1.5]    # %, RMS residual / largest force
+linear_ratio = 5.0      # RMS residual, at least so many times that of Ludwik hardening
+
+# A smaller run of the same chain, for `run.py --quick`.
+[quick.specimen]
+roi = 14.0
+[quick.fe]
+steps = 12
+size = 1.6
+size_at_cuts = 0.8
+coarse_size = 2.2
+coarse_size_at_cuts = 1.1
+[quick.images]
+poses = 12
+[quick.noise]
+seeds = [1]
+unloaded = 2
+# Coarser mesh and steps, fewer images: only gross errors must show.
+[quick.tolerances]
+fe_strip = 0.2
+fe_meshes = 1.0
+fe_sections = 2.0
+curve_exact = 1.5
+curve_displacements = 2.5
+curve_clean = 3.0
+curve_noise = 4.0
+strain = 1e-3
