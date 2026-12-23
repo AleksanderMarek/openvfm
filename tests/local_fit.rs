@@ -1,0 +1,441 @@
+//! Deformation gradient from local fits, and its reduction to modes in time.
+
+use std::path::Path;
+
+use nalgebra::{DMatrix, DVector};
+use ndarray::Array2;
+use vfm_rust::displacement::{DisplacementError, Displacements, Trim};
+use vfm_rust::fast::{Elasticity, Problem};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_gradient};
+use vfm_rust::modes::{Modes, keep_modes};
+use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
+
+#[allow(dead_code)]
+#[path = "../examples/study/mod.rs"]
+mod study;
+
+const SHAPE: (usize, usize) = (34, 40);
+
+/// A notch in the left side, a hole and a single missing point.
+fn outside(row: usize, col: usize) -> bool {
+    let notch = col < 12 && row.abs_diff(16) + col / 3 < 5;
+    let hole = (8..11).contains(&row) && (26..30).contains(&col);
+    notch || hole || (row, col) == (25, 20)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Spacing {
+    Uniform,
+    Varying,
+}
+
+/// Displacements `u(x, y)` at each step, on a grid whose rows run down.
+fn displacements(
+    spacing: Spacing,
+    steps: usize,
+    u: impl Fn(usize, f64, f64) -> (f64, f64),
+) -> Displacements {
+    let stretch = |i: usize| match spacing {
+        Spacing::Uniform => i as f64,
+        Spacing::Varying => i as f64 + 0.3 * (i as f64 * 0.7).sin(),
+    };
+    let place = |(row, col): (usize, usize)| (0.2 * stretch(col), 7.0 - 0.15 * stretch(row));
+    let grid = |value: &dyn Fn(f64, f64) -> f64| {
+        Array2::from_shape_fn(SHAPE, |at| {
+            let (x, y) = place(at);
+            if outside(at.0, at.1) {
+                f64::NAN
+            } else {
+                value(x, y)
+            }
+        })
+    };
+    Displacements {
+        x: grid(&|x, _| x),
+        y: grid(&|_, y| y),
+        steps: (0..steps)
+            .map(|t| (grid(&|x, y| u(t, x, y).0), grid(&|x, y| u(t, x, y).1)))
+            .collect(),
+    }
+}
+
+fn options(order: usize, sigma: f64, edge_weight: f64) -> FitOptions {
+    FitOptions {
+        fit: LocalFit {
+            order,
+            sigma,
+            edge_weight,
+        },
+        modes: Modes::All,
+        trim: None,
+    }
+}
+
+/// Uniform random numbers from -1 to 1.
+fn random(seed: u64) -> impl FnMut() -> f64 {
+    let mut state = seed;
+    move || {
+        // SplitMix64.
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+    }
+}
+
+#[test]
+fn polynomials_up_to_the_order_are_exact_at_edges_and_missing_points() {
+    // Every term of order n, with d/dx and d/dy.
+    let term = |c: f64, n: i32, x: f64, y: f64| -> [f64; 3] {
+        let mut sum = [0.0; 3];
+        for p in 0..=n {
+            let c = c * (1.0 + 0.4 * f64::from(p));
+            let (a, b) = (n - p, p);
+            sum[0] += c * x.powi(a) * y.powi(b);
+            sum[1] += c * f64::from(a) * x.powi((a - 1).max(0)) * y.powi(b);
+            sum[2] += c * f64::from(b) * x.powi(a) * y.powi((b - 1).max(0));
+        }
+        sum
+    };
+    let field = |order: usize, scale: f64, x: f64, y: f64| -> [f64; 3] {
+        let mut sum = [0.0; 3];
+        for n in 0..=order as i32 {
+            for (s, t) in sum
+                .iter_mut()
+                .zip(term(scale * 0.1_f64.powi(n), n, x - 4.0, y - 4.0))
+            {
+                *s += t;
+            }
+        }
+        sum
+    };
+    for spacing in [Spacing::Uniform, Spacing::Varying] {
+        for order in 1..=4 {
+            let data = displacements(spacing, 1, |_, x, y| {
+                (field(order, 0.3, x, y)[0], field(order, -0.2, x, y)[0])
+            });
+            for (sigma, edge_weight) in [(1.5, 1.0), (2.5, 0.1)] {
+                let (found, _) =
+                    fitted_gradient(&data, &options(order, sigma, edge_weight)).unwrap();
+                let f = &found.deformation.time_steps[0];
+                for ((r, c), &x) in data.x.indexed_iter() {
+                    if outside(r, c) {
+                        assert!(f.at_point(r, c).iter().all(|v| v.is_nan()));
+                        continue;
+                    }
+                    let (a, b) = (
+                        field(order, 0.3, x, data.y[[r, c]]),
+                        field(order, -0.2, x, data.y[[r, c]]),
+                    );
+                    let expected = [1.0 + a[1], a[2], b[1], 1.0 + b[2]];
+                    for (found, expected) in f.at_point(r, c).into_iter().zip(expected) {
+                        assert!(
+                            (found - expected).abs() < 1e-10,
+                            "{spacing:?}, order {order}, ({r}, {c}): {found} not {expected}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The derivatives by a least squares solution of the whole window at once.
+fn direct(data: &Displacements, u: &Array2<f64>, fit: LocalFit, at: (usize, usize)) -> [f64; 2] {
+    let sigma = [0.2 * fit.sigma, 0.15 * fit.sigma];
+    let reach = (3.0 * fit.sigma).ceil() as usize;
+    let measured = |r: usize, c: usize| r < SHAPE.0 && c < SHAPE.1 && !outside(r, c);
+    let (mut terms, mut values) = (Vec::new(), Vec::new());
+    for r in at.0.saturating_sub(reach)..=at.0 + reach {
+        for c in at.1.saturating_sub(reach)..=at.1 + reach {
+            if !measured(r, c) {
+                continue;
+            }
+            let (dx, dy) = (data.x[[r, c]] - data.x[at], data.y[[r, c]] - data.y[at]);
+            let around = (0..9).all(|k| {
+                let (r, c) = ((r + k / 3).checked_sub(1), (c + k % 3).checked_sub(1));
+                r.zip(c).is_some_and(|(r, c)| measured(r, c))
+            });
+            let trust = if around { 1.0 } else { fit.edge_weight };
+            let distance = (dx / sigma[0]).powi(2) + (dy / sigma[1]).powi(2);
+            let root = (trust * (-0.5 * distance).exp()).sqrt();
+            for order in 0..=fit.order as i32 {
+                terms.extend((0..=order).map(|p| root * dx.powi(order - p) * dy.powi(p)));
+            }
+            values.push(root * u[[r, c]]);
+        }
+    }
+    let matrix = DMatrix::from_row_slice(values.len(), terms.len() / values.len(), &terms);
+    let solution = matrix
+        .svd(true, true)
+        .solve(&DVector::from_vec(values), 1e-14)
+        .unwrap();
+    [solution[1], solution[2]]
+}
+
+#[test]
+fn derivatives_are_those_of_a_direct_least_squares_fit() {
+    let mut next = random(1);
+    let noise = Array2::from_shape_simple_fn(SHAPE, &mut next);
+    let mut data = displacements(Spacing::Uniform, 1, |_, _, _| (0.0, 0.0));
+    data.steps[0].0 += &noise;
+    // Complete windows, corners, sides, and next to the notch, hole and lone point.
+    let points = [
+        (17, 24),
+        (18, 27),
+        (0, 0),
+        (33, 39),
+        (0, 20),
+        (15, 39),
+        (16, 13),
+        (11, 1),
+        (11, 27),
+        (25, 21),
+    ];
+    for order in 1..=3 {
+        for (sigma, edge_weight) in [(1.3, 1.0), (2.0, 0.1), (2.7, 1.0)] {
+            let options = options(order, sigma, edge_weight);
+            let (found, _) = fitted_gradient(&data, &options).unwrap();
+            for at in points {
+                let [f11, f12, f21, f22] = found.deformation.time_steps[0].at_point(at.0, at.1);
+                let expected = direct(&data, &data.steps[0].0, options.fit, at);
+                for (found, expected) in [f11 - 1.0, f12].into_iter().zip(expected) {
+                    assert!(
+                        (found - expected).abs() < 1e-9 * (1.0 + expected.abs()),
+                        "order {order}, sigma {sigma}, {at:?}: {found} not {expected}"
+                    );
+                }
+                assert_eq!([f21, f22], [0.0, 1.0]);
+            }
+        }
+    }
+}
+
+#[test]
+fn trimming_keeps_the_values_of_the_full_grid() {
+    let data = displacements(Spacing::Uniform, 3, |t, x, y| {
+        (0.01 * (x * y).sin() * t as f64, 0.02 * x.cos())
+    });
+    let full = options(1, 1.5, 1.0);
+    let trim = Trim {
+        rows: 2..31,
+        cols: 3..40,
+    };
+    let trimmed = FitOptions {
+        trim: Some(trim),
+        ..full.clone()
+    };
+    let (full, _) = fitted_gradient(&data, &full).unwrap();
+    let (coords, deformation, _) = fitted_fields(&data, 1.5, &trimmed).unwrap();
+    assert_eq!(deformation.shape, (29, 37));
+    assert_eq!(coords.shape(), (29, 37));
+    for (a, b) in deformation
+        .time_steps
+        .iter()
+        .zip(&full.deformation.time_steps)
+    {
+        for (r, c) in (0..29).flat_map(|r| (0..37).map(move |c| (r, c))) {
+            let (a, b) = (a.at_point(r, c), b.at_point(r + 2, c + 3));
+            assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
+        }
+    }
+}
+
+#[test]
+fn bad_input_is_an_error() {
+    let data = displacements(Spacing::Uniform, 2, |_, x, _| (x, 0.0));
+    let run = |data: &Displacements, options: &FitOptions| fitted_gradient(data, options).err();
+    for (order, sigma, edge_weight) in [
+        (0, 2.0, 1.0),
+        (6, 2.0, 1.0),
+        (1, 0.0, 1.0),
+        (1, f64::NAN, 1.0),
+        (1, 2.0, 0.0),
+    ] {
+        assert!(matches!(
+            run(&data, &options(order, sigma, edge_weight)),
+            Some(DisplacementError::Options(_))
+        ));
+    }
+    // Two load steps are too few to choose modes.
+    let automatic = FitOptions {
+        modes: Modes::Automatic,
+        ..options(1, 2.0, 1.0)
+    };
+    assert!(matches!(
+        run(&data, &automatic),
+        Some(DisplacementError::Options(_))
+    ));
+
+    let mut missing = data.clone();
+    missing.steps[1].0[[3, 4]] = f64::NAN;
+    assert_eq!(
+        run(&missing, &options(1, 2.0, 1.0)),
+        Some(DisplacementError::Unmeasured {
+            step: 1,
+            row: 3,
+            col: 4
+        })
+    );
+
+    // A row of points out of reach of the others has no derivative across it.
+    let mut lone = data.clone();
+    for ((row, _), x) in lone.x.indexed_iter_mut() {
+        if row != 4 && row < 20 {
+            *x = f64::NAN;
+        }
+    }
+    assert!(matches!(
+        run(&lone, &options(1, 2.0, 1.0)),
+        Some(DisplacementError::Isolated { row: 4, .. })
+    ));
+}
+
+/// `F = I + sum of history * map`, for three histories.
+fn low_rank(steps: usize) -> GradientSeries {
+    let shape = (30, 40);
+    let time_steps = (0..steps)
+        .map(|t| {
+            let t = t as f64 / steps as f64;
+            let history = [t, (t - 0.3).max(0.0), t * t];
+            let map = |k: usize, i: usize| {
+                Array2::from_shape_fn(shape, |(r, c)| {
+                    if (r, c) == (4, 5) {
+                        return f64::NAN;
+                    }
+                    let phase = (r * (k + 1) + c * (i + 1)) as f64;
+                    0.02 * history[k] * (0.1 * phase).cos()
+                })
+            };
+            let component = |i: usize, identity: f64| {
+                (0..3).fold(map(0, i) * 0.0 + identity, |s, k| s + map(k, i))
+            };
+            Gradient2D {
+                c11: component(0, 1.0),
+                c12: component(1, 0.0),
+                c21: component(2, 0.0),
+                c22: component(3, 1.0),
+            }
+        })
+        .collect();
+    GradientSeries { time_steps, shape }
+}
+
+fn rms(a: &GradientSeries, b: &GradientSeries) -> f64 {
+    let steps = a.time_steps.iter().zip(&b.time_steps);
+    let squares: Vec<f64> = steps
+        .flat_map(|(a, b)| a.components().into_iter().zip(b.components()))
+        .flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)))
+        .filter(|s| s.is_finite())
+        .collect();
+    (squares.iter().sum::<f64>() / squares.len() as f64).sqrt()
+}
+
+#[test]
+fn modes_keep_the_deformation_and_drop_noise() {
+    let exact = low_rank(40);
+    let mut found = exact.clone();
+    let modes = keep_modes(&mut found, Modes::Count(3)).unwrap();
+    assert!(rms(&found, &exact) < 1e-14);
+    assert!(modes.singular_values[3] < 1e-9);
+    assert!(found.time_steps[7].c12[[4, 5]].is_nan());
+
+    let mut next = random(2);
+    let mut noisy = exact.clone();
+    for f in &mut noisy.time_steps {
+        for c in [&mut f.c11, &mut f.c12, &mut f.c21, &mut f.c22] {
+            c.mapv_inplace(|v| v + 1e-4 * next());
+        }
+    }
+    let noise = 1e-4 / 3.0_f64.sqrt();
+    let mut all = noisy.clone();
+    let seen = keep_modes(&mut all, Modes::All).unwrap();
+    assert_eq!(rms(&all, &noisy), 0.0);
+    assert_eq!(seen.kept, 40);
+    assert!((seen.noise.unwrap() / noise - 1.0).abs() < 0.02);
+
+    let mut reduced = noisy.clone();
+    let modes = keep_modes(&mut reduced, Modes::Automatic).unwrap();
+    assert_eq!(modes.kept, 3);
+    assert_eq!(modes.noise, seen.noise);
+    // Three modes of forty hold 3 / 40 of the noise variance.
+    let ratio = rms(&reduced, &exact) / noise / (3.0_f64 / 40.0).sqrt();
+    assert!((ratio - 1.0).abs() < 0.05, "{ratio}");
+
+    for bad in [0, 41] {
+        assert!(keep_modes(&mut reduced, Modes::Count(bad)).is_err());
+    }
+}
+
+#[test]
+fn unloaded_images_remove_the_noise_of_the_reference() {
+    let exact = displacements(Spacing::Uniform, 4, |t, x, y| (x * t as f64, -y * t as f64));
+    let mut next = random(3);
+    let reference = Array2::from_shape_simple_fn(SHAPE, &mut next);
+    let add_reference = |data: &mut Displacements| {
+        for (ux, uy) in &mut data.steps {
+            *ux += &reference;
+            *uy -= &reference;
+        }
+    };
+    let mut loaded = exact.clone();
+    add_reference(&mut loaded);
+    // Noise of the unloaded images which cancels in their mean.
+    let mut unloaded = displacements(Spacing::Uniform, 2, |t, x, _| (x * (t as f64 - 0.5), 0.0));
+    add_reference(&mut unloaded);
+    loaded.subtract_unloaded(&unloaded).unwrap();
+    for ((ax, ay), (bx, by)) in loaded.steps.iter().zip(&exact.steps) {
+        for (a, b) in ax.iter().zip(bx).chain(ay.iter().zip(by)) {
+            assert!(a.is_nan() && b.is_nan() || (a - b).abs() < 1e-13);
+        }
+    }
+
+    unloaded.x[[20, 20]] = f64::NAN;
+    assert!(loaded.subtract_unloaded(&unloaded).is_err());
+}
+
+/// `docs/perf-log.md` tabulates the results. The folders are made by
+/// `scripts/dic/correlate.py`, so without them there is nothing to check.
+#[test]
+fn image_displacements_give_the_documented_parameters() {
+    for (name, y0, h) in [
+        ("image_clean", 209.47, 1585.0),
+        ("image_noise1pc", 209.77, 1588.0),
+    ] {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("data")
+            .join(name);
+        if !folder.is_dir() {
+            eprintln!("skipped: no data/{name}");
+            continue;
+        }
+        let measured = Displacements::from_folder(&folder).unwrap();
+        let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
+        let options = FitOptions {
+            fit: LocalFit::linear(2.7),
+            modes: Modes::Automatic,
+            trim: Some(Trim {
+                rows: 1..108,
+                cols: 1..206,
+            }),
+        };
+        let (coords, deformation, _) = fitted_fields(&measured, 1.5, &options).unwrap();
+        let field = VirtualGradient::uniform_tension(
+            deformation.shape,
+            deformation.ntime(),
+            coords.calc_roi_height(),
+        );
+        let elasticity = Elasticity {
+            youngs_modulus: 200_500.0,
+            poisson_ratio: 0.3,
+        };
+        let mut problem =
+            Problem::large_deformation(elasticity, &deformation, &[field], &coords.area, &force)
+                .unwrap();
+        let fit = study::fit(&mut problem, &coords, None).unwrap().unwrap();
+        println!("{name}: Y0 {:.3}, H {:.2}", fit.params.y0, fit.params.h);
+        assert!((fit.params.y0 - y0).abs() < 0.05);
+        assert!((fit.params.h - h).abs() < 1.0);
+    }
+}

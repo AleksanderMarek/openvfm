@@ -9,7 +9,9 @@
 //! specimen or the array have no weight, and the remaining weights are rescaled.
 //! An affine displacement field keeps its gradient where the whole window lies
 //! on measured points. Nearer to an edge the window is one-sided, which biases
-//! the smoothed displacement and its gradient.
+//! the smoothed displacement and its gradient. This is where nearly all of the
+//! error which smoothing causes in the identified parameters comes from, and
+//! [`crate::local_fit`] avoids it.
 //!
 //! **Derivatives** are central differences. Next to the outline or a notch they
 //! are one-sided, second order where two neighbours exist on that side and first
@@ -87,6 +89,31 @@ impl Displacements {
             ));
         }
         Ok(Self { x, y, steps })
+    }
+
+    /// Subtract the mean of `unloaded`: displacements of the same points in images
+    /// taken before loading, measured from the same reference image. What they show is
+    /// the noise of the reference, which is otherwise in every load step alike. The mean
+    /// of `n` images leaves `1 / n` of its variance, so a single one gains nothing.
+    pub fn subtract_unloaded(&mut self, unloaded: &Displacements) -> Result<(), DisplacementError> {
+        let valid = measured_points(self)?;
+        if measured_points(unloaded)? != valid {
+            return Err(DisplacementError::Shape(
+                "loaded and unloaded images need the same points",
+            ));
+        }
+        let mut mean = [0, 1].map(|_| Array2::zeros(valid.dim()));
+        for (ux, uy) in &unloaded.steps {
+            mean[0] += ux;
+            mean[1] += uy;
+        }
+        let count = unloaded.steps.len() as f64;
+        let [x, y] = mean.map(|sum| sum / count);
+        self.steps.par_iter_mut().for_each(|(ux, uy)| {
+            *ux -= &x;
+            *uy -= &y;
+        });
+        Ok(())
     }
 }
 
@@ -290,7 +317,7 @@ fn pitch(gaps: [Option<f64>; 2]) -> Option<f64> {
 }
 
 /// Ranges to keep of a grid of `shape`.
-fn kept_ranges(
+pub(crate) fn kept_ranges(
     trim: Option<&Trim>,
     shape: (usize, usize),
 ) -> Result<(Range<usize>, Range<usize>), DisplacementError> {
@@ -421,14 +448,11 @@ fn smooth(u: &Array2<f64>, valid: &Array2<bool>, weights: &[f64]) -> Array2<f64>
     smoothed
 }
 
-/// `F = I + du/dX` at every load step. NaN where `X` or `Y` is NaN.
-pub fn deformation_gradient(
-    measured: &Displacements,
-    options: &GradientOptions,
-) -> Result<DeformationField, DisplacementError> {
-    let (x, y) = (&measured.x, &measured.y);
+/// The points with coordinates, once the grids agree and every such point has a
+/// displacement at every step.
+pub(crate) fn measured_points(measured: &Displacements) -> Result<Array2<bool>, DisplacementError> {
+    let Displacements { x, y, steps } = measured;
     let shape = x.dim();
-    let steps = &measured.steps;
     if y.dim() != shape
         || steps
             .iter()
@@ -439,9 +463,6 @@ pub fn deformation_gradient(
     if steps.is_empty() {
         return Err(DisplacementError::Shape("no load steps"));
     }
-    let (rows, cols) = kept_ranges(options.trim.as_ref(), shape)?;
-    let weights = options.smoothing.map(Smoothing::weights).transpose()?;
-
     let valid = with_coordinates(x, y);
     for (step, (ux, uy)) in steps.iter().enumerate() {
         let missing = valid
@@ -451,6 +472,19 @@ pub fn deformation_gradient(
             return Err(DisplacementError::Unmeasured { step, row, col });
         }
     }
+    Ok(valid)
+}
+
+/// `F = I + du/dX` at every load step. NaN where `X` or `Y` is NaN.
+pub fn deformation_gradient(
+    measured: &Displacements,
+    options: &GradientOptions,
+) -> Result<DeformationField, DisplacementError> {
+    let (x, y) = (&measured.x, &measured.y);
+    let steps = &measured.steps;
+    let valid = measured_points(measured)?;
+    let (rows, cols) = kept_ranges(options.trim.as_ref(), x.dim())?;
+    let weights = options.smoothing.map(Smoothing::weights).transpose()?;
     let differences = Differences::new(x, y, &valid, options.spacing)?;
     let kept = s![rows.clone(), cols.clone()];
     let isolated = valid.slice(kept).indexed_iter().find_map(|((r, c), &ok)| {
