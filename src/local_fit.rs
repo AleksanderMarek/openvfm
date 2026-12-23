@@ -97,7 +97,8 @@ impl LocalFit {
 }
 
 /// Factor on the width of [`fitted_fields_at_edges`] at points without a neighbour on one
-/// side. From 1.1 to 1.5 the parameters hardly change, see `docs/perf-log.md`.
+/// side. From 1.1 to 1.5 it hardly matters on a specimen with wide notches; with tight
+/// ones and strong noise, 1 doubles the error, see `docs/perf-log.md`.
 pub const EDGE_WIDENING: f64 = 1.5;
 
 /// The part of the yield strain which noise of the gradient may reach.

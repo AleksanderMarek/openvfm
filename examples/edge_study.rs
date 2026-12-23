@@ -1,7 +1,7 @@
 //! What the way from displacements to F loses near free edges, and what that does to
 //! the flow curve.
 //!
-//! `cargo run --release --example edge_study -- SPECIMEN [--method LIST] [--quick]`
+//! `cargo run --release --example edge_study -- SPECIMEN [--method LIST]`
 //!
 //! SPECIMEN is `demonstrator`, `hole` or `hole-ludwik`; `docs/perf-log.md`, "Free
 //! edges", says what they are and how they were judged. Folders are read from `data/`.
@@ -598,6 +598,8 @@ const ALONG: usize = 400;
 struct Outcome {
     /// Error of the flow curve in % along the plastic strain, for the three fields.
     curve: [Vec<f64>; 3],
+    /// Not converged to the default tolerance, but perhaps to 1e-4.
+    loose: [bool; 3],
     strain: [f64; BINS.len()],
 }
 
@@ -640,11 +642,8 @@ fn judge<M: Law>(
             force,
         )
     };
-    let lm = LmOptions::default();
     let limits = M::BOUNDS;
-    let problem = make()?;
-    let mut curve = [0; 3].map(|_| vec![f64::NAN; ALONG]);
-    let error = |params: M| {
+    let error = |params: M| -> Vec<f64> {
         (0..ALONG)
             .map(|i| {
                 let p = 1e-3 + (setup.top - 1e-3) * i as f64 / (ALONG - 1) as f64;
@@ -652,36 +651,41 @@ fn judge<M: Law>(
             })
             .collect()
     };
-    let fit = identify_tests(
-        std::slice::from_ref(&problem),
-        M::START,
-        limits.as_ref(),
-        &lm,
-    )?;
-    if fit.converged {
-        curve[0] = error(fit.params);
-    }
-    for (i, kind) in [SensitivityKind::Total, SensitivityKind::Incremental]
-        .into_iter()
-        .enumerate()
-    {
-        let options = SensitivityOptions {
-            kind,
-            ..Default::default()
-        };
-        let problem = make()?;
-        let fields = SensitivityFields::<M>::for_model(&problem, &coords, options)?;
-        let fit = identify_tests_with_sensitivity(
-            &mut [(problem, fields)],
-            M::START,
-            limits.as_ref(),
-            &lm,
-            UpdateRule::SELECTIVE,
-        );
-        if let Ok(fit) = fit
-            && fit.converged
-        {
-            curve[1 + i] = error(fit.params);
+    let kinds = [
+        None,
+        Some(SensitivityKind::Total),
+        Some(SensitivityKind::Incremental),
+    ];
+    let mut curve = [0; 3].map(|_| vec![f64::NAN; ALONG]);
+    let mut loose = [false; 3];
+    for ((kind, curve), loose) in kinds.into_iter().zip(&mut curve).zip(&mut loose) {
+        // With noise a few fits alternate between parameters about 1e-5 apart.
+        for step_tolerance in [LmOptions::default().step_tolerance, 1e-4] {
+            let lm = LmOptions {
+                step_tolerance,
+                ..Default::default()
+            };
+            let problem = make()?;
+            let fit = match kind {
+                None => identify_tests(&[problem], M::START, limits.as_ref(), &lm),
+                Some(kind) => {
+                    let options = SensitivityOptions {
+                        kind,
+                        ..Default::default()
+                    };
+                    let fields = SensitivityFields::<M>::for_model(&problem, &coords, options)?;
+                    let tests = &mut [(problem, fields)];
+                    let rule = UpdateRule::SELECTIVE;
+                    identify_tests_with_sensitivity(tests, M::START, limits.as_ref(), &lm, rule)
+                }
+            };
+            if let Ok(fit) = fit
+                && fit.converged
+            {
+                *curve = error(fit.params);
+                break;
+            }
+            *loose = true;
         }
     }
 
@@ -714,6 +718,7 @@ fn judge<M: Law>(
     }
     Ok(Outcome {
         curve,
+        loose,
         strain: sums.map(|(sum, n)| 1e6 * f64::sqrt(sum / n)),
     })
 }
@@ -805,9 +810,14 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
             let [u, t, i] = found.curve.each_ref().map(|c| largest(c));
             let strain: Vec<_> = found.strain.iter().map(|v| format!("{v:5.0}")).collect();
             println!(
-                "  {:<15} {u:+6.2} {t:+6.2} {i:+7.2}  | {}",
+                "  {:<15} {u:+6.2} {t:+6.2} {i:+7.2}  | {}{}",
                 test.name,
-                strain.join(" ")
+                strain.join(" "),
+                if found.loose.contains(&true) {
+                    format!("  loose: {:?}", found.loose)
+                } else {
+                    String::new()
+                }
             );
         }
         // The worst of the noisy sets, and the largest distance between their curves.
@@ -818,7 +828,9 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
             let of: Vec<_> = of.map(|(_, found)| found).collect();
             [0, 1].map(|field| {
                 let curves = || of.iter().map(|found| &found.curve[field]);
-                let worst = curves().map(|c| largest(c).abs()).fold(0.0, f64::max);
+                let worst = curves()
+                    .map(|c| largest(c).abs())
+                    .fold(0.0, |a: f64, b| if b > a || b.is_nan() { b } else { a });
                 let spread = (0..ALONG).map(|p| {
                     let at = || curves().map(|c| c[p]);
                     at().fold(f64::MIN, f64::max) - at().fold(f64::MAX, f64::min)
