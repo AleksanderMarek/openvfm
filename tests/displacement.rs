@@ -226,16 +226,17 @@ fn bad_input_is_an_error() {
         })
     );
 
-    // A point with no neighbour in its row, unless it is trimmed off.
+    // Single points in every other place have no neighbours at all.
     let mut data = good.clone();
-    for col in [4, 6] {
-        data.x[[2, col]] = f64::NAN;
+    for ((row, col), x) in data.x.indexed_iter_mut() {
+        if (row + col) % 2 == 0 {
+            *x = f64::NAN;
+        }
     }
-    assert_eq!(
+    assert!(matches!(
         run(&data, &plain),
-        Some(DisplacementError::Isolated { row: 2, col: 5 })
-    );
-    assert_eq!(run(&data, &trimmed(3..30, 0..36)), None);
+        Some(DisplacementError::Shape(_))
+    ));
 
     // A rotated grid, and repeated coordinates.
     let mut data = good.clone();
@@ -250,6 +251,92 @@ fn bad_input_is_an_error() {
         run(&data, &plain),
         Some(DisplacementError::Grid { .. })
     ));
+}
+
+/// A ragged outline: a lone point, a chain of points in a row and one in a column.
+#[test]
+fn points_without_neighbours_along_an_axis_are_dropped() {
+    let current = |x: f64, y: f64| (x + 0.01 * (x * y).sin(), y + 0.02 * x.cos());
+    let mut data = synthetic(-1.0, current);
+    let remove = |data: &mut Displacements, points: &[(usize, usize)]| {
+        for &at in points {
+            data.x[at] = f64::NAN;
+            data.y[at] = f64::NAN;
+            data.steps[0].0[at] = f64::NAN;
+            data.steps[0].1[at] = f64::NAN;
+        }
+    };
+    // Of row 0 only (0, 5), and (0, 20) to (0, 22) above a gap in row 1, are left;
+    // of the last column (10, 35) and (11, 35) beside a gap in column 34.
+    let row: Vec<_> = (0..36)
+        .filter(|c| *c != 5 && !(20..23).contains(c))
+        .map(|c| (0, c))
+        .collect();
+    let col: Vec<_> = (0..30)
+        .filter(|r| !(10..12).contains(r))
+        .map(|r| (r, 35))
+        .collect();
+    let gaps = [(1, 20), (1, 21), (1, 22), (10, 34), (11, 34)];
+    for points in [&row[..], &col, &gaps] {
+        remove(&mut data, points);
+    }
+    let expected = [(0, 5), (0, 20), (0, 21), (0, 22), (10, 35), (11, 35)];
+
+    for smoothing in [None, Some(Smoothing::centred(1.0))] {
+        let options = options(smoothing, Spacing::PerAxis);
+        let fields = specimen_fields(&data, THICKNESS, &options).unwrap();
+        assert_eq!(fields.dropped, expected);
+        let f = &fields.deformation.time_steps[0];
+        for at in expected {
+            assert!(f.at_point(at.0, at.1).iter().all(|v| v.is_nan()));
+            let coords = &fields.coords;
+            assert!(
+                [&coords.x, &coords.y, &coords.area]
+                    .iter()
+                    .all(|c| c[at].is_nan())
+            );
+        }
+        // Every other point keeps its place in the result, also (1, 5) below a
+        // dropped point, whose displacement it still uses.
+        for (at, x) in data
+            .x
+            .indexed_iter()
+            .filter(|(at, _)| !expected.contains(at))
+        {
+            assert_eq!(x.is_nan(), f.c11[at].is_nan(), "{at:?}");
+            assert_eq!(x.is_nan(), fields.coords.area[at].is_nan(), "{at:?}");
+        }
+        let kept = fields.coords.area.iter().filter(|a| a.is_finite()).count();
+        let (area, part) = fields.dropped_area();
+        assert!((area - 6.0 * PITCH.0 * PITCH.1 * THICKNESS).abs() < 1e-9);
+        assert!((part - 6.0 / (kept + 6) as f64).abs() < 1e-12);
+        // The first row has nothing left, so the region is one row less high.
+        let height = fields.coords.calc_roi_height();
+        assert!((height - 29.0 * PITCH.1).abs() < 1e-9, "{height}");
+
+        // A trim changes neither the values nor what is dropped inside it.
+        let trim = Trim {
+            rows: 1..30,
+            cols: 0..36,
+        };
+        let trimmed = GradientOptions {
+            trim: Some(trim),
+            ..options.clone()
+        };
+        let trimmed = specimen_fields(&data, THICKNESS, &trimmed).unwrap();
+        assert_eq!(trimmed.dropped, expected[4..]);
+        let g = &trimmed.deformation.time_steps[0];
+        for (r, c) in (1..30).flat_map(|r| (0..36).map(move |c| (r, c))) {
+            let (a, b) = (f.at_point(r, c), g.at_point(r - 1, c));
+            assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
+        }
+    }
+
+    // The central difference at (1, 5) uses the dropped (0, 5).
+    let field = deformation_gradient(&data, &GradientOptions::default()).unwrap();
+    let uy = &data.steps[0].1;
+    let expected = 1.0 + (uy[[2, 5]] - uy[[0, 5]]) / (data.y[[2, 5]] - data.y[[0, 5]]);
+    assert!((field.deformation.time_steps[0].c22[[1, 5]] - expected).abs() < 1e-13);
 }
 
 const THICKNESS: f64 = 1.5;
@@ -342,21 +429,6 @@ fn bad_area_input_is_an_error() {
         Err(DisplacementError::Shape(_))
     ));
 
-    // A point with no neighbour in its row, unless it is trimmed off.
-    let mut data = good.clone();
-    for col in [4, 6] {
-        data.x[[2, col]] = f64::NAN;
-    }
-    assert_eq!(
-        areas(&data, 1.5, None),
-        Err(DisplacementError::Isolated { row: 2, col: 5 })
-    );
-    let trim = Trim {
-        rows: 3..30,
-        cols: 0..36,
-    };
-    assert_eq!(areas(&data, 1.5, Some(&trim)), Ok(()));
-
     // A rotated grid.
     let mut data = good.clone();
     data.y = &data.y + &(&data.x * 0.1);
@@ -386,7 +458,8 @@ fn specimen_fields_are_trimmed_together_after_computing() {
         trim: Some(trim),
         ..Default::default()
     };
-    let (coords, deformation) = specimen_fields(&data, THICKNESS, &options).unwrap();
+    let fields = specimen_fields(&data, THICKNESS, &options).unwrap();
+    let (coords, deformation) = (fields.coords, fields.deformation);
     assert_eq!(coords.shape(), (25, 33));
     assert_eq!(coords.area.dim(), (25, 33));
     assert_eq!(deformation.shape, (25, 33));
@@ -679,7 +752,8 @@ fn identification_from_displacements_coordinates_force_and_thickness() {
             cols: 1..206,
         }),
     };
-    let (coords, deformation) = specimen_fields(&images().raw, THICKNESS, &options).unwrap();
+    let fields = specimen_fields(&images().raw, THICKNESS, &options).unwrap();
+    let (coords, deformation) = (fields.coords, fields.deformation);
     let height = coords.calc_roi_height();
 
     let identify = |label: &str, height: f64| {

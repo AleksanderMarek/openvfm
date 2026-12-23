@@ -66,7 +66,8 @@ fn image_displacements_give_the_documented_parameters() {
             }),
         };
         let measured = Displacements::from_folder(&folder).unwrap();
-        let (coords, deformation) = specimen_fields(&measured, 1.5, &options).unwrap();
+        let fields = specimen_fields(&measured, 1.5, &options).unwrap();
+        let (coords, deformation) = (fields.coords, fields.deformation);
         let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
         let field = VirtualGradient::uniform_tension(
             deformation.shape,
