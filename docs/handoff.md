@@ -1,38 +1,45 @@
 # Handoff, 2026-12-23
 
-Where the work stands, for a new session. `AGENTS.md` has the rules and facts, `docs/perf-log.md` all measurements. Delete this file once it is out of date.
+Where the work stands, for a new session. `AGENTS.md` has the rules and facts, `docs/perf-log.md` all measurements, `docs/adr` the decisions on architecture. Update or delete this file once it is out of date.
 
 ## State
 
-Everything is merged and pushed, and nothing is running. Last changes, all on 2026-12-23:
+Everything is merged and pushed. Added on 2026-12-23, each with a section in the perf-log:
 
-- From displacements to F, the default is the local plane fit (sigma 2.65, no filter in time), and the image datasets use E = 200500 MPa. Results are in `docs/perf-log.md`, "New defaults", with the options that reproduce older tables.
-- The Hill48 fit of `data/dn45` agrees with the published one within 5.1% (perf-log, "Real test at 45 degrees").
+- Local plane fit as default from displacements to F; E = 200500 MPa for the image datasets.
+- Treatment of spurious elastic unloading (`--unloading`), off by default, for all materials.
+- Table 3 of the 2017 paper. It is reproduced only if an elastic step resets the plastic strain, a likely fault of the 2017 code. The scale of the residuals decides whether incremental fields beat the uniform one; total fields hardly depend on it.
+- Yld2000-2D in the fast path. Total fields recover the material from exact data. The real 45 degree test does not determine it.
+- `docs/literature`, with a first note on FEMU against VFM.
 
-Known weak spots of the new default:
+Known weak spots:
 
-- On `fe_hole_notches`, Y0 is 3% low even with exact displacements: sigma 2.65 is too wide for its tight notches.
-- The width rule suggests its minimum, 2.0, on all four displacement datasets, while 2.65 is used. It only sees noise which changes between load steps. Part of issue 18.
+- On `fe_hole_notches`, Y0 is 3% low even with exact displacements: the plane fit (sigma 2.65) is too wide for tight notches. The width rule suggests 2.0 for every dataset. Issue 18.
 - `cargo clippy --all-targets -- -D warnings` fails on two older lints in `src/constitutive/vm_plasticity.rs`.
 
-## Decisions by the user, 2026-12-23
+## Decisions by the user
 
-- Plane fit by default, filter in time off. E = 200500 for the image data.
-- Stay with deep-notched specimens for now; shape and material of a third test are open.
-- About 10 images before loading are standard in the user's tests, so `--unloaded` is worth using on real data.
-- P is not symmetric (2019 paper, after eq. 7). `stressPullback.m` returns its transpose, so its 12 and 21 components are paired with the wrong virtual gradients. The effect on the results is very small.
+- Total fields are preferred to incremental ones.
+- E and nu are identified separately, never in the plastic optimisation loop.
+- pyvale is a core dependency for images and DIC (ADR 0001); patterns come from the user's `speckle`, which the user reviews on their own: do not work in that repository.
+- Noise studies put noise on the grey levels of images, depending on grey level and new in every image, and go through the whole chain. White noise on strain is for comparison with papers only.
+- Deep-notched specimens for now; about 10 images before loading are standard.
+- The whole platform is private for now, to be released later (issue 24 has the checklist).
 
 ## Next, in suggested order
 
-1. Issue 18: a safer time filter and width rule for the plane fit. Needs a specimen not used for tuning.
-2. Hill48 on DN-30 and DN-60, if the user has the data: predict their forces from the 45 degree fit, as in Fig. 21 of the 2020 paper.
-3. Issue 8, more materials. The paper's Yld2000-2D is the natural next one; there Levenberg-Marquardt failed to find a unique minimum in MATLAB, and SQP did.
-4. Issues 6 (optimisers), 7 (JAX), 11 (dashboard), and synthetic images with the user's speckle library (Blender), which needs a clean-up first. Issue 9 (GPU) is postponed.
-5. Open question: with noisy strain and von Mises, our incremental fields do worse than the uniform field (perf-log, "How noise causes bias"), while Table 3 of the 2017 paper has them better. Total fields do better than uniform here. Rebuilding the paper's test would settle it.
+1. Trial of Riley, the renderer of pyvale: images of an FE specimen, known displacements back from DIC, then Y0 and H against the MatchID images. Includes a first camera noise model. Issue 19.
+2. `docs/conventions.md`, issue 23.
+3. Architecture of the full chain with the user, issue 24. CAD kernel for specimen shapes, issue 25.
+4. A safer time filter and width rule, issue 18.
+5. Hill48 and Yld2000-2D on DN-30 and DN-60, if the user finds the data.
+6. JAX for new materials, tested against Yld2000-2D (issue 7); optimisers (6); more materials (8); dashboard (11). GPU (9) is postponed.
 
 ## Waiting for the user
 
-- The experimental data, including DN-30 and DN-60, which the user may have on a drive. The Southampton copies (doi:10.5258/SOTON/D0878) are on request only.
+- The experimental data, above all DN-30 and DN-60. The Southampton copies (doi:10.5258/SOTON/D0878) are on request only.
+- Keep the treatment of elastic unloading off by default? (Recommended.)
+- Whether they remember the 2017 stress update losing plastic strain.
 - Feedback on the map viewer: `cargo run --release --example view -- <dataset>`.
 
 CalculiX was installed in a temporary folder and may be gone; `scripts/fe/README.md` says how to install it again.
