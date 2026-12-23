@@ -146,7 +146,11 @@ fn a_folder_gives_the_parameters_which_made_it() {
 fn both_methods_drop_points_of_a_ragged_outline() {
     let folder = Folder::new("ragged");
     folder.make_ragged();
-    for method in [&["--smoothing", "none"][..], &["--method", "linear"]] {
+    for method in [
+        &["--smoothing", "none"][..],
+        &["--method", "linear"],
+        &["--method", "quadratic"],
+    ] {
         let mut args = vec![folder.path()];
         args.extend(MATERIAL);
         args.extend(method);
@@ -158,6 +162,20 @@ fn both_methods_drop_points_of_a_ragged_outline() {
         assert!(text.contains("dropped 1 point without"), "{text}");
         assert!(text.contains("(0, 4)") && text.contains("ROI height 7.00 mm"));
     }
+}
+
+#[test]
+fn the_quadratic_method_prints_both_widths() {
+    let folder = Folder::new("quadratic");
+    let mut args = vec![folder.path(), "--method", "quadratic"];
+    args.extend(MATERIAL);
+    let text = output(&args);
+    let expected = "local quadratic fit, sigma 2.65, 3.97 at the outermost points";
+    assert!(text.contains(expected), "{text}");
+    args.extend(["--smoothing", "1.2"]);
+    assert!(output(&args).contains("local quadratic fit, sigma 1.2, 1.80"));
+    let (y0, h) = fit(&args);
+    assert!((y0 - Y0).abs() < 0.01 && (h - H).abs() < 1.0, "{y0}, {h}");
 }
 
 #[test]
@@ -244,6 +262,14 @@ fn bad_input_is_an_error_without_a_panic() {
     fails(
         &with(&["--method", "linear", "--smoothing", "none"]),
         "needs a --smoothing width",
+    );
+    fails(
+        &with(&["--method", "quadratic", "--window", "centred"]),
+        "for --method gaussian",
+    );
+    fails(
+        &with(&["--method", "cubic"]),
+        "gaussian, linear or quadratic",
     );
     fails(&["full_data", "--method", "linear"], "is for displacements");
 
