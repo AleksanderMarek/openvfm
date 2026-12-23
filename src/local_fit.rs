@@ -9,11 +9,18 @@
 //! A Gaussian average has no such property there: it pulls the displacement of an
 //! edge point towards the inside, and so underestimates gradients.
 //!
+//! **Edges.** Where strain changes, the slope of a plane is that at the centre of the
+//! points in the window. At an edge they lie on one side, so it is the strain of points
+//! further inside. The error is proportional to the width there, and to its square in a
+//! complete window. A quadratic has the square everywhere: near edges it extrapolates the
+//! slope to the point. [`fitted_fields_at_edges`] fits quadratics and widens the window at
+//! the outermost points, against the noise which extrapolation costs.
+//!
 //! **Order.** In a complete window, orders 1 and 2 give the same derivatives, those
 //! of a Gaussian average, and so do 3 and 4. Order 2 differs from 1 only near edges,
 //! where it follows the curvature but has about twice the noise. Order 3 follows
 //! more curvature everywhere and needs almost twice the width for the same noise.
-//! `docs/perf-log.md` compares them; order 1 gives the best parameters.
+//! `docs/perf-log.md` compares them, with order 2 under "Free edges".
 //!
 //! **Width.** Wide enough that noise is small against the yield strain, and no wider.
 //! Noise of the gradient falls as `1 / sigma^2`, so one trial is enough: take the noise
@@ -88,6 +95,10 @@ impl LocalFit {
         (3.0 * self.sigma).ceil() as usize
     }
 }
+
+/// Factor on the width of [`fitted_fields_at_edges`] at points without a neighbour on one
+/// side. From 1.1 to 1.5 the parameters hardly change, see `docs/perf-log.md`.
+pub const EDGE_WIDENING: f64 = 1.5;
 
 /// The part of the yield strain which noise of the gradient may reach.
 const NOISE_LIMIT: f64 = 0.065;
@@ -359,12 +370,25 @@ fn complete_windows(grid: &Grid, fit: &LocalFit) -> Array2<bool> {
     })
 }
 
+/// Whether a point lacks a neighbour on some side along an axis.
+fn is_outermost(valid: &Array2<bool>, (row, col): (usize, usize)) -> bool {
+    let has = |row: Option<usize>, col: Option<usize>| {
+        row.zip(col).and_then(|at| valid.get(at)) == Some(&true)
+    };
+    !(has(row.checked_sub(1), Some(col))
+        && has(Some(row + 1), Some(col))
+        && has(Some(row), col.checked_sub(1))
+        && has(Some(row), Some(col + 1)))
+}
+
 /// Derivatives of `channels` values per grid point, at the points of `trim`, as
 /// `[row][d/dX of every channel, then d/dY of every channel][column]`. NaN outside
-/// the specimen, and where the points do not determine both derivatives.
+/// the specimen, and where the points do not determine both derivatives. `outermost` is
+/// the fit at points which lack a neighbour.
 fn derivatives(
     grid: &Grid,
     fit: &LocalFit,
+    outermost: &LocalFit,
     values: &[f64],
     channels: usize,
     trim: &Trim,
@@ -411,7 +435,13 @@ fn derivatives(
                     }
                     continue;
                 }
-                let Some(window) = Window::new(fit, grid, (row, col)) else {
+                let point = (row, col);
+                let fit = if is_outermost(&grid.valid, point) {
+                    outermost
+                } else {
+                    fit
+                };
+                let Some(window) = Window::new(fit, grid, point) else {
                     out.fill(f64::NAN);
                     continue;
                 };
@@ -487,6 +517,7 @@ fn polynomial_gradient(
     measured: &Displacements,
     grid: &Grid,
     fit: &LocalFit,
+    outermost: &LocalFit,
     trim: &Trim,
 ) -> Result<DeformationField, DisplacementError> {
     measured_points(measured)?;
@@ -508,7 +539,7 @@ fn polynomial_gradient(
                 }
             }
         });
-    let found = derivatives(grid, fit, &values, channels, trim);
+    let found = derivatives(grid, fit, outermost, &values, channels, trim);
 
     let row_length = 2 * channels * shape.1;
     let determined = |(row, col): (usize, usize)| {
@@ -545,15 +576,31 @@ pub fn fitted_gradient(
     measured: &Displacements,
     options: &FitOptions,
 ) -> Result<(DeformationField, ModesFound), DisplacementError> {
+    gradient(measured, options, 1.0)
+}
+
+/// As [`fitted_gradient`], with windows wider by the factor `widening` at the outermost
+/// points.
+fn gradient(
+    measured: &Displacements,
+    options: &FitOptions,
+    widening: f64,
+) -> Result<(DeformationField, ModesFound), DisplacementError> {
     let fit = &options.fit;
+    let outermost = LocalFit {
+        sigma: widening * fit.sigma,
+        ..*fit
+    };
     fit.check()?;
     check_shapes(measured)?;
     let grid = Grid::new(measured, fit.edge_weight)?;
     let (rows, cols) = kept_ranges(options.trim.as_ref(), grid.x.dim())?;
     let trim = Trim { rows, cols };
     let mut field = match &grid.lines {
-        Some(lines) if fit.order == 1 => plane_gradient(measured, &grid, lines, fit, &trim)?,
-        _ => polynomial_gradient(measured, &grid, fit, &trim)?,
+        Some(lines) if fit.order == 1 && widening == 1.0 => {
+            plane_gradient(measured, &grid, lines, fit, &trim)?
+        }
+        _ => polynomial_gradient(measured, &grid, fit, &outermost, &trim)?,
     };
     let modes = keep_modes(&mut field.deformation, options.modes)?;
     Ok((field, modes))
@@ -568,5 +615,28 @@ pub fn fitted_fields(
 ) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
     let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
     let (field, modes) = fitted_gradient(measured, options)?;
+    Ok((field.with_areas(area), modes))
+}
+
+/// As [`fitted_fields`], with less bias near edges: quadratics of width `sigma`, in grid
+/// points, and [`EDGE_WIDENING`] times that at points which lack a neighbour along an
+/// axis. Where the window is complete, this is the plane fit of the same width.
+pub fn fitted_fields_at_edges(
+    measured: &Displacements,
+    thickness: f64,
+    sigma: f64,
+    modes: Modes,
+    trim: Option<Trim>,
+) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
+    let options = FitOptions {
+        fit: LocalFit {
+            order: 2,
+            ..LocalFit::linear(sigma)
+        },
+        modes,
+        trim,
+    };
+    let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
+    let (field, modes) = gradient(measured, &options, EDGE_WIDENING)?;
     Ok((field.with_areas(area), modes))
 }

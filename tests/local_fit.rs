@@ -6,7 +6,10 @@ use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
 use vfm_rust::displacement::{DisplacementError, Displacements, Trim};
 use vfm_rust::fast::{Elasticity, Problem};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_gradient, suggested_width};
+use vfm_rust::local_fit::{
+    EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges, fitted_gradient,
+    suggested_width,
+};
 use vfm_rust::modes::{Modes, keep_modes};
 use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
 
@@ -210,6 +213,101 @@ fn derivatives_are_those_of_a_direct_least_squares_fit() {
             }
         }
     }
+}
+
+/// Points without a neighbour above, below, left or right.
+fn outermost((row, col): (usize, usize)) -> bool {
+    let measured = |r: Option<usize>, c: Option<usize>| {
+        r.zip(c)
+            .is_some_and(|(r, c)| r < SHAPE.0 && c < SHAPE.1 && !outside(r, c))
+    };
+    !(measured(row.checked_sub(1), Some(col))
+        && measured(Some(row + 1), Some(col))
+        && measured(Some(row), col.checked_sub(1))
+        && measured(Some(row), Some(col + 1)))
+}
+
+#[test]
+fn fits_at_edges_are_quadratics_with_a_wider_window_at_the_outermost_points() {
+    let mut next = random(2);
+    let noise = Array2::from_shape_simple_fn(SHAPE, &mut next);
+    let mut data = displacements(Spacing::Uniform, 1, |_, _, _| (0.0, 0.0));
+    data.steps[0].0 += &noise;
+    let sigma = 1.6;
+    let found = |data: &Displacements| {
+        let (fields, _) = fitted_fields_at_edges(data, 1.5, sigma, Modes::All, None).unwrap();
+        fields.deformation.time_steps[0].clone()
+    };
+    let f = found(&data);
+    let (plane, _) = fitted_gradient(&data, &options(1, sigma, 1.0)).unwrap();
+    // Two complete windows, then sides, corners, notch, hole and lone point, then one
+    // step inside a side.
+    let points = [
+        (17, 24),
+        (20, 28),
+        (0, 0),
+        (0, 20),
+        (16, 12),
+        (11, 27),
+        (25, 21),
+        (1, 20),
+    ];
+    for (i, at) in points.into_iter().enumerate() {
+        assert_eq!(outermost(at), (2..7).contains(&i), "{at:?}");
+        let width = if outermost(at) {
+            EDGE_WIDENING * sigma
+        } else {
+            sigma
+        };
+        let fit = LocalFit {
+            order: 2,
+            ..LocalFit::linear(width)
+        };
+        let expected = direct(&data, &data.steps[0].0, fit, at);
+        let [f11, f12, ..] = f.at_point(at.0, at.1);
+        for (found, expected) in [f11 - 1.0, f12].into_iter().zip(expected) {
+            assert!(
+                (found - expected).abs() < 1e-9 * (1.0 + expected.abs()),
+                "{at:?}"
+            );
+        }
+        if i < 2 {
+            let plane = plane.deformation.time_steps[0].at_point(at.0, at.1);
+            assert!((f11 - plane[0]).abs() < 1e-12 && (f12 - plane[1]).abs() < 1e-12);
+        }
+    }
+
+    // Exact for quadratics, everywhere and on any grid.
+    let u = |_, x: f64, y: f64| (0.01 * x * x - 0.02 * x * y, 0.03 * y * y + 0.01 * x);
+    for spacing in [Spacing::Uniform, Spacing::Varying] {
+        let data = displacements(spacing, 1, u);
+        let f = found(&data);
+        for ((r, c), &x) in data.x.indexed_iter().filter(|(_, x)| x.is_finite()) {
+            let y = data.y[[r, c]];
+            let expected = [1.0 + 0.02 * x - 0.02 * y, -0.02 * x, 0.01, 1.0 + 0.06 * y];
+            for (found, expected) in f.at_point(r, c).into_iter().zip(expected) {
+                assert!((found - expected).abs() < 1e-10, "{spacing:?} ({r}, {c})");
+            }
+        }
+    }
+}
+
+/// Strain which rises towards the left side, as at a notch.
+#[test]
+fn fits_at_edges_follow_strain_which_rises_towards_them() {
+    let data = displacements(Spacing::Uniform, 1, |_, x, y| {
+        (-0.01 * (-x).exp(), 0.02 * y)
+    });
+    let error = |f: &Gradient2D| {
+        (20..30)
+            .map(|r| (f.c11[[r, 0]] - 1.0 - 0.01).abs())
+            .fold(0.0, f64::max)
+    };
+    let (plane, _) = fitted_gradient(&data, &options(1, 2.0, 1.0)).unwrap();
+    let (edges, _) = fitted_fields_at_edges(&data, 1.5, 2.0, Modes::All, None).unwrap();
+    let plane = error(&plane.deformation.time_steps[0]);
+    let edges = error(&edges.deformation.time_steps[0]);
+    assert!(edges < 0.5 * plane, "{edges} against {plane}");
 }
 
 #[test]

@@ -9,6 +9,7 @@
 //! `--method LIST`  separated by commas, each one of
 //!     exact             F of the finite element model
 //!     p:ORDER:SIGMA     local fit of the library
+//!     edges:SIGMA       `--method quadratic` of the command line
 //!     q:ORDER:EDGE:RAMP:SIGMA[:RIDGE]
 //!                       prototype: the width is EDGE at the edge and SIGMA from RAMP
 //!                       points further inside, and the terms above order 1 are held
@@ -34,7 +35,7 @@ use vfm_rust::fast::{
     identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics::log_strain;
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
 use vfm_rust::models::Coords;
 use vfm_rust::modes::{Modes, keep_modes};
 use vfm_rust::{Force, GradientSeries, VirtualGradient};
@@ -190,6 +191,7 @@ fn raise(noisy: &Test, clean: &Test, distances: &Distances) -> Test {
 enum Space {
     Exact,
     Library(LocalFit),
+    Edges(f64),
     Prototype(Prototype),
     ExactAtEdges(Box<Method>),
 }
@@ -245,6 +247,7 @@ impl Method {
                 sigma: sigma.parse()?,
                 edge_weight: 1.0,
             }),
+            ["edges", sigma] => Space::Edges(sigma.parse()?),
             ["q", order, ref rest @ ..] => {
                 let rest = numbers(rest)?;
                 let [edge, ramp, sigma, ref ridge @ ..] = rest[..] else {
@@ -290,6 +293,12 @@ impl Method {
                     trim: None,
                 };
                 fitted_fields(measured, THICKNESS, &options)?.0.deformation
+            }
+            Space::Edges(sigma) => {
+                let modes = Modes::All;
+                fitted_fields_at_edges(measured, THICKNESS, *sigma, modes, None)?
+                    .0
+                    .deformation
             }
             Space::Prototype(p) => p.fit(measured, distances),
             Space::ExactAtEdges(method) => {

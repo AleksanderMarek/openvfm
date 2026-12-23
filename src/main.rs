@@ -26,7 +26,9 @@ use vfm_rust::fast::{
 };
 use vfm_rust::kinematics;
 use vfm_rust::loaders::LoadError;
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, suggested_width};
+use vfm_rust::local_fit::{
+    EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges, suggested_width,
+};
 use vfm_rust::models::Coords;
 use vfm_rust::modes::{MIN_STEPS, Modes, ModesFound, keep_modes};
 use vfm_rust::optimization::LevenbergMarquardtOptimizer;
@@ -88,13 +90,14 @@ for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
 
 Displacements only:
   --thickness T   of the specimen, in mm [default: that of the dataset]
-  --method M      from displacements to F: linear, planes fitted around each point,
-                  which are not biased at edges, or gaussian, smoothing and
+  --method M      from displacements to F: linear, planes fitted around each point;
+                  quadratic, the same inside, with less bias where strain changes
+                  towards an edge and more noise there; or gaussian, smoothing and
                   differences [default: linear; gaussian with --window or
                   --smoothing none]
-  --smoothing S   standard deviation of the Gaussian weights of either method, in
+  --smoothing S   standard deviation of the Gaussian weights of every method, in
                   grid points; none, gaussian only, for differences alone
-                  [default: 2.65 for linear, 2 for gaussian]
+                  [default: 2.65 for linear and quadratic, 2 for gaussian]
   --window W      smoothing window of the gaussian method: centred, 2 ceil(3 S) + 1
                   points, or matlab, the even window of floor(6 S) points and the
                   grid spacing of the MATLAB original [default: centred]
@@ -107,7 +110,7 @@ Displacements only:
                   derivatives use the whole grid. none keeps everything
                   [default: that of the dataset; none for a FOLDER]
 Points of a ragged outline without a neighbour along an axis are dropped.
-With --method linear or --modes, the noise of F which changes between load steps
+With local fits or --modes, the noise of F which changes between load steps
 is reported, and for linear the width which suits it.
 
 Small strain from displacements is ln V, with work over the undeformed specimen.
@@ -302,6 +305,17 @@ enum Method {
     Linear {
         sigma: f64,
     },
+    Quadratic {
+        sigma: f64,
+    },
+}
+
+/// The choice of `--method`.
+#[derive(Clone, Copy, PartialEq)]
+enum MethodName {
+    Gaussian,
+    Linear,
+    Quadratic,
 }
 
 impl Source {
@@ -362,7 +376,7 @@ struct DataArgs {
     /// The outer `None`, here and below, is for an option which was not given.
     sigma: Option<Option<f64>>,
     matlab_window: Option<bool>,
-    linear: Option<bool>,
+    method: Option<MethodName>,
     modes: Option<Modes>,
     unloaded: Option<PathBuf>,
     trim: Option<Option<Trim>>,
@@ -375,7 +389,7 @@ impl DataArgs {
             ("--thickness", self.thickness.is_some()),
             ("--smoothing", self.sigma.is_some()),
             ("--window", self.matlab_window.is_some()),
-            ("--method", self.linear.is_some()),
+            ("--method", self.method.is_some()),
             ("--modes", self.modes.is_some()),
             ("--unloaded", self.unloaded.is_some()),
             ("--trim", self.trim.is_some()),
@@ -444,16 +458,22 @@ impl DataArgs {
 
     fn method(&self) -> Result<Method, String> {
         // Without --method, the options which only the Gaussian has choose it.
-        let linear = self
-            .linear
-            .unwrap_or(self.matlab_window.is_none() && self.sigma != Some(None));
-        if linear {
+        let gaussian = self.matlab_window.is_some() || self.sigma == Some(None);
+        let name = self.method.unwrap_or(if gaussian {
+            MethodName::Gaussian
+        } else {
+            MethodName::Linear
+        });
+        if name != MethodName::Gaussian {
             if self.matlab_window.is_some() {
                 return Err("--window is for --method gaussian".to_string());
             }
             let sigma = self.sigma.unwrap_or(Some(LINEAR_SIGMA));
-            let sigma = sigma.ok_or("--method linear needs a --smoothing width")?;
-            return Ok(Method::Linear { sigma });
+            let sigma = sigma.ok_or("--method linear or quadratic needs a --smoothing width")?;
+            return Ok(match name {
+                MethodName::Quadratic => Method::Quadratic { sigma },
+                _ => Method::Linear { sigma },
+            });
         }
         let sigma = self.sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
         let matlab = self.matlab_window.unwrap_or(false);
@@ -517,7 +537,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--thickness" => data.thickness = Some(parse_thickness(&value()?)?),
             "--smoothing" => data.sigma = Some(parse_sigma(&value()?)?),
             "--window" => data.matlab_window = Some(parse_window(&value()?)?),
-            "--method" => data.linear = Some(parse_method(&value()?)?),
+            "--method" => data.method = Some(parse_method(&value()?)?),
             "--modes" => data.modes = Some(parse_modes(&value()?)?),
             "--unloaded" => data.unloaded = Some(value()?.into()),
             "--trim" => data.trim = Some(parse_trim(&value()?)?),
@@ -608,12 +628,14 @@ fn parse_window(text: &str) -> Result<bool, String> {
     }
 }
 
-/// `true` for local linear fits.
-fn parse_method(text: &str) -> Result<bool, String> {
+fn parse_method(text: &str) -> Result<MethodName, String> {
     match text {
-        "gaussian" => Ok(false),
-        "linear" => Ok(true),
-        _ => Err(format!("unknown method '{text}': use gaussian or linear")),
+        "gaussian" => Ok(MethodName::Gaussian),
+        "linear" => Ok(MethodName::Linear),
+        "quadratic" => Ok(MethodName::Quadratic),
+        _ => Err(format!(
+            "unknown method '{text}': use gaussian, linear or quadratic"
+        )),
     }
 }
 
@@ -910,6 +932,13 @@ fn fields(
             let (specimen, modes) = fitted_fields(measured, raw.thickness, &options)?;
             (specimen, Some(modes))
         }
+        Method::Quadratic { sigma } => {
+            let modes = raw.modes.unwrap_or(Modes::All);
+            let trim = raw.trim.clone();
+            let (specimen, modes) =
+                fitted_fields_at_edges(measured, raw.thickness, sigma, modes, trim)?;
+            (specimen, Some(modes))
+        }
     };
     let found = FieldsFound {
         dropped_area: specimen.dropped_area(),
@@ -1121,6 +1150,10 @@ fn print_source(raw: &Raw) {
             smoothing: None, ..
         } => "none".to_string(),
         Method::Linear { sigma } => format!("local linear fit, sigma {sigma}"),
+        Method::Quadratic { sigma } => {
+            let edge = EDGE_WIDENING * sigma;
+            format!("local quadratic fit, sigma {sigma}, {edge:.2} at the outermost points")
+        }
     };
     let trim = raw.trim.as_ref().map_or_else(
         || "none".to_string(),
