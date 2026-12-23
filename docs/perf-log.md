@@ -843,3 +843,56 @@ Without modes in time, the linear fit has a smaller error in H than the Gaussian
 - The width suggested from the noise is 2.0, the least the rule gives, for all four datasets from displacements. The noise it sees is only that which changes between load steps.
 - F and areas: 11 to 14 ms minimum on 4 threads, 50 steps.
 - Older tables were made with other defaults. For those on raw displacements add `--method gaussian` (implied by `--window` and `--smoothing none`); where they used `--method linear` without `--modes`, add `--modes auto`; for E = 205000 on the image datasets add `--youngs-modulus 205000`. `dic_study` and `bench_fast` keep 205000.
+
+## Yld2000-2D in the fast path
+
+`src/fast/yld2000.rs` (theory in its header), exponent 6 or 8, with linear, Swift and Ludwik hardening; the readable reference is `src/constitutive/yld2000.rs`. Everything here comes from `cargo run --release --example yld2000 -- bench | paper | study 20 3 | real 12` and `tests/yld2000*.rs`. DC04 is the material of the 2020 paper (Ludwik 164, 459, 0.43), BH340 that of the 2019 paper (linear 256, 855).
+
+### Accuracy
+
+- **Reference**: with isotropic parameters, exponents 2 and 4 match von Mises within 3e-8 MPa; exponent 6 matches an explicit integration in small steps within 2e-4 MPa after extrapolation.
+- **Kernel against reference**, whole `full_data` strain, small and large deformation, 0, 30, 45 and 90 degrees, three laws, both exponents, SSE2, AVX2 and AVX-512: at most 2.1e-5 MPa for DC04 and BH340, plastic strain 1.3e-9. For a set with extreme `alphas` (0.55 to 1.45) 1.01e-4 MPa. That one comes from storing strain increments as f32: with f64 it is 2.3e-5, and tighter tolerances change nothing.
+- Random paths with `alphas` from 0.5 to 1.5 and much larger steps: at most 2.6e-4 MPa.
+- The Jacobian matches central differences within 1.9e-4 of its largest value, the worst being the exponent n of Swift. Results do not depend on the number of threads.
+- Von Mises and Hill48 results are bitwise equal to those before Yld2000-2D was added, and their times agree within the noise of the comparison (about 3%).
+
+### Timings
+
+TIMINGS
+
+### What identifies the parameters: synthetic tests
+
+Made as for Hill48: strain of `full_data`, 6000 points x 50 steps, stress of the model itself, external work from that stress for every field. No noise. 20 starts, `alphas` uniform in 0.5 to 1.5 and the law within 50 to 200% of the truth. "Curve known" holds the law and frees all eight `alphas`; "curve free" frees the law and `alpha_2..alpha_8` (see below). Columns: starts which give yield stress within 1% and r-value within 0.02 at every angle, in brackets those with every parameter within 1% if different; largest over smallest singular value of the Jacobian for relative changes; median of evaluations and field updates, at most 500.
+
+| Tests | Fields | DC04, curve known | DC04, curve free | BH340, curve known | BH340, curve free |
+|---|---|---|---|---|---|
+| 45 | uniform | 11, 21000, 295 | 2, 74000, 500 | 11, 22000, 162 | 4 (3), 54000, 500 |
+| 45 | total | 20, 1450, 19 | 20, 940, 26 | 20, 2010, 22 | 19, 1470, 21 |
+| 30 + 45 + 60 | uniform | 19, 1050, 11 | 20 (17), 2750, 142 | 20, 1280, 8 | 19 (12), 2280, 82 |
+| 30 + 45 + 60 | total | 20, 183, 16 | 17, 248, 22 | 20, 250, 15 | 20 (19), 287, 16 |
+| 0 + 45 + 90 | uniform | 18, 658, 9 | 16 (13), 3060, 117 | 19, 817, 9 | 19 (14), 1270, 101 |
+| 0 + 45 + 90 | total | 20, 46, 17 | 20, 139, 20 | 20, 43, 14 | 20, 97, 15 |
+
+- **Levenberg-Marquardt finds the material from almost any start with total fields**, even from one test at 45 degrees. The 2020 paper found it unable to reach a unique minimum with experimental data; with exact data the optimiser is not the obstacle.
+- With the uniform field, one test fails in two ways. With the curve known, 14 of 18 failures end in false minima. With the curve free, most stop at 500 evaluations in a flat valley, with residuals down to 1e-3 N².
+- The false minimum of three tests with total fields (DC04, curve free, 3 starts) has `alpha_6` on its lower bound of 0.3.
+- **Least determined**: `alpha_1`, `alpha_2`, `alpha_3` and `alpha_6`, which change together. `alpha_4`, `alpha_5` and the shear parameters `alpha_7`, `alpha_8` are determined far better. Compare yield stress and r-value against angle, not `alphas`.
+- **One parameter is redundant**: `c alphas` with the law `c Y(c p)` is the same material. `Yld2000Rolling` removes it by making the law the flow curve along the rolling direction (equation 29 of the 2020 paper) and computing `alpha_1` from the others. A first version with ratios to `alpha_1` crept along a curved valley.
+
+### Real test at 45 degrees
+
+`data/dn45` with the flow curve held at 164, 459, 0.43 along the rolling direction, as in the paper, exponent 6, large deformation, 12 starts. Yield stress at 0.2% plastic strain in MPa and r-value at 0, 45 and 90 degrees. "RMS" is the force residual of the uniform field.
+
+| Parameters | Yield stress | r-value | Biaxial | RMS, N |
+|---|---|---|---|---|
+| Dogbone and bulge tests, paper | 195.7, 203.6, 198.4 | 1.91, 1.35, 2.05 | 221.2 | 137 |
+| Three notched tests, paper | 195.6, 203.5, 201.4 | 2.37, 1.86, 2.60 | 207.5 | 175 |
+| Here, total, best | 195.7, 202.2, 188.3 | 1.46, 1.65, 1.48 | 210.0 | 138 |
+| Here, total, next seven starts | 195.7, 202 to 202.3, 186 to 188 | 1.34 to 1.47, 1.6 to 1.7, 1.4 to 1.5 | 207 to 210 | 138 |
+| Here, total, other four | 195.7, 201 to 202, 179 to 182 | 1.1 to 1.4, 2.0 to 2.3, 1.1 to 1.7 | 183 to 195 | 140 to 142 |
+| Here, uniform, best | 195.7, 182, 78 | meaningless | 115 | 89 |
+
+- **No fit is established.** None of the 12 fits with total fields converged in 500 evaluations. Along the valley `alpha_2` moves from 0.4 to 1.1 while the cost falls by 11%, and each update of the fields moves the valley. Eight starts still agree on the material within 1.5% in yield stress and 0.13 in r-value.
+- The test determines the yield stress near its own angle (within 1% of the dogbone tests), not across the rolling direction (5% low), nor the r-values.
+- With all eight `alphas` free between 0.5 and 1.5, the fits converge to three points, all with `alpha_6` on its bound. The uniform field gives a smaller force residual and an absurd material.
+- The paper used three tests (30, 45, 60 degrees) for its result. DN-30 and DN-60 are needed to repeat it.
