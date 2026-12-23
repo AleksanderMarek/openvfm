@@ -1860,3 +1860,67 @@ cargo run --release --example dc04 -- fit quadratic fixed 30 45 60 30+45 30+60 4
 cargo run --release --example dc04 -- fit quadratic total 30 45 60 30+45 30+60 45+60 30+45+60    # 8 minutes
 cargo run --release --example dc04 -- edges                                                      # this table
 ```
+
+### Fixed against total fields with a known material
+
+Design and rule, committed before the first fit: [`dc04-fixed-fields.md`](dc04-fixed-fields.md); nothing was changed afterwards. Two Hill48 materials with Ludwik hardening (`notched` with r = 1.22, 1.23, 1.35, `dogbone` with 1.89, 1.38, 2.08) on the strain of DN-30-1, DN-45-3 and DN-60-1, eight starts per fit.
+
+**In short**
+
+- **With the exact model nothing fails.** All 116 fits, total and fixed, exact and with noise, reach one true minimum from all eight starts. DN-60 alone and 45+60 are no exception (nor DN-60-2 with exact strain).
+- **So the failure of the real DN-60 with total fields does not come from the test, the fields or noise of this size.** Something in the real data does not fit the model: the material is not this Hill48, or the test is disturbed (bending, noise which is the same in all images).
+- **A wrong sign of the angle does not reproduce it either.**
+- **Fixed fields are accurate, but scatter more on single tests**, by 1.6 times in stress and 1.8 in r.
+
+With exact strain, both kinds of fields return the truth to 0.00% and 0.000 in all 16 cases each. With noise (F: 60 to 61e-6 RMS between steps, as measured; three seeds), mean of the seeds and worst seed in brackets, of the largest error over 0 to 90 degrees:
+
+| Tests | Fields | `notched`: stress, % | r | `dogbone`: stress, % | r | Starts at the true minimum |
+|---|---|---|---|---|---|---|
+| 30 | total | 0.18 (0.20) | 0.008 (0.009) | 0.24 (0.26) | 0.019 (0.021) | 8 / 8, all seeds |
+| | fixed | 0.35 (0.43) | 0.017 (0.026) | 0.30 (0.38) | 0.023 (0.029) | 8 / 8 |
+| 45 | total | 0.26 (0.29) | 0.010 (0.011) | 0.21 (0.24) | 0.013 (0.014) | 8 / 8 |
+| | fixed | 0.21 (0.26) | 0.008 (0.010) | 0.19 (0.23) | 0.012 (0.015) | 8 / 8 |
+| 60 | total | 0.14 (0.18) | 0.007 (0.010) | 0.10 (0.13) | 0.007 (0.011) | 8 / 8 |
+| | fixed | 0.44 (0.74) | 0.024 (0.039) | 0.35 (0.59) | 0.028 (0.049) | 8 / 8 |
+| 30+45 | total | 0.20 (0.23) | 0.009 (0.010) | 0.19 (0.22) | 0.012 (0.013) | 8 / 8 |
+| | fixed | 0.21 (0.24) | 0.010 (0.014) | 0.21 (0.27) | 0.016 (0.024) | 8 / 8 |
+| 30+60 | total | 0.11 (0.11) | 0.003 (0.004) | 0.08 (0.09) | 0.002 (0.004) | 8 / 8 |
+| | fixed | 0.15 (0.20) | 0.006 (0.010) | 0.14 (0.18) | 0.008 (0.013) | 8 / 8 |
+| 45+60 | total | 0.23 (0.28) | 0.010 (0.012) | 0.19 (0.26) | 0.011 (0.015) | 8 / 8 |
+| | fixed | 0.17 (0.21) | 0.007 (0.010) | 0.18 (0.23) | 0.013 (0.018) | 8 / 8 |
+| 30+45+60 | total | 0.18 (0.20) | 0.008 (0.009) | 0.17 (0.19) | 0.010 (0.011) | 8 / 8 |
+| | fixed | 0.23 (0.29) | 0.010 (0.012) | 0.24 (0.32) | 0.015 (0.019) | 8 / 8 |
+
+By the rule (limit 1.5 times the mean error of total fields; both kinds work everywhere):
+
+| | Mean stress error, total → fixed, % | Mean r error | Ratios | Result |
+|---|---|---|---|---|
+| Single tests | 0.188 → 0.306 | 0.0106 → 0.0187 | 1.63, 1.76 | total stay; fixed as a check |
+| Pairs | 0.167 → 0.177 | 0.0077 → 0.0101 | 1.06, 1.31 | fixed may replace total |
+| All three | 0.178 → 0.233 | 0.0093 → 0.0122 | 1.31, 1.31 | fixed may replace total |
+
+**Wrong sign.** The material of DN-60 leans the other way than the fit assumes. Exact strain; seed 101 changes stress errors by at most 0.2 points and r errors by at most 0.03. All starts converge to one minimum, none on a bound, with positive r-values at 0, 45 and 90 degrees:
+
+| Tests | Fields | `notched`: stress error, % | r, 0/45/90 | `dogbone`: stress error, % | r, 0/45/90 |
+|---|---|---|---|---|---|
+| 60 | total | 4.4 | 1.30, 1.29, 1.22 | 17.7 | 1.56, 1.78, 1.40 |
+| | fixed | 4.1 | 1.41, 1.25, 1.24 | 11.3 | 2.78, 1.44, 1.56 |
+| 45+60 | total | 1.4 | 1.21, 1.26, 1.30 | 11.5 | 1.74, 1.60, 1.58 |
+| | fixed | 2.1 | 1.22, 1.28, 1.28 | 6.5 | 1.86, 1.54, 1.77 |
+| 30+45+60 | total | 0.3 | 1.22, 1.24, 1.34 | 2.4 | 1.87, 1.46, 1.94 |
+| | fixed | 0.5 | 1.21, 1.24, 1.33 | 2.0 | 1.85, 1.43, 1.97 |
+
+The real DN-60 with total fields ends at r = 0.35, 0.00, -2.68 with Y0 on its bound, and 45+60 does not converge. Nothing here looks like that. This does not show that the assumed sign is right: a wrong one would give plausible, wrong parameters without a warning.
+
+**What it means for the real tests**
+
+- Total and fixed fields differ here by a few tenths of a percent, but on the real tests by 5% at 0 degrees for 30+45+60 and by up to 11% for 30 alone (stress at 0.002, `raw`). Noise does not explain that. **The distance between the two kinds of fields is a check of the model**: they agree if the model holds, and weigh its error differently if not.
+- So the accuracy shown here does not carry over to the real tests. Fixed fields give DN-60 one plausible minimum, but not a verified one.
+
+**Limits.** The borrowed strain is not in equilibrium with the material, so its sensitivities are not those of a real test of it. No smoothing bias, no noise of the force, no noise common to all images or correlated between DIC points. Three seeds. No material other than Hill48 was tried, so which error of the model or test makes DN-60 fail is open.
+
+```sh
+cargo run --release --example dc04 -- truth exact    # 2.4 minutes with 6 threads
+cargo run --release --example dc04 -- truth noise    # 6.9 minutes
+cargo run --release --example dc04 -- truth sign     # 2.4 minutes
+```
