@@ -255,6 +255,12 @@ fn uniaxial_tension_gives_the_theoretical_yield_stress_and_lankford_ratio() {
             (hill_h + (2.0 * n - f - g - 4.0 * hill_h) * s2 * c2) / (f * s2 + g * c2);
         // Specimen axis 2 at theta from the rolling direction.
         let model = model(linear(y0, h), ANISOTROPIC, 90.0 - theta);
+        let criterion = model.coefficients();
+        assert!((criterion.yield_stress_ratio(theta) * y0 - expected_yield).abs() < 1e-10);
+        assert!((criterion.lankford(theta) - expected_ratio).abs() < 1e-12);
+        // Under equal biaxial stress the strain rates are G and F, the stress is s33.
+        let (stress, strain_ratio) = criterion.biaxial();
+        assert!((stress * y0 - s33).abs() < 1e-10 && (strain_ratio - f / g).abs() < 1e-12);
 
         // Strain for the uniaxial stress `sigma`; the plastic part is
         // p / Y times the flow direction, in material axes.
