@@ -5,12 +5,14 @@
 //! ```text
 //! cargo run --release --example dc04 -- export
 //! cargo run --release --example dc04 -- angles
+//! cargo run --release --example dc04 -- lean
 //! cargo run --release --example dc04 -- fit ROUTE [FIELDS] [GROUP...]
 //! cargo run --release --example dc04 -- report ROUTE
 //! ```
 //!
 //! - `export` compares the new export of DN-45-3 with `data/dn45`.
 //! - `angles` fits three tests with right and wrong material angles.
+//! - `lean` does the same for the sign of the angle, with fixed virtual fields.
 //! - ROUTE is where the deformation gradient comes from: `prepared` (the author's, at the
 //!   load steps of the author's files), `raw` (DIC displacements at the same steps, with
 //!   the defaults of this project) or `table7` (the same at the steps of the paper).
@@ -908,6 +910,96 @@ fn export() -> Result<(), Failure> {
     Ok(())
 }
 
+/// Virtual fields which do not depend on the parameters to find, nor on which way the
+/// rolling direction leans: the sensitivity fields of the isotropic material with its
+/// axes at 0 degrees, and those of `s22` and `s12` at 45 and -45. Scaled as usual.
+fn symmetric_fields(test: &Test) -> Result<Vec<VirtualGradient>, FastError> {
+    let isotropic = others()[2].1;
+    let mut out = Vec::new();
+    for (angle, parameters) in [
+        (0.0, &[0, 1, 2, 3, 4, 5][..]),
+        (45.0, &[3, 5]),
+        (-45.0, &[3]),
+    ] {
+        let mut problem = test.problem()?.with_material_angle(angle)?;
+        let mut fields =
+            SensitivityFields::for_model(&problem, &test.coords, SensitivityOptions::default())?;
+        problem.update_sensitivity_fields(&mut fields, isotropic)?;
+        for &i in parameters {
+            let scale = fields.scale(i);
+            let mut field = fields.to_gradient(i, &test.coords);
+            field.displacement.iter_mut().for_each(|u| *u *= scale);
+            for step in &mut field.gradient.time_steps {
+                for grid in [&mut step.c11, &mut step.c12, &mut step.c21, &mut step.c22] {
+                    grid.mapv_inplace(|g| g * scale);
+                }
+            }
+            out.push(field);
+        }
+    }
+    Ok(out)
+}
+
+/// Which way the rolling direction leans, with the same virtual fields for all cases, so
+/// that the SSRs compare.
+fn lean() -> Result<(), Failure> {
+    let options = LmOptions {
+        max_evaluations: 500,
+        ..Default::default()
+    };
+    let bounds = bounds();
+    println!("\n| Tests | Material angles | SSR | Force RMS, % | Converged, same | Parameters |");
+    println!("|---|---|---|---|---|---|");
+    let combined = ["DN-30-1", "DN-45-3", "DN-60-1"];
+    let sound = TESTS
+        .iter()
+        .filter(|(t, sound)| *sound && !t.starts_with("DN-45"));
+    let mut cases: Vec<Vec<&'static str>> = sound.map(|(t, _)| vec![*t]).collect();
+    cases.push(combined.to_vec());
+    for names in cases {
+        let tests = load(&names, Route::Prepared)?;
+        let mut problems = Vec::new();
+        for name in &names {
+            let mut problem = tests[name].problem()?;
+            problem.set_virtual_fields(&symmetric_fields(&tests[name])?)?;
+            problems.push(problem);
+        }
+        // Every choice of sign; bit i belongs to test i.
+        for signs in 0..1_u32 << names.len() {
+            let mut angles = Vec::new();
+            let mut turned = Vec::new();
+            for (i, problem) in problems.drain(..).enumerate() {
+                let sign = if signs >> i & 1 == 1 { -1.0 } else { 1.0 };
+                angles.push(sign * tests[names[i]].material_angle);
+                turned.push(problem.with_material_angle(angles[i])?);
+            }
+            problems = turned;
+            let mut random = Random(3);
+            let mut fits = (0..4)
+                .map(|_| identify_tests(&problems, random.start(&bounds), Some(&bounds), &options))
+                .collect::<Result<Vec<_>, _>>()?;
+            fits.sort_by(|a, b| a.ssr.total_cmp(&b.ssr));
+            let best = fits[0].params;
+            let errors = names.iter().zip(&angles).map(|(name, angle)| {
+                let problem = tests[name].problem()?.with_material_angle(*angle)?;
+                let residuals = problem.evaluate(best)?.residuals;
+                let square = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
+                Ok(100.0 * (square(&residuals) / square(&tests[name].force.values)).sqrt())
+            });
+            let errors: Vec<f64> = errors.collect::<Result<_, FastError>>()?;
+            println!(
+                "| {} | {angles:?} | {:.4e} | {errors:.2?} | {} / 4, {} / 4 | {:.3?} |",
+                names.join(", "),
+                fits[0].ssr,
+                fits.iter().filter(|f| f.converged).count(),
+                fits.iter().filter(|f| same(&f.params, &best)).count(),
+                best.values()
+            );
+        }
+    }
+    Ok(())
+}
+
 /// One test per angle fitted together with right and wrong material angles.
 fn angles() -> Result<(), Failure> {
     let names = ["DN-30-1", "DN-45-3", "DN-60-1"];
@@ -951,11 +1043,12 @@ fn main() -> Result<(), Failure> {
     match args.first().map(String::as_str) {
         Some("export") => export(),
         Some("angles") => angles(),
+        Some("lean") => lean(),
         Some("fit") => {
             let fields = args.get(2).map_or("total", String::as_str);
             fit(route()?, fields, args.get(3..).unwrap_or_default())
         }
         Some("report") => report(route()?),
-        _ => Err("use export, angles, fit or report; see the top of examples/dc04.rs".into()),
+        _ => Err("use export, angles, lean, fit or report; see the top of examples/dc04.rs".into()),
     }
 }

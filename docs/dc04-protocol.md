@@ -56,4 +56,4 @@ So only the bulge test is unseen by all of them. The tests of one angle are repe
 
 ## Changes
 
-None.
+1. **Check 2 failed as written, and its measure was wrong.** The right angles gave the largest SSR of the four orientations (5.5e-2 against 3.1e-2 to 4.6e-2), with force errors equal within 0.4 points. Two of these cases are the same material written twice: exchanging the names of rolling and transverse direction adds 90 degrees, so (60, 45, 30) and (-30, -45, -60) must fit equally well, and so must (30, 45, 60) and (-60, -45, -30). Their SSRs still differ, by 16 and 27%, because sensitivity fields and their scales depend on the parameters. So the SSR of total fields does not rank orientations, and what can be tested at all is only which way the rolling direction leans. Added: `dc04 -- lean`, which fits every choice of signs with the same fixed virtual fields. The angles, fits and other measures stay as they are, whatever it shows.
