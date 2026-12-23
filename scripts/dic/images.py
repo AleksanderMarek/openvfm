@@ -74,7 +74,7 @@ def from_matchid(folder: Path, steps: int, shape: tuple[int, int]) -> Model:
 
 
 def from_calculix(
-    folder: Path, roi: float, scale: float
+    folder: Path, roi: float, scale: float, margin: int = MARGIN
 ) -> tuple[Model, np.ndarray, float]:
     """Also the forces, and the pixel row of y = 0. The scale changes a little, so that
     the points fill the width of the sheet with whole cells."""
@@ -85,7 +85,7 @@ def from_calculix(
     width = settings["sheet"]["width"]
     scale = width / (STEP * round(width / (STEP * scale)))
     half = np.array([width / 2, STEP / 2 * round(roi / (STEP * scale)) * scale])
-    centre = MARGIN + half / scale
+    centre = margin + half / scale
     pixels = mesh.nodes / scale + centre
     mesh = Mesh(pixels, mesh.elements, mesh.bottom, mesh.top, mesh.fixed)
     shape = tuple(int(np.ceil(2 * c)) + 1 for c in centre[::-1])

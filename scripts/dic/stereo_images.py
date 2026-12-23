@@ -79,6 +79,13 @@ def main() -> None:
     parser.add_argument(
         "--scale", type=float, default=MM_PER_PIXEL, help="mm per pixel, about"
     )
+    parser.add_argument(
+        "--margin",
+        type=int,
+        default=MARGIN,
+        help="pixels around the grid; more than the specimen moves, or edge points "
+        "leave the images",
+    )
     parser.add_argument("--angle", type=float, default=20.0, help="between cameras")
     parser.add_argument("--thickness", type=float, default=1.5, help="mm")
     parser.add_argument("--shift", type=float, default=0.1, help="along z, mm")
@@ -99,7 +106,7 @@ def main() -> None:
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
 
-    model, force, _ = from_calculix(args.calculix, args.roi, args.scale)
+    model, force, _ = from_calculix(args.calculix, args.roi, args.scale, args.margin)
     scale, mesh = model.mm_per_pixel, model.mesh
     height, width = model.shape
     centre = np.array([width - 1, height - 1]) / 2
@@ -117,7 +124,8 @@ def main() -> None:
 
     # The points of the 2D images, see images.py.
     lines = [
-        np.arange(MARGIN + STEP // 2, n - 1 - MARGIN, STEP) for n in (width, height)
+        np.arange(args.margin + STEP // 2, n - 1 - args.margin, STEP)
+        for n in (width, height)
     ]
     x, y = np.meshgrid(*(line.astype(float) for line in lines))
     located = Located(mesh, np.stack([x.ravel(), y.ravel()], 1))
