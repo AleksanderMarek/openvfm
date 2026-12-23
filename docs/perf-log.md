@@ -529,7 +529,7 @@ Not shown: that the same holds when fields are updated during the fit, on real l
 
 ## Tables 2 and 3 of the 2017 paper, and why the ranking of the fields differs
 
-2026-12-23. `cargo run --release --example paper_2017 -- tables|reset 30|changes` (4.5 min, about 50 min, 9 min on 4 threads). Marek, Davis and Pierron 2017, linear hardening: 150 microstrain of white noise on strain, 30 draws, incremental sensitivity, dX = 0.05, mesh 7 x 7. White noise is for comparison with the paper only.
+2026-12-23. `cargo run --release --example paper_2017 -- tables|reset 30|changes` (4.5 min, 29 min, 9 min on 4 threads). Marek, Davis and Pierron 2017, linear hardening: 150 microstrain of white noise on strain, 30 draws, incremental sensitivity, dX = 0.05, mesh 7 x 7. White noise is for comparison with the paper only.
 
 **Result.** Table 3 comes out within 0.004 in Y0 and 0.012 in H if the stress update loses the plastic strain of a point whenever noise makes one of its steps elastic. Without that loss sensitivity-based fields still beat the uniform one, by less. In our noise study incremental fields lose because they are scaled by 30% of the internal work values; the paper used 15%.
 
