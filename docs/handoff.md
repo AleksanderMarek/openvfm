@@ -10,6 +10,7 @@ Everything is merged and pushed. Added on 2026-12-23, each with a section in the
 - Treatment of spurious elastic unloading (`--unloading`), off by default, for all materials.
 - Table 3 of the 2017 paper. It is reproduced only if an elastic step resets the plastic strain, a likely fault of the 2017 code. The scale of the residuals decides whether incremental fields beat the uniform one; total fields hardly depend on it.
 - Yld2000-2D in the fast path. Total fields recover the material from exact data. The real 45 degree test does not determine it.
+- Speckle images of FE models by pyvale's Riley, with camera noise, through DIC to Y0 and H (`scripts/dic`). The images add no measurable error on the notched specimen. The noise values are assumed. Images and results are in `data/riley_*` and `data/hole_notches_*`.
 - `docs/literature`, with a first note on FEMU against VFM.
 
 Known weak spots:
@@ -28,10 +29,10 @@ Known weak spots:
 
 ## Next, in suggested order
 
-1. Trial of Riley, the renderer of pyvale: images of an FE specimen, known displacements back from DIC, then Y0 and H against the MatchID images. Includes a first camera noise model. Issue 19.
+1. Identifiability of a material from a test, epic 26: literature, then stress states and normals of the present tests. Ask the user before starting.
 2. `docs/conventions.md`, issue 23.
 3. Architecture of the full chain with the user, issue 24. CAD kernel for specimen shapes, issue 25.
-4. A safer time filter and width rule, issue 18.
+4. A safer time filter and width rule, issue 18. `riley_noise1..3` are new data to test it on.
 5. Hill48 and Yld2000-2D on DN-30 and DN-60, if the user finds the data.
 6. JAX for new materials, tested against Yld2000-2D (issue 7); optimisers (6); more materials (8); dashboard (11). GPU (9) is postponed.
 
@@ -40,6 +41,7 @@ Known weak spots:
 - The experimental data, above all DN-30 and DN-60. The Southampton copies (doi:10.5258/SOTON/D0878) are on request only.
 - Keep the treatment of elastic unloading off by default? (Recommended.)
 - Whether they remember the 2017 stress update losing plastic strain.
+- Static images from a real camera at a few light levels, to replace the assumed noise values.
 - Feedback on the map viewer: `cargo run --release --example view -- <dataset>`.
 
 CalculiX was installed in a temporary folder and may be gone; `scripts/fe/README.md` says how to install it again.
