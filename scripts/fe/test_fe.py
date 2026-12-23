@@ -187,18 +187,38 @@ def test_ludwik_table_is_close_to_the_law(n):
     stress, strain = table.T
     assert np.array_equal(table[0], [material.y0, 0])
     assert strain[-1] == material.LAST and (np.diff(strain) > 0).all()
-    assert material.table_error(table) <= material.TOLERANCE
-    assert len(table) < 1000
+    assert strain[1] >= material.FIRST and len(table) <= material.ROWS
     # As CalculiX sees it: between the points, and with the digits of the input file.
     lines = material.cards().split("*PLASTIC\n")[1].splitlines()
     assert max(len(v.strip()) for line in lines for v in line.split(",")) <= 20
     stress, strain = np.array([line.split(",") for line in lines], float).T
-    p = np.r_[0, np.geomspace(1e-14, material.LAST, 200_000)]
+    p = np.r_[0, np.geomspace(max(strain[1], 1e-14), material.LAST, 200_000)]
     below = material.yield_stress(p) - np.interp(p, strain, stress)
-    assert below.min() > -1e-6 and below.max() <= 1.001 * material.TOLERANCE
-    if n < 1:
-        # The bound is reached, so the table is no longer than it needs to be.
-        assert below.max() > 0.9 * material.table_error(table)
+    # A small n needs more than 200 rows.
+    allowed = material.TOLERANCE if n > 0.5 else 0.07
+    assert below.min() > -1e-6 and below.max() <= 1.001 * allowed
+
+
+@needs_ccx
+@pytest.mark.parametrize("k, n", [(500, 0.2), (900, 0.3), (600, 0.45)])
+def test_small_exponents_converge_to_the_law(tmp_path, k, n):
+    """With more than 200 rows CalculiX failed, and with plastic strains of 1e-23 it
+    returned 1.6 times the force at first yield."""
+    material = Ludwik(k=k, n=n)
+    plastic = np.array([1e-6, 1e-3, 0.02])
+    stress = material.yield_stress(plastic)
+    strain = stress / material.e + plastic
+    results = solve(
+        square().quadratic(),
+        "CPS8R",
+        1.5,
+        material,
+        np.expm1(strain),
+        tmp_path,
+        substeps=4,
+    )
+    across = -material.nu * stress / material.e - plastic / 2
+    assert np.allclose(results.force, 1.5 * stress * np.exp(2 * across), rtol=2e-3)
 
 
 def test_ludwik_with_exponent_1_is_linear():

@@ -55,6 +55,10 @@ class Ludwik:
     # Of the table: MPa, and a strain beyond any in a test. Past it Y is constant.
     TOLERANCE: ClassVar[float] = 0.01
     LAST: ClassVar[float] = 2.0
+    # CalculiX has room for 200 rows. With more it fails to converge and does not say why.
+    ROWS: ClassVar[int] = 200
+    # Smaller plastic strains than this, except 0, give it a wrong force at first yield.
+    FIRST: ClassVar[float] = 1e-12
 
     def __post_init__(self):
         if not (self.y0 > 0 and self.k > 0 and 0 < self.n <= 1):
@@ -65,17 +69,19 @@ class Ludwik:
 
     def table(self) -> np.ndarray:
         """Rows (yield stress, plastic strain), with straight lines between them at most
-        `TOLERANCE` below the law. The points are at LAST (i / count)^(2 / n), which
+        `TOLERANCE` below the law, or as close as `ROWS` allow. The points are at LAST (i / count)^(2 / n), which
         gives all lines about the same error and is dense at zero, where the slope is
-        infinite."""
+        infinite. Those below `FIRST` are left out, so for n below about 0.35 the first
+        line is farther from the law, over a plastic strain of no importance."""
         largest = self.k * self.LAST**self.n * (1 - self.n) / (2 * self.n)
         count = max(1, int(np.ceil(np.sqrt(largest / self.TOLERANCE))))
+        count = min(count, self.ROWS - 1)
         while True:
             strain = self.LAST * (np.arange(count + 1) / count) ** (2 / self.n)
             table = np.stack([self.yield_stress(strain), strain], 1)
-            if self.table_error(table) <= self.TOLERANCE:
-                return table
-            count += count // 8 + 1
+            if self.table_error(table) <= self.TOLERANCE or len(table) == self.ROWS:
+                return table[(strain == 0) | (strain >= self.FIRST)]
+            count = min(count + count // 8 + 1, self.ROWS - 1)
 
     def table_error(self, table: np.ndarray) -> float:
         """Largest distance in MPa of the law from the lines of a table, exact. The
