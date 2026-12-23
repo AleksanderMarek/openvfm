@@ -12,9 +12,15 @@ use crate::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use crate::vfs::create_uniform_c22_virtual_field;
 
-/// Material behind the datasets from Abaqus.
+/// Material of the exact FE results from Abaqus, `exact_linear`.
 const ELASTICITY: Elasticity = Elasticity {
     youngs_modulus: 205_000.0,
+    poisson_ratio: 0.3,
+};
+/// Of the datasets from the synthetic images and their displacements: the Abaqus
+/// input behind the images has E = 200500, although the 2020 reports used 205000.
+const IMAGE_ELASTICITY: Elasticity = Elasticity {
+    youngs_modulus: 200_500.0,
     poisson_ratio: 0.3,
 };
 /// Of the datasets made with `scripts/fe`.
@@ -39,7 +45,7 @@ pub const DATASETS: [Dataset; 3] = [
         name: "full_data",
         description: "synthetic image deformation, up to 5% strain",
         dir: "data/full_data",
-        elasticity: ELASTICITY,
+        elasticity: IMAGE_ELASTICITY,
         truth: TRUTH,
     },
     Dataset {
@@ -83,7 +89,7 @@ pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
         dir: "data/full_data_displacement",
         origin: "not found; export vonMises_linear_imageDef.mat with scripts/export_data",
         thickness: 1.5,
-        elasticity: ELASTICITY,
+        elasticity: IMAGE_ELASTICITY,
         truth: TRUTH,
         trim: TRIM,
     },
@@ -93,7 +99,7 @@ pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
         dir: "data/image_clean",
         origin: "not found; make it with scripts/dic/correlate.py",
         thickness: 1.5,
-        elasticity: ELASTICITY,
+        elasticity: IMAGE_ELASTICITY,
         truth: TRUTH,
         trim: TRIM,
     },
@@ -103,7 +109,7 @@ pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
         dir: "data/image_noise1pc",
         origin: "not found; make it with scripts/dic/correlate.py",
         thickness: 1.5,
-        elasticity: ELASTICITY,
+        elasticity: IMAGE_ELASTICITY,
         truth: TRUTH,
         trim: TRIM,
     },
