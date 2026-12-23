@@ -121,7 +121,7 @@ The cameras are calibrated from {{settings.images.poses}} noisy images of a dot 
 
 ![Flow curve](demonstrator/flow_curve.png)
 
-**Look for**: the band between the noise seeds, which is hardly wider than the line, and errors which are the same for all of them. The curves are too low by about the same part everywhere, and more seeds would not reveal it.
+**Look for**: the band between the noise seeds, which is hardly wider than the line, and errors which are the same for all of them. The curves are too low over the whole range, and repeating the test would not reveal it.
 
 {{table_fits}}
 
@@ -130,9 +130,9 @@ The cameras are calibrated from {{settings.images.poses}} noisy images of a dot 
 ### Where the error enters
 
 1. **The solver: about {{curve.exact_total:.1f}}%.** Exact F gives {{curve.exact_uniform:.2f}}% (uniform) and {{curve.exact_total:.2f}}% (total). For a strip calculated by hand, without any FE, the solver returns the truth within {{strip_curve:.0e}}%.
-2. **From displacements to strain: most of the error.** It rises to {{curve.displacements_uniform:.2f}}% and {{curve.displacements_total:.2f}}% although the displacements are exact. With a fit of width 1 it falls back to {{curve.displacements_narrow_uniform:.2f}}% and {{curve.displacements_narrow_total:.2f}}%. That is a diagnosis and not a recipe: with noise, width 1 gives Y0 = {{fits.noise_narrow_uniform.params.0:.0f}} MPa and an error of {{curve.noise_narrow_uniform:.1f}}% (uniform, seed {{settings.noise.seeds.0}}; total {{curve.noise_narrow_total:.1f}}%). The default is a compromise. The program suggests a width of 2.0 for this noise, which gives {{curve.noise_suggested_uniform:.1f}}% and {{curve.noise_suggested_total:.1f}}%.
+2. **From displacements to strain: most of the error.** It rises to {{curve.displacements_uniform:.2f}}% and {{curve.displacements_total:.2f}}% although the displacements are exact. With a fit of width 1 it falls back to {{curve.displacements_narrow_uniform:.2f}}% and {{curve.displacements_narrow_total:.2f}}%. That is a diagnosis and not a recipe: with noise, width 1 gives Y0 = {{fits.noise_narrow_uniform.params.0:.0f}} MPa and an error of {{curve.noise_narrow_uniform:.1f}}% (uniform, seed {{settings.noise.seeds.0}}; total {{curve.noise_narrow_total:.1f}}%). The default is a compromise. The program suggests a width of 2.0 for this noise, which gives {{curve.noise_suggested_uniform:.1f}}% and {{curve.noise_suggested_total:.1f}}%. Part of that gain is two errors which cancel: noise raises the curve near first yield and smoothing lowers it.
 3. **Stereo DIC and calibration: nothing measurable.** {{curve.clean_uniform:.2f}}% and {{curve.clean_total:.2f}}%. The motion of the sheet costs nothing either, see the group "sheet moved and turned back".
-4. **Camera noise: a scatter of {{spread.uniform:.2f}}% and {{spread.total:.2f}}%** between seeds. With noise the uniform field looks *better*, {{curve_noise_worst.uniform:.2f}}% at worst. That is luck and not quality: noise raises Y0 a little, which hides part of the smoothing error. Subtracting the unloaded images removes some of the noise, and the error goes back up.
+4. **Camera noise: a scatter of {{spread.uniform:.2f}}% and {{spread.total:.2f}}%** between seeds. With noise the uniform field looks *better*, {{curve_noise_worst.uniform:.2f}}% at worst. That is luck and not quality: noise raises Y0 a little, which hides part of the smoothing error. Subtracting the unloaded images removes some of the noise, and the error of the uniform field goes back up.
 
 ### Judge the curve, not Y0, K and n
 
@@ -153,6 +153,7 @@ The cameras are calibrated from {{settings.images.poses}} noisy images of a dot 
 - With exact F it stays below {{fits.exact_uniform.worst:.1f}} N. With noise the RMS is {{fits.first_uniform.residual:.1f}} N, or {{residual:.2f}}% of the largest force for the worst seed.
 - The first load step is off by {{residual_first:.0f}} N of {{force_first:.0f}} N. The noise of the reference image is in all steps, and weighs most while the strain is small. Subtracting the unloaded images lowers the RMS to {{fits.first_unloaded_uniform.residual:.1f}} N.
 - Right: with total fields a slow drift remains. It is the same for all seeds and for exact displacements, and gone with exact F: smoothing again.
+- Total fields leave a larger residual of the *uniform* field ({{fits.first_total.residual:.0f}} N against {{fits.first_uniform.residual:.0f}} N) although their curve is closer to the truth. They do not minimise it, and it is no measure of which fit is better.
 
 A second program, `reconstruct` in [`checks.py`](../scripts/demonstrator/checks.py), computes the stress by bisection from the same F. It agrees with the solver within {{stress:.5f}} MPa at every point and step, and within {{work:.0e}}% in the internal work.
 
@@ -166,8 +167,8 @@ A program which always answers 174, 504 and 0.51 would pass everything above. So
 
 **None of the three gives the true curve, as it must be. But two of the predictions were too simple**, and stay in the table as they were written. The explanations were found afterwards:
 
-- **Force.** The curve moves by 5% over most of its length but by {{wrong_force.1:.1f}}% near first yield. E is fixed, so the elastic steps cannot follow a force which is 5% too high, and the fit makes up for it where yielding starts. If that is right, a value of E which is also 5% too high must give exactly 5%. It does: {{wrong_force_and_e.0:.4f}} to {{wrong_force_and_e.1:.4f}}%. In the real fault the residual gives a warning: {{fits.wrong_force_uniform.residual:.0f}} N instead of {{fits.first_uniform.residual:.1f}} N.
-- **Small strain.** The prediction exp(-p) - 1 holds for one uniform strain: on the strip calculated by hand, small strain gives {{strip_small:.1f}}% at the end of the range. In the specimen the curve falls by {{wrong_small_half:.1f}}% half way (predicted {{wrong_small_half_expected:.1f}}%) and by {{wrong_small:.1f}}% at the end (predicted {{wrong_small_expected:.1f}}%). Few points reach the largest strains, so they probably have little say in the fit. That was not tested.
+- **Force.** The curve moves by 5% over most of its length but by {{wrong_force.1:.1f}}% near first yield. E is fixed, so the elastic steps cannot follow a force which is 5% too high, and the fit makes up for it where yielding starts. If that is right, a value of E which is also 5% too high must give exactly 5%. It does: {{wrong_force_and_e.1:.4f}}% at every strain. In the real fault the residual gives a warning: {{fits.wrong_force_uniform.residual:.0f}} N instead of {{fits.first_uniform.residual:.1f}} N.
+- **Small strain.** The prediction exp(-p) - 1 holds for one uniform strain: on the strip calculated by hand, small strain gives {{strip_small:.1f}}% at the end of the range. In the specimen the curve changes by {{wrong_small_half:.1f}}% half way (predicted {{wrong_small_half_expected:.1f}}%) and by {{wrong_small:.1f}}% at the end (predicted {{wrong_small_expected:.1f}}%). Few points reach the largest strains, so they probably have little say in the fit. That was not tested.
 - **The residual does not reveal small strain.** It is {{fits.wrong_small_uniform.residual:.1f}} N with the uniform field, against {{fits.first_uniform.residual:.1f}} N for the right formulation, although the curve is wrong by {{curve.wrong_small_uniform:.0f}}%. **A small residual of the uniform field proves nothing.** Total fields give a hint: {{fits.wrong_small_total.residual:.0f}} N against {{fits.first_total.residual:.0f}} N.
 - **Linear hardening** leaves a residual which runs through zero twice, up to {{fits.wrong_linear_uniform.worst:.0f}} N.
 

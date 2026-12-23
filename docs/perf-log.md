@@ -1440,8 +1440,8 @@ One virtual test from FE to the flow curve, made by one command and described in
 |---|---|---|---|
 | Exact F | 0.07 | 0.12 | 0.5 |
 | Exact displacements, default fit | **1.63** | 0.75 | 1.0 |
-| Stereo DIC, no noise | **1.52** | 0.76 | 1.5 |
-| Stereo DIC, camera noise, worst of 3 | 1.34 | 0.74 | 2.0 |
+| Stereo DIC, no noise | **1.53** | 0.76 | 1.5 |
+| Stereo DIC, camera noise, worst of 3 | 1.34 | 0.73 | 2.0 |
 
 - **The error enters in the plane fit from displacements to strain**, near the outline, not in DIC and not by noise. `--smoothing 1` on exact displacements gives 0.33% (uniform) and 0.14% (total), but with noise it biases Y0 to 190 and 184 MPa.
 - 21 of 24 tolerances met. The third miss is the strain itself, 716e-6 RMS against 500e-6.
