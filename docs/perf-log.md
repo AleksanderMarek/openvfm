@@ -1465,3 +1465,56 @@ uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick
 - **Tolerance: realistic images give the real RMS within 20%**, in U and in V. Judged three times: a virtual set with blur, brightness and noise of camera 0, one with those of camera 1, and one with `--realistic` as it is, against the mean of both cameras.
 - Reported besides, not judged: the same without the affine part, near and away from the outline, and the old images (ideal look, Manta noise 0.504, 0.0155).
 - The look was matched to grey levels, gradients and spectrum of the images, and the noise to their differences. If it is changed after this comparison, this section says so and why.
+
+### Result: DIC noise of real and virtual images
+
+About 54500 points, 9 images each, none lost. RMS in pixels, without shift and rotation:
+
+| | U | V | Virtual / real: U | V | Tolerance 0.8 to 1.2 |
+|---|---|---|---|---|---|
+| Real, camera 0 | 0.0175 | 0.0164 | | | |
+| Real, camera 1 | 0.0163 | 0.0156 | | | |
+| Virtual, as camera 0 | 0.0151 | 0.0149 | 0.86 | 0.91 | met |
+| Virtual, as camera 1 | 0.0136 | 0.0135 | 0.83 | 0.87 | met |
+| `--realistic`, against the mean of both | 0.0143 | 0.0142 | 0.85 | 0.89 | met |
+| **Ideal images, Manta noise**, against the mean | 0.0075 | 0.0075 | **0.44** | **0.47** | not judged |
+
+- **The images used so far have less than half the real noise.** Realistic ones have 83 to 91% of it. All ratios are below 1, so this is a bias and not scatter. The look was not changed afterwards.
+- **What is missing**, for camera 0. In real images the points move together over long distances: the part smoother than 48 pixels is 0.0045 pixels after removing the affine part, against 0.0011 in virtual ones. Warm air is a likely cause, not proven. The rest is 0.0156 against 0.0149.
+- Without the affine part the ratios of all points are 0.88 and 0.94 (camera 0), 0.87 and 0.94 (camera 1). U scatters more than V in both cameras, by 7%, and not in virtual images.
+- **Near edges virtual images are too good**: 14 to 40 pixels from the outline the ratios are 0.77 and 0.81 (camera 0), 0.68 and 0.72 (camera 1). There, real specimens get darker (grey level 61 against 69 inside) and lose gradient, and scatter grows to 0.0199. The virtual light is a plane and does not do that. This matters for issue 37.
+
+### The real images in numbers
+
+`image_statistics.py`. Virtual: `static_noise.py --draw`. The second notched specimen was not used for matching:
+
+| | Static, camera 0 | camera 1 | `--realistic` | Ideal | Second notched, 2018 |
+|---|---|---|---|---|---|
+| Mean grey level | 68 | 73 | 71 | 123 | 57 |
+| 5, 50, 95% / mean | 0.26, 0.84, 2.24 | 0.22, 0.82, 2.32 | 0.24, 0.83, 2.26 | 0.32, 1.07, 1.64 | 0.29, 0.87, 2.14 |
+| In the middle half of the range | 41% | 39% | 41% | 19% | 43% |
+| Gradient, grey levels per pixel | 18.6 | 22.5 | 20.6 | 34.7 | 14.3 |
+| Gradient / mean | 0.273 | 0.310 | 0.291 | 0.283 | 0.252 |
+| Correlation 0.5 at, pixels | 2.68 | 2.47 | 2.51 | 2.20 | 2.84 |
+| Speckle, pixels | 4.89 | 4.89 | 4.87 | 5.00 | 4.77 |
+| Light: right, down | -0.06, -0.27 | -0.05, -0.26 | -0.05, -0.26 | 0, 0 | +0.08, +0.20 |
+| Fine detail / mean | 0.066 | 0.105 | 0.081 | 0.098 | 0.042 |
+
+- **Matched** by least squares to 33 numbers of each camera (grey levels, gradients, heights of the local extremes, spectrum), blur apart for each. Grey levels agree within 0.05 of the mean. **Second specimen**: the distribution of grey levels fits, but its gradient is 14% lower and fine detail half: it is less sharp, and darker. Light falls from another side.
+- **The contrast is not what was wrong.** Relative to the mean, ideal and real gradients are the same. Real images are darker, 70 against 123, and their noise is higher. The histogram without two humps comes from blur, ragged edges and uneven paint together.
+- **Look at the images too.** A first model matched grey levels, gradient and spectrum with less blur and smooth edges, and looked nothing like the photographs. It was replaced before any DIC. What still differs to the eye: real bright lines are more continuous.
+- **The light varies by 27% from the centre to the lower side**, not by 5 to 6%. The smaller number is what blobs of ink leave at a scale of 40 pixels.
+
+### Camera noise, without vibration
+
+Shift, rotation, stretch and brightness of every image are fitted and removed first:
+
+| | A | B | At 40 | 100 | 200 | Ratio steep / flat | Neighbours |
+|---|---|---|---|---|---|---|---|
+| Camera 0 | 0.405 | 0.0387 | 1.95 | 4.3 | 8.1 | 1.05 | -0.001 |
+| Camera 1 | 0.584 | 0.0382 | 2.1 | 4.4 | 8.2 | 1.10 | -0.009 |
+| Manta curve, + 1/12 | 0.587 | 0.0155 | 1.2 | 2.1 | 3.7 | | |
+
+- **Most of the bend, and all of the correlation of neighbours and of the difference between the cameras seen before, came from vibration.** What is left is a straight line within 5%, white, and the same for both cameras. So there is no option for a bend.
+- The variance is 1.6 times that of the Manta curve at a grey level of 40 and 2.2 times at 200. Vibration is 0.021 and 0.023 pixels RMS, turn and stretch 0.006 and 0.008 at the sides of the image, brightness 0.04%.
+- A includes 1/12 from rounding and what the fault of the frame grabber adds.

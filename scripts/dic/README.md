@@ -8,8 +8,10 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - `fe_displacements.py`: the exact displacements of the FE model which deformed the MatchID images, on the same points, with a smooth interpolation between nodes.
 - `known_displacements.py`: error of renderer and DIC, apart, for shifts and stretches.
 - `stereo_images.py`, `stereo_correlate.py`, `known_motions.py`: the same with two cameras, see below. `stereo.py` has the parts.
-- `render.py`, `camera.py`, `dic.py`: the parts, to use from Python.
-- `test_images.py`: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 20 s, also runs `test_stereo.py`.
+- `image_statistics.py`: contrast, histogram, gradient, light and pattern size of real or virtual images, and the noise of a camera from repeated images, apart from vibration.
+- `static_noise.py`: scatter of DIC on images of a specimen at rest, real or virtual, and virtual images of that kind.
+- `render.py`, `look.py`, `camera.py`, `dic.py`: the parts, to use from Python.
+- Tests: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 20 s.
 
 `docs/perf-log.md` has the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
 
@@ -36,7 +38,34 @@ cargo run --release -- data/hole_notches_noise1 --unloaded data/hole_notches_noi
 - **A little blur** (`--blur 0.5`, standard deviation in pixels, assumed). Without it, the sharp edges of the speckles alias in the pixels, as they would in a camera, and the scatter of DIC is 3 times larger. With a blur of 0.8 and more than 4 samples Riley becomes 5 to 80 times slower.
 - **Images are stored without noise**, in 16 bits at 256 per grey level. `correlate.py` adds the noise, then rounds to 8 bits and clips. So one set of images serves many sets of noise.
 - **Camera noise** is Gaussian with variance A + B x grey level, new in every pixel and image, from a seed. The values above are **assumed, not measured**: 10000 electrons at grey level 255 and 10 electrons of read noise, round numbers for an 8-bit machine vision camera. That is 1.0 grey levels at 40 and 2.3 at 200. Replace them once a camera has been measured.
-- What is left out: lens distortion, motion out of plane (stereo has it), uneven light, reflections, and noise fixed to the pixels.
+- What is left out: lens distortion, motion out of plane (stereo has it), reflections, noise fixed to the pixels, and without `--realistic` also uneven light and print.
+
+## Realistic images
+
+```sh
+uv run --project scripts/dic scripts/dic/stereo_images.py --realistic --calculix <folder> --roi 18 --output <images>
+uv run --project scripts/dic scripts/dic/stereo_correlate.py --images <images> --output <set> \
+    --noise 0.41 0.0385 1 --vibration 0.02
+```
+
+`--realistic` works for `images.py` and `stereo_images.py`, `--vibration` for `correlate.py` and `stereo_correlate.py`. Without them the images are the old ones, pixel for pixel. The values are in `REALISTIC` in `look.py`, matched to static images of two cameras (DC04 specimens, 2018, printed pattern), and every one can be changed alone:
+
+| Option | Ideal | Realistic | Meaning |
+|---|---|---|---|
+| `--speckle` | 5.0 | 4.88 | half the wavelength of the pattern, pixels |
+| `--levels` | 40 200 | 24 123 | grey levels of ink and paint, on average |
+| `--blur` | 0.5 | 0.75 | of the lens, pixels; 0.83 and 0.66 for the two cameras |
+| `--white` | - | 0.476 | share without ink; in ideal images `speckle` decides |
+| `--blobs` | 0 | 0.424 | more or less ink in blobs, 61 pixels from one to the next |
+| `--rough` | 0 | 0.602 | ragged edges of the ink |
+| `--grain` | 0 | 0.613 | uneven brightness inside speckles, relative, at most |
+| `--light` | 0 0 | -0.057 -0.265 | change of light from the centre to the right and lower side |
+| `--noise A B SEED` | | 0.41 0.0385 | without the 1/12 of rounding |
+| `--vibration` | 0 | 0.02 | random motion of every image, pixels |
+
+- **The print is made in `look.py`, not by `speckle`**: `speckle` gives black and white only, and blobs and ragged edges must be added before that step. The method for the speckles is the same.
+- **Light belongs to the camera's view**, so the specimen moves through it. It also falls on the calibration plate.
+- **Check your own photographs** with `image_statistics.py` before you trust these values for another camera, paint or printer. The printed noise line includes the 1/12 from rounding, which `--noise` does not want.
 
 ## Stereo DIC
 

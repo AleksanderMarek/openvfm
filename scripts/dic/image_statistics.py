@@ -69,6 +69,7 @@ def least_squares(columns: np.ndarray, values: np.ndarray) -> np.ndarray:
 class Statistics:
     mean: float  # grey level
     percentiles: list[float]  # grey levels at PERCENTILES
+    histogram: list[float]  # % of the pixels in 64 classes of 4 grey levels
     middle: float  # share of pixels in the middle half of the range from 5 to 95%
     light: list[float]  # relative change from the centre to the right and lower side
     light_left: float  # relative RMS at a scale of 40 pixels, without that plane
@@ -133,6 +134,7 @@ def statistics(image: np.ndarray, mask: np.ndarray | None = None) -> Statistics:
     return Statistics(
         float(grey.mean()),
         [float(v) for v in levels],
+        (100 * np.histogram(grey, 64, (0, 256))[0] / len(grey)).tolist(),
         float(middle.mean()),
         [float(s / level) for s in slopes],
         float(left.std() / grey.mean()),
