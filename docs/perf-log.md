@@ -858,7 +858,55 @@ Without modes in time, the linear fit has a smaller error in H than the Gaussian
 
 ### Timings
 
-TIMINGS
+2026-12-23, `yld2000 -- bench` and `paper`, minimum / median in ms. The machine was shared, so each model was run on its own and only started when the processor was idle; load that came up during a run was not excluded. Von Mises and Hill48 reproduce the values of the Hill48 section.
+
+`full_data` (16896 points x 50 steps), rolling direction at 30 degrees for the single steps:
+
+| Model | Threads | Stress | Work and Jacobian, small | Same, large deformation | Update of all fields, large | Identify, uniform | Identify, total |
+|---|---|---|---|---|---|---|---|
+| von Mises, linear | 1 | 3.22 / 3.45 | 6.5 / 6.58 | 6.99 / 7.21 | 28.2 / 28.4 | 26.6 / 26.9 | 145 / 145 |
+| von Mises, linear | 4 | 1.26 / 1.33 | 1.89 / 1.95 | 1.98 / 2.33 | 9.51 / 9.82 | 9.59 / 10.1 | 54.7 / 55.9 |
+| von Mises, linear | 8 | 1.37 / 1.46 | 1.57 / 1.63 | 1.55 / 1.78 | 8.79 / 9.58 | 5.84 / 6.81 | 44.6 / 45 |
+| Hill48, linear | 1 | 6.49 / 6.6 | 13 / 13.2 | 14.3 / 14.6 | 79.7 / 79.9 | 200 / 201 | 1234 / 1237 |
+| Hill48, linear | 4 | 1.85 / 2.2 | 3.76 / 3.99 | 3.87 / 4.5 | 30.7 / 33.5 | 73.1 / 77.8 | 475 / 495 |
+| Hill48, linear | 8 | 1.55 / 1.71 | 3.01 / 3.2 | 3.18 / 3.6 | 21.6 / 23.2 | 48.5 / 49.1 | 355 / 358 |
+| Hill48, Ludwik | 1 | 17.3 / 17.4 | 24.1 / 24.2 | 25.5 / 25.7 | 169 / 170 | 444 / 446 | 3251 / 3255 |
+| Hill48, Ludwik | 4 | 5.02 / 5.32 | 7.12 / 7.65 | 7.62 / 8.13 | 52.7 / 54.9 | 138 / 141 | 1315 / 1345 |
+| Hill48, Ludwik | 8 | 3.4 / 3.92 | 5.74 / 5.93 | 5.72 / 6.42 | 44.5 / 45.1 | 109 / 109 | 933 / 1078 |
+| Yld2000, a = 6, linear | 1 | 19.7 / 19.9 | 35.8 / 36 | 37.6 / 37.8 | 267 / 269 | 770 / 774 | 5761 / 5824 |
+| Yld2000, a = 6, linear | 4 | 5.26 / 6.22 | 10.9 / 11.5 | 11.2 / 12 | 85.6 / 88.3 | 289 / 457 | 2330 / 2362 |
+| Yld2000, a = 6, linear | 8 | 4.92 / 5.93 | 10.6 / 11 | 11 / 11.5 | 81.7 / 83.4 | 236 / 236 | 2224 / 2247 |
+| Yld2000, a = 6, Ludwik | 1 | 26.5 / 26.7 | 41.4 / 44.4 | 46.9 / 47.2 | 367 / 368 | 10285 / 10428 | 5981 / 5986 |
+| Yld2000, a = 6, Ludwik | 4 | 8.38 / 10.4 | 13.5 / 14.4 | 13.9 / 15.3 | 120 / 123 | 4133 / 4519 | 2422 / 2470 |
+| Yld2000, a = 6, Ludwik | 8 | 6.58 / 7.74 | 12.9 / 13.4 | 13 / 14.1 | 111 / 112 | 3900 / 3942 | 2243 / 2261 |
+| Yld2000, a = 8, Ludwik | 1 | 27.7 / 27.8 | 45.6 / 45.9 | 47.3 / 47.6 | 374 / 378 | 12518 / 12645 | 7428 / 7437 |
+| Yld2000, a = 8, Ludwik | 4 | 7.67 / 8.64 | 13.9 / 14.4 | 14.4 / 15 | 122 / 123 | 4809 / 4855 | 2963 / 2989 |
+| Yld2000, a = 8, Ludwik | 8 | 6.91 / 7.97 | 13.3 / 13.7 | 13.9 / 14.4 | 112 / 115 | 4719 / 4740 | 2806 / 2817 |
+
+- **Stress on one thread takes 6.1 times as long as von Mises and 3.0 times as long as Hill48** with linear hardening, 1.5 times Hill48 with Ludwik. That is 23 ns for a point and step. Exponent 8 costs little more than 6.
+- Nearly all plastic steps take three Newton iterations. Using the matrix of one iteration for the next where the step was small, and splitting first from second derivatives, saved about 10%.
+- Identification is with three tests (0, 45, 90 degrees), von Mises with one. Evaluations + updates: 7 and 12 + 4 for linear, 77 and 9 + 3 for Ludwik, 91 and 10 + 4 for exponent 8. The uniform field needs so many with Ludwik because of its flat valley.
+
+The problem of the 2019 paper: one test at 45 degrees, BH340, exact data, 27 load steps, two random starts within 50 to 200%.
+
+| Points | Threads | Stress | Work and Jacobian | Start 1, total | Start 1, incremental | Start 2, total | Start 2, incremental |
+|---|---|---|---|---|---|---|---|
+| 20024 | 1 | 11.7 / 12.5 | 22.6 / 22.9 | 1205 / 1205 | 1207 / 1208 | 3395 / 3400 | 3182 / 3184 |
+| 20024 | 4 | 3.17 / 3.52 | 6.39 / 6.69 | 377 / 387 | 380 / 380 | 1503 / 1575 | 1500 / 1720 |
+| 20024 | 8 | 2.87 / 3.22 | 6.11 / 6.38 | 352 / 356 | 359 / 360 | 1264 / 1264 | 1239 / 1322 |
+| 57392 | 1 | 34 / 34.3 | 62.2 / 62.6 | 3241 / 3249 | 2613 / 2615 | 9288 / 9302 | 7081 / 7084 |
+| 57392 | 4 | 9.42 / 10.3 | 18.3 / 19.1 | 1014 / 1168 | 1006 / 1023 | 3504 / 3549 | 2669 / 2681 |
+| 57392 | 8 | 8.15 / 9.76 | 17.9 / 18.3 | 948 / 1038 | 968 / 970 | 3376 / 3397 | 2563 / 2595 |
+
+| | 2019 paper (MATLAB, C stress update by MATLAB Coder) | Here, 1 thread | Here, 8 threads |
+|---|---|---|---|
+| One stress reconstruction, 20024 points x 27 steps | about 10 min | 11.7 ms | 2.9 ms |
+| Identification, incremental fields, Levenberg-Marquardt | 26 h | 1.2 and 3.2 s | 0.36 and 1.2 s |
+| Same with SQP | 278 h; 122 h with uniform fields | not implemented | |
+
+- That is a factor of about 50000 for the stress on one thread and 30000 to 80000 for the identification. It is not a like-for-like comparison: another processor (i5 at 3.2 GHz), a strain field resampled from `full_data` instead of the paper's specimen, exact derivatives instead of finite differences, nine free parameters instead of ten, and external work balanced for every field.
+- The paper used 20024 points for Yld2000-2D. Its grid of 57392 points was for Hill48; it is here to show the scaling.
+- All sensitivity-based fits returned the exact material. The uniform field did from start 1 only (365 ms on one thread).
 
 ### What identifies the parameters: synthetic tests
 
@@ -878,6 +926,7 @@ Made as for Hill48: strain of `full_data`, 6000 points x 50 steps, stress of the
 - The false minimum of three tests with total fields (DC04, curve free, 3 starts) has `alpha_6` on its lower bound of 0.3.
 - **Least determined**: `alpha_1`, `alpha_2`, `alpha_3` and `alpha_6`, which change together. `alpha_4`, `alpha_5` and the shear parameters `alpha_7`, `alpha_8` are determined far better. Compare yield stress and r-value against angle, not `alphas`.
 - **One parameter is redundant**: `c alphas` with the law `c Y(c p)` is the same material. `Yld2000Rolling` removes it by making the law the flow curve along the rolling direction (equation 29 of the 2020 paper) and computing `alpha_1` from the others. A first version with ratios to `alpha_1` crept along a curved valley.
+- **A second set of parameters gives exactly the same material**: `(alpha_3, alpha_4, alpha_5, alpha_6)` and `(2 alpha_5, alpha_6 / 2, alpha_3 / 2, 2 alpha_4)`, because the criterion has only squares of its linear forms. Fits do end there, which is part of the difference between the two counts in the table. Bounds near 1 exclude it for most materials.
 
 ### Real test at 45 degrees
 

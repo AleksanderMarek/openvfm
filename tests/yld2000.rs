@@ -404,3 +404,23 @@ fn rejects_parameters_without_meaning() {
     assert!(Yld2000Plasticity::new(E, NU, linear(0.0, 1600.0), criterion, 0.0).is_err());
     assert!(Yld2000Plasticity::new(E, NU, linear(210.0, 1600.0), criterion, f64::NAN).is_err());
 }
+
+/// The criterion only has squares of the forms `u` and `v`, so the sign of one of them
+/// can change: two sets of parameters describe exactly the same material.
+#[test]
+fn a_second_set_of_parameters_gives_the_same_criterion() {
+    let mut random = Random(5);
+    for exponent in [6.0, 8.0] {
+        for alphas in SETS {
+            let [a1, a2, a3, a4, a5, a6, a7, a8] = alphas;
+            let mirrored = [a1, a2, 2.0 * a5, 0.5 * a6, 0.5 * a3, 2.0 * a4, a7, a8];
+            let one = Yld2000::new(alphas, exponent).unwrap();
+            let other = Yld2000::new(mirrored, exponent).unwrap();
+            for _ in 0..100 {
+                let s = random.vector(300.0);
+                let (a, b) = (one.equivalent_stress(s), other.equivalent_stress(s));
+                assert!((a / b - 1.0).abs() < 1e-13, "{alphas:?} {s:?}: {a} {b}");
+            }
+        }
+    }
+}

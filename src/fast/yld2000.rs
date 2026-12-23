@@ -924,6 +924,8 @@ impl<S: Simd, L: Law, const A: usize> MaterialVectors<S> for Yld2000Vectors<S, L
 /// `c Y(c p)` is the same material. For an identification of the hardening law use
 /// [`Yld2000Rolling`], or hold one value with equal [`Bounds`](super::Bounds). With the
 /// law held by bounds, all eight `alphas` are determinate.
+///
+/// `(α3, α4, α5, α6)` and `(2 α5, α6 / 2, α3 / 2, 2 α4)` are also the same material.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Yld2000Params<L, const A: usize = 6> {
     pub hardening: L,
