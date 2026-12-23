@@ -81,3 +81,5 @@ The five default roles, with label names unchanged. See `docs/agents/triage-labe
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.
+
+`docs/literature` has notes on papers and what they mean for this project; read its `README.md` before choosing a method (derivatives, optimiser, virtual fields, noise, FEMU) or adding a material.
