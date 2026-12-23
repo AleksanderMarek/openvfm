@@ -58,6 +58,7 @@ The commands are run from the root of the repository. Only the solver is needed 
 |---|---|
 | the solver | Linux, `git`, a C linker, Rust 1.89 or newer |
 | export of `.mat` files | [uv](https://docs.astral.sh/uv/) |
+| the demonstrator | uv, CalculiX and pyvale, as in the next two rows |
 | new FE data | uv, CalculiX (about 1.3 GB), a few system libraries |
 | speckle images and DIC | uv, about 2.7 GB for [pyvale](https://github.com/Computer-Aided-Validation-Laboratory/pyvale) and what it needs |
 
@@ -107,6 +108,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 | `image_clean`, `image_noise1pc` | `scripts/dic`, from the author's synthetic images |
 | `fe_hole_notches`, `fe_hole_notches_exact` | made here with CalculiX, [`scripts/fe/README.md`](scripts/fe/README.md) |
 | `fe_ludwik`, `fe_ludwik_exact` | the same specimen with Ludwik hardening, [`scripts/fe/README.md`](scripts/fe/README.md) |
+| `demonstrator` | made here by `scripts/demonstrator/run.py`, see below |
 | `paper_2017_linear` | made here with CalculiX, command in [`docs/perf-log.md`](docs/perf-log.md) |
 
 - `cargo run --release -- <dataset>` needs that dataset.
@@ -119,17 +121,16 @@ That list comes from what the libraries link to; it has not been tried on a clea
 
 ### A first result without the author's data
 
-This makes a specimen with a hole and two notches from known parameters and identifies them. It needs uv and CalculiX.
+**[`docs/demonstrator.md`](docs/demonstrator.md) shows one virtual test from start to end**: FE with a known flow curve, images by two cameras with noise, stereo DIC, strain, and the identified parameters against the truth, with every tolerance that was met or missed. It needs uv and CalculiX, and one command makes it again:
 
 ```sh
 sh scripts/fe/install_ccx.sh
 export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
-uv run --project scripts/fe scripts/fe/specimen.py --shape hole-notches \
-    --output data/fe_hole_notches --size 0.7 --size-at-cuts 0.25 --pull 0.4 --ramp 1.5
-cargo run --release -- fe_hole_notches
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick    # about 3 minutes
+uv run --project scripts/demonstrator scripts/demonstrator/run.py            # about 10 minutes
 ```
 
-The FE run is the slow part: 16 minutes with `--threads 2` on a busy 4-core laptop. The fit gives Y0 = 203.6 and H = 1668 MPa, where the truth is 210 and 1600. The error is the known effect of tight notches (see Accuracy), not a fault of your setup.
+The quick run writes its own copy of the page to `data/demonstrator_quick/report/demonstrator.md`. The first run also downloads the packages of `scripts/dic`, about 2.7 GB.
 
 ### Check the setup
 
@@ -141,6 +142,7 @@ The FE run is the slow part: 16 minutes with `--threads 2` on a busy 4-core lapt
 | `"$CCX" -v` | `This is Version 2.23` |
 | `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
 | `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |
+| `uv run --project scripts/demonstrator --with pytest pytest scripts/demonstrator` | all pass |
 | `cargo run --release -- exact_linear` | Y0 = 209.974, H = 1598.580, with that dataset |
 
 ## Use
@@ -159,6 +161,8 @@ For your own test, give a folder with raw displacements on a grid aligned with t
 ```sh
 cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3 --fields total
 ```
+
+A folder with prepared strain works too (`--help` has the layout), and `--write DIR` stores F, strain, stress and the virtual work of every load step as CSV files.
 
 With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/perf-log.md`](docs/perf-log.md), "Ludwik hardening").
 
@@ -181,6 +185,7 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 | `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
 | `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
 | `reference` | the original MATLAB code, its reports, and papers |
+| [`docs/demonstrator.md`](docs/demonstrator.md) | one virtual test from FE to parameters, by `scripts/demonstrator` |
 | [`docs/conventions.md`](docs/conventions.md) | conventions and assumptions: units, axes, shear, frames, angles |
 | [`docs/perf-log.md`](docs/perf-log.md) | every measurement, with the command behind it |
 | [`docs/literature`](docs/literature/README.md) | notes on papers |

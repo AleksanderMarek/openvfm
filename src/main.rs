@@ -3,13 +3,16 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use ndarray::Array2;
+
 use vfm_rust::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{
     DATASETS, DISPLACEMENT_DATASETS, Dataset, DisplacementDataset, DisplacementTest, Formulation,
-    LUDWIK_DATASETS, LUDWIK_DISPLACEMENT_DATASETS, Truth, stress_errors,
+    LUDWIK_DATASETS, LUDWIK_DISPLACEMENT_DATASETS, Measurements, Truth, deformation_from_folder,
+    stress_errors,
 };
 use vfm_rust::displacement::{
     DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
@@ -41,6 +44,9 @@ grid aligned with the axes: X.csv and Y.csv (reference coordinates in mm), Ux/
 and Uy/ (one <step>.csv per load step, from 0) and FGlob.csv (force in N).
 Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 --youngs-modulus and --poisson-ratio, and has no errors against truth.
+A FOLDER with strain/ instead of Ux/ and Uy/ holds prepared strain: X.csv, Y.csv,
+area.csv (with the thickness in it), FGlob.csv, strain/{c11,c22,c12}/<step>.csv and,
+for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
 
   --hardening LAW linear, Y = Y0 + H p; ludwik, Y = Y0 + K p^n; or swift,
                   Y = K (e0 + p)^n, with p the equivalent plastic strain. If the
@@ -73,6 +79,10 @@ Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
                   between -1 and 0.5 [default: that of the dataset]
   --threads N     worker threads [default: all logical cores]
   --repeats N     runs behind each min and median time [default: 20]
+  --write DIR     write CSV files: fits.csv with every fit and, for the first which
+                  converged, stress (material frame for large deformation), the
+                  virtual work of every load step (work_*.csv), and what was
+                  identified from, which makes DIR a FOLDER with prepared strain
   --scalar        also run the slow scalar reference
   --help          show this text
 
@@ -260,6 +270,8 @@ enum LawName {
 enum Source {
     /// Strain or deformation gradient and areas, prepared earlier.
     Prepared(Dataset<Truth>),
+    /// The same in a folder given on the command line.
+    PreparedFolder(String, Elasticity),
     Displacements(Box<Raw>),
 }
 
@@ -296,6 +308,7 @@ impl Source {
     fn name(&self) -> &str {
         match self {
             Self::Prepared(d) => d.name,
+            Self::PreparedFolder(name, _) => name,
             Self::Displacements(raw) => &raw.name,
         }
     }
@@ -303,6 +316,7 @@ impl Source {
     fn elasticity(&self) -> Elasticity {
         match self {
             Self::Prepared(d) => d.elasticity,
+            Self::PreparedFolder(_, elasticity) => *elasticity,
             Self::Displacements(raw) => raw.elasticity,
         }
     }
@@ -310,6 +324,7 @@ impl Source {
     fn truth(&self) -> Option<Truth> {
         match self {
             Self::Prepared(d) => Some(d.truth),
+            Self::PreparedFolder(..) => None,
             Self::Displacements(raw) => raw.truth,
         }
     }
@@ -334,6 +349,7 @@ struct Options {
     threads: usize,
     repeats: usize,
     scalar: bool,
+    write: Option<PathBuf>,
 }
 
 /// What the command line says about the data, before it is put together.
@@ -353,21 +369,27 @@ struct DataArgs {
 }
 
 impl DataArgs {
+    /// An error if an option was given which only displacements have.
+    fn no_displacement_options(&self, name: &str) -> Result<(), String> {
+        let displacement_options = [
+            ("--thickness", self.thickness.is_some()),
+            ("--smoothing", self.sigma.is_some()),
+            ("--window", self.matlab_window.is_some()),
+            ("--method", self.linear.is_some()),
+            ("--modes", self.modes.is_some()),
+            ("--unloaded", self.unloaded.is_some()),
+            ("--trim", self.trim.is_some()),
+        ];
+        if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
+            return Err(format!("{option} is for displacements, not '{name}'"));
+        }
+        Ok(())
+    }
+
     fn source(self) -> Result<Source, String> {
         let name = self.name.as_deref().unwrap_or(DATASETS[0].name);
         if let Some(mut dataset) = Dataset::find_any(name) {
-            let displacement_options = [
-                ("--thickness", self.thickness.is_some()),
-                ("--smoothing", self.sigma.is_some()),
-                ("--window", self.matlab_window.is_some()),
-                ("--method", self.linear.is_some()),
-                ("--modes", self.modes.is_some()),
-                ("--unloaded", self.unloaded.is_some()),
-                ("--trim", self.trim.is_some()),
-            ];
-            if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
-                return Err(format!("{option} is for displacements, not '{name}'"));
-            }
+            self.no_displacement_options(name)?;
             let elasticity = &mut dataset.elasticity;
             elasticity.youngs_modulus = self.youngs_modulus.unwrap_or(elasticity.youngs_modulus);
             elasticity.poisson_ratio = self.poisson_ratio.unwrap_or(elasticity.poisson_ratio);
@@ -398,6 +420,10 @@ impl DataArgs {
                 "--poisson-ratio",
             )?,
         };
+        if dataset.is_none() && Path::new(name).join("strain").is_dir() {
+            self.no_displacement_options(name)?;
+            return Ok(Source::PreparedFolder(name.to_string(), elasticity));
+        }
         let configured = dataset.as_ref().map(|d| d.thickness);
         let thickness = required(self.thickness, configured, "--thickness")?;
         let method = self.method()?;
@@ -477,6 +503,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
     let mut law = LawName::default();
     let (mut starts, mut lower, mut upper) = (Vec::new(), None, None);
     let (mut threads, mut repeats, mut scalar) = (0, 20, false);
+    let mut write = None;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
@@ -504,6 +531,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--start" => starts.push(value()?),
             "--lower" => lower = Some(value()?),
             "--upper" => upper = Some(value()?),
+            "--write" => write = Some(value()?.into()),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
                 if let Some(first) = data.name.replace(name.to_string()) {
@@ -538,6 +566,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
         threads,
         repeats,
         scalar,
+        write,
     }))
 }
 
@@ -828,12 +857,12 @@ impl Input {
     }
 }
 
-fn load(dataset: &Dataset<Truth>, formulation: Formulation) -> Result<Input, LoadError> {
-    let data = dataset.load()?;
+fn load(folder: &Path, formulation: Formulation) -> Result<Input, LoadError> {
+    let data = Measurements::from_folder(folder)?;
     let kinematics = match formulation {
         Formulation::SmallStrain => Kinematics::SmallStrain(data.strain),
         Formulation::LargeDeformation => {
-            Kinematics::LargeDeformation(dataset.load_deformation(&data)?)
+            Kinematics::LargeDeformation(deformation_from_folder(folder, &data)?)
         }
     };
     Ok(Input {
@@ -928,8 +957,18 @@ fn read(
     repeats: usize,
 ) -> Result<Loaded, Box<dyn Error>> {
     match source {
-        Source::Prepared(dataset) => {
-            let loaded = time(repeats, || load(dataset, formulation))?;
+        Source::Prepared(_) | Source::PreparedFolder(..) => {
+            let folder = match source {
+                Source::Prepared(dataset) => {
+                    // For its message if the dataset is missing.
+                    if !dataset.path().is_dir() {
+                        dataset.load()?;
+                    }
+                    dataset.path()
+                }
+                _ => PathBuf::from(source.name()),
+            };
+            let loaded = time(repeats, || load(&folder, formulation))?;
             Ok(Loaded {
                 input: loaded.result,
                 load: (loaded.min, loaded.median),
@@ -1179,6 +1218,10 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
 
     let formulation = options.formulation.unwrap_or_else(|| match source {
         Source::Prepared(dataset) => dataset.default_formulation(),
+        Source::PreparedFolder(folder, _) if !Path::new(folder).join("F").is_dir() => {
+            Formulation::SmallStrain
+        }
+        Source::PreparedFolder(..) => Formulation::LargeDeformation,
         Source::Displacements(_) => Formulation::LargeDeformation,
     });
 
@@ -1189,6 +1232,7 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
 
     let description = match source {
         Source::Prepared(dataset) => Some(dataset.description),
+        Source::PreparedFolder(..) => Some("prepared strain"),
         Source::Displacements(raw) => raw.description,
     };
     println!(
@@ -1259,6 +1303,7 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
     print_header(truth);
     let mut found = None;
     let limits = bounds.as_ref();
+    let mut fits = Vec::new();
     for &start in &starts {
         let lm = LmOptions::default();
         let fit = match &mut sensitivity {
@@ -1272,8 +1317,18 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
         };
         print_row(start, &fit.result, truth, limits, (fit.min, fit.median));
         if fit.result.converged {
+            // With sensitivity-based fields, before the next start changes them.
+            if let (None, Some(folder)) = (found, &options.write) {
+                let used = sensitivity.as_ref().map(|[(problem, _)]| problem);
+                let model = (elasticity, options.unloading);
+                write_results(folder, fit.result.params, model, input, &problem, used)?;
+            }
             found = found.or(Some(fit.result.params));
         }
+        fits.push((start, fit.result));
+    }
+    if let Some(folder) = &options.write {
+        write_fits(folder, &fits)?;
     }
     if let Some(params) = found {
         print_unloading(problem.count_unloading(params)?);
@@ -1323,6 +1378,126 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
         run_scalar(options, &starts, input)?;
     }
     Ok(())
+}
+
+/// `fits.csv`: every start and what it led to, in full precision.
+fn write_fits<M: Law>(folder: &Path, fits: &[(M, Fit<M>)]) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(folder)?;
+    let starts = M::NAMES.iter().map(|name| format!("start {name}"));
+    let mut text = starts.collect::<Vec<_>>().join(",");
+    text += &format!(",{},SSR,evaluations,converged\n", M::NAMES.join(","));
+    for (start, fit) in fits {
+        for point in [start, &fit.params] {
+            for value in point.values().as_ref() {
+                text += &format!("{value},");
+            }
+        }
+        text += &format!("{},{},{}\n", fit.ssr, fit.evaluations, fit.converged);
+    }
+    std::fs::write(folder.join("fits.csv"), text)?;
+    Ok(())
+}
+
+/// The input of the solver, as a folder of prepared strain, and stress and virtual work at `params`. `used` has the
+/// sensitivity-based fields of the fit; `uniform` has the uniform field.
+fn write_results<M: Law>(
+    folder: &Path,
+    params: M,
+    (elasticity, unloading): (Elasticity, Unloading),
+    input: &Input,
+    uniform: &Problem,
+    used: Option<&Problem>,
+) -> Result<(), Box<dyn Error>> {
+    let grid = |name: String, values: &Array2<f64>| -> Result<(), Box<dyn Error>> {
+        let path = folder.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, to_csv(values))?;
+        Ok(())
+    };
+    let coords = &input.coords;
+    for (name, values) in [("X", &coords.x), ("Y", &coords.y), ("area", &coords.area)] {
+        grid(format!("{name}.csv"), values)?;
+    }
+    let force: String = (input.force.values.iter())
+        .map(|f| format!("{f}\n"))
+        .collect();
+    std::fs::write(folder.join("FGlob.csv"), force)?;
+    match &input.kinematics {
+        Kinematics::LargeDeformation(f) => {
+            for (t, step) in f.time_steps.iter().enumerate() {
+                for (name, values) in ["c11", "c12", "c21", "c22"].iter().zip(step.components()) {
+                    grid(format!("F/{name}/{t}.csv"), values)?;
+                }
+            }
+            write_tensors("strain", &kinematics::spatial_log_strain(f), grid)?;
+        }
+        Kinematics::SmallStrain(e) => write_tensors("strain", e, grid)?,
+    }
+    let mut history = StressHistory::for_strain(uniform.strain());
+    FastModel::new(elasticity, params)?
+        .with_unloading(unloading)
+        .stress_into(uniform.strain(), &mut history)?;
+    write_tensors("stress", &history.to_time_series(uniform.strain()), grid)?;
+
+    let work = |name: &str, problem: &Problem| -> Result<(), Box<dyn Error>> {
+        let evaluation = problem.evaluate(params)?;
+        let fields = problem.external().len() / problem.strain().ntime();
+        let derivatives = M::NAMES.iter().map(|name| format!("d residual / d {name}"));
+        let derivatives: Vec<String> = derivatives.collect();
+        let mut text = format!("step,field,internal,external,{}\n", derivatives.join(","));
+        let external = problem.external().iter();
+        let rows = external
+            .zip(&evaluation.residuals)
+            .zip(&evaluation.jacobian);
+        for (i, ((external, residual), derivatives)) in rows.enumerate() {
+            let (step, field) = (i / fields, i % fields);
+            text += &format!("{step},{field},{},{external}", residual + external);
+            for value in derivatives.as_ref() {
+                text += &format!(",{value}");
+            }
+            text.push('\n');
+        }
+        std::fs::write(folder.join(name), text)?;
+        Ok(())
+    };
+    work("work_uniform.csv", uniform)?;
+    if let Some(problem) = used {
+        work("work_sensitivity.csv", problem)?;
+    }
+    Ok(())
+}
+
+/// `<name>/{c11,c22,c12}/<step>.csv`, with tensor shear.
+fn write_tensors(
+    name: &str,
+    series: &TimeSeries,
+    grid: impl Fn(String, &Array2<f64>) -> Result<(), Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
+    for (t, step) in series.time_steps.iter().enumerate() {
+        for (part, values) in [("c11", &step.c11), ("c22", &step.c22), ("c12", &step.c12)] {
+            grid(format!("{name}/{part}/{t}.csv"), values)?;
+        }
+    }
+    Ok(())
+}
+
+/// One line for each row, with empty cells for NaN.
+fn to_csv(values: &Array2<f64>) -> String {
+    let mut text = String::new();
+    for row in values.rows() {
+        let cell = |v: &f64| {
+            if v.is_nan() {
+                String::new()
+            } else {
+                v.to_string()
+            }
+        };
+        text += &row.iter().map(cell).collect::<Vec<_>>().join(",");
+        text.push('\n');
+    }
+    text
 }
 
 /// Single runs: each takes seconds.

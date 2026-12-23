@@ -1,0 +1,88 @@
+{
+ "settings": {
+  "truth": {
+   "y0": 174.0,
+   "k": 504.0,
+   "n": 0.51
+  },
+  "elastic": {
+   "youngs_modulus": 200000.0,
+   "poisson_ratio": 0.3
+  },
+  "specimen": {
+   "width": 24.0,
+   "height": 36.0,
+   "thickness": 1.5,
+   "cuts": [
+    "-12,2.5,5.5,7",
+    "12,-2.5,4.5,6"
+   ],
+   "roi": 18.0,
+   "pull": 0.8
+  },
+  "fe": {
+   "steps": 28,
+   "ramp": 1.5,
+   "substeps": 4,
+   "size": 0.85,
+   "size_at_cuts": 0.45,
+   "coarse_size": 1.2,
+   "coarse_size_at_cuts": 0.6
+  },
+  "images": {
+   "margin": 60,
+   "shift": 0.1,
+   "tilt": [
+    0.2,
+    0.3
+   ],
+   "poses": 24,
+   "seed": 1
+  },
+  "noise": {
+   "a": 0.504,
+   "b": 0.0155,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "unloaded": 10
+  },
+  "run": {
+   "threads": 6
+  },
+  "tolerances": {
+   "fe_strip": 0.05,
+   "fe_meshes": 0.2,
+   "fe_sections": 0.5,
+   "dic_clean_uv": 0.003,
+   "dic_clean_w": 0.012,
+   "dic_noise_uv": 0.009,
+   "dic_noise_w": 0.045,
+   "strain": 0.0005,
+   "curve_exact": 0.5,
+   "curve_displacements": 1.0,
+   "curve_clean": 1.5,
+   "curve_noise": 2.0,
+   "curve_spread": 0.5,
+   "residual": 0.5,
+   "stress": 0.05,
+   "repeat": 0.1
+  },
+  "predictions": {
+   "force_factor": 1.05,
+   "force_shift": 5.0,
+   "force_margin": 0.5,
+   "small_strain_margin": 1.5,
+   "linear_residual": [
+    0.2,
+    1.5
+   ],
+   "linear_ratio": 5.0
+  }
+ },
+ "curve": 0.015800616749994667,
+ "parameter": 0.1014192339191533,
+ "force": 8.042478439884704e-05
+}

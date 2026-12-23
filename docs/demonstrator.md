@@ -1,0 +1,297 @@
+<!-- Written by scripts/demonstrator/run.py from scripts/demonstrator/template.md: change the template, not this file. -->
+# Can you trust this software? One virtual test, from FE to the flow curve
+
+
+A notched steel sheet is pulled in an FE model whose flow curve we know. Two virtual cameras photograph it with the noise of a real camera, stereo DIC measures the displacements, and the solver finds the flow curve from them and the force. **From the noisy images it finds the curve within 0.7% with total sensitivity fields and 1.3% with the uniform field.** With exact strain the error is about 0.1%, so the solver itself is not what limits the result: the step from displacements to strain is. 21 of 24 tolerances were met.
+
+| Strain from | Uniform field | Total sensitivity fields | Tolerance |
+| --- | --- | --- | --- |
+| Exact F | 0.07 | 0.12 | 0.5 |
+| Exact displacements | 1.63 | 0.75 | 1 |
+| Stereo DIC, no noise | 1.53 | 0.76 | 1.5 |
+| Stereo DIC, camera noise, worst of 3 | 1.34 | 0.73 | 2 |
+
+*Largest error of the flow curve, in %, between a plastic strain of 0.001 and 0.098, the strain which 99% of the points stay below at the end. The tolerances were in git before the first identification.*
+
+![Error of the flow curve at every stage](demonstrator/stages.png)
+
+**What was missed**, with the reasons in the sections:
+
+- Strain 22 differs from FE by 716e-6 RMS, where 500e-6 was allowed. The difference sits within about 1 mm of the outline and comes from smoothing ([4](#4-strain)).
+- The same smoothing puts the uniform field at 1.63% with exact displacements (1% allowed) and 1.53% with images without noise (1.5% allowed) ([5](#5-identification)).
+- Of three deliberate faults, all spoil the result as they should, but two of them not by the amount predicted ([6](#6-checks-that-must-fail)).
+
+[Run it](#run-it-yourself) · [1 Specimen and FE](#1-specimen-and-fe) · [2 Images](#2-images) · [3 Stereo DIC](#3-calibration-and-stereo-dic) · [4 Strain](#4-strain) · [5 Identification](#5-identification) · [6 Checks that must fail](#6-checks-that-must-fail) · [7 All tolerances](#7-all-tolerances) · [8 What this does not show](#8-what-this-does-not-show) · [9 Try to break it](#9-try-to-break-it)
+
+## Run it yourself
+
+It needs no data from the author, only the [setup in the README](../README.md#prerequisites-and-setup): Rust, uv and CalculiX.
+
+```sh
+export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
+uv run --project scripts/demonstrator scripts/demonstrator/run.py            # 9 minutes
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick    # a small version, about 3 minutes
+```
+
+The command writes every number, table and figure on this page. Files go to `data/demonstrator/`. A stage is skipped if nothing changed that it depends on; `--from STAGE` and `--force` run it anyway. Minutes per stage in this run, 6 threads on a laptop (i5-1135G7): fe 3.2, images 1.3, dic 4.3, vfm 0.6. A second run of everything, from an empty folder, moved no flow curve by more than 0.016% (tolerance 0.1%: met), no parameter by more than 0.101% and the largest force by 0.00008%.
+
+All settings are in [`scripts/demonstrator/settings.toml`](../scripts/demonstrator/settings.toml), also the true parameters. Only FE reads those; the identification gets E, nu and the thickness.
+
+## 1 Specimen and FE
+
+![Drawing and mesh](demonstrator/specimen.png)
+
+**Look for**: two unequal notches at different heights, so the specimen has no symmetry and turns a little under load. In all figures y points down, as in the images, and the moving grip is at the bottom.
+
+- **Material**: von Mises, Y = Y0 + K p^n with Y0 = 174 MPa, K = 504 MPa, n = 0.51, about DC04 steel. E = 200000 MPa, nu = 0.3.
+- **Model**: CalculiX, large deformation, plane stress, 1850 elements with 8 nodes, 28 load steps which are finer at the start, 4 increments in each.
+
+![Force and checks of FE](demonstrator/fe.png)
+
+**Look for**: middle and right, differences far below 1%. None of these three checks uses our solver.
+
+| Check | Largest difference in force |
+|---|---|
+| Second mesh with 1150 elements, all load steps | 0.002% |
+| Plain strip: FE against a hand calculation, up to 10% strain | 0.037% |
+| Force through each of the sections across y, integrated from FE stress, against the reaction | 0.18% |
+
+The strip drifts by a steady 0.037%, which is the known error of CalculiX in large increments. With a tolerance of 0.05% that is met, but not by much. FE stress is not used further, because CalculiX meets plane stress on average and not at every point.
+
+![FE strain](demonstrator/fe_strain.png)
+
+**Look for**: large strain not only at the notches. At the end 69% of the points have a plastic strain above 0.01, the median is 0.022 and the largest 0.116. The shear changes sign across the specimen.
+
+### Why this shape
+
+Six shapes were compared by FE strain alone, on coarse meshes at a pull of 0.9 to 1.1 mm, before any identification. Both notches are ellipses at the sides of a sheet of 24 x 36 mm.
+
+| Left and right notch: y, half axes, mm | Points with p > 0.01 | p, 99% | Ratio of principal strains, 2 to 98% | Largest change of strain 22 by smoothing, 1e-4 |
+|---|---|---|---|---|
+| **+2.5, 5.5 x 7 and -2.5, 4.5 x 6** | 71% | 0.109 | -0.49 to -0.28 | **17** |
+| +3, 7 x 8 and -3, 5 x 6 (circles beyond the edge) | 62% | 0.125 | -0.52 to -0.25 | 35 |
+| +2, 4.5 x 8 and -3, 4 x 7 | 84% | 0.105 | -0.50 to -0.32 | 52 |
+| +4.5, 5.5 x 7 and -4.5, 5 x 6.5 | 60% | 0.115 | -0.55 to -0.26 | 40 |
+| +5, 6.5 x 6 and -4.5, 5.5 x 6 | 54% | 0.129 | -0.60 to -0.20 | 41 |
+| +3.5, 4 x 8 and -4, 5 x 6 | 72% | 0.122 | -0.51 to -0.27 | 51 |
+
+- The first one was chosen because smoothing changes its strain least: the notch radii are 8 to 9 mm at the root, 20 times the smoothing width of 0.43 mm. The pull was then set to 0.8 mm, for strains of about 10% at most.
+- **A weakness**: the stress states are not very different. The ratio of principal strains is -0.49 to -0.28, from uniaxial tension (-0.5) about half way to plane strain (0). For von Mises that is enough, for an anisotropic material it would not be.
+- The shape was not changed afterwards. **One setting was**: the first full run stopped in DIC with 4 points not found, before any fit. The lower end of the sheet moves by 39 pixels and the images had a margin of 40, so the likely reason is that points at that edge left the view. With the present margin of 60 pixels all are found. A small run (`--quick`) with the old margin had been fitted before that, so the change was made with its results known; the tolerances and the shape stayed as they were. The change does not flatter the result: with the small run, a margin of 40 gives 1.1% (uniform, noise) and one of 60 gives 1.6%.
+
+## 2 Images
+
+![Images of both cameras](demonstrator/images.png)
+
+**Look for**: speckles which are sharp and evenly sized, about 5 pixels, several in a subset, and grey levels away from 0 and 255.
+
+- Two cameras, 20 degrees apart, 294 mm away, 0.0203 mm per pixel. The sheet also moves by 0.1 mm towards them and tilts by 0.2 and 0.3 degrees until the last step, and its surface sinks where it thins.
+- The noise is that of the user's Manta camera: variance 0.504 + 0.0155 x grey level, so 1.1 grey levels in the dark speckles and 1.9 in the bright ones. It is new in every image, and drawn 3 times for 3 complete experiments.
+
+## 3 Calibration and stereo DIC
+
+![Displacements and their errors](demonstrator/dic.png)
+
+**Look for**: errors without pattern in the third row. In the second, without noise, errors grow where strain is large.
+
+The cameras are calibrated from 24 noisy images of a dot plate. Subsets have 21 pixels, points are 8 pixels or 0.162 mm apart. True values are the FE displacements with thinning, shift and tilt; U and V are along x and y, W is towards the cameras. Errors in pixels, all load steps:
+
+| Images |  | Bias | RMS | Largest | RMS at edges | Largest at edges |
+| --- | --- | --- | --- | --- | --- | --- |
+| no noise | U | -0.0000 | 0.0021 | 0.038 | 0.0072 | 0.075 |
+| no noise | V | +0.0000 | 0.0021 | 0.049 | 0.0050 | 0.055 |
+| no noise | W | +0.0000 | 0.0054 | 0.088 | 0.0206 | 0.391 |
+| noise, seed 1 | U | -0.0001 | 0.0051 | 0.047 | 0.0090 | 0.083 |
+| noise, seed 1 | V | +0.0000 | 0.0053 | 0.057 | 0.0073 | 0.068 |
+| noise, seed 1 | W | +0.0002 | 0.0270 | 0.241 | 0.0368 | 0.353 |
+| noise, seed 2 | U | +0.0001 | 0.0052 | 0.048 | 0.0089 | 0.088 |
+| noise, seed 2 | V | -0.0001 | 0.0053 | 0.075 | 0.0072 | 0.058 |
+| noise, seed 2 | W | +0.0002 | 0.0268 | 0.207 | 0.0368 | 0.378 |
+| noise, seed 3 | U | -0.0001 | 0.0051 | 0.052 | 0.0090 | 0.083 |
+| noise, seed 3 | V | +0.0001 | 0.0053 | 0.054 | 0.0073 | 0.056 |
+| noise, seed 3 | W | -0.0001 | 0.0272 | 0.183 | 0.0370 | 0.454 |
+
+![Noise and edges](demonstrator/dic_error.png)
+
+- **Noise floor**: 10 image pairs before loading give 0.0048, 0.0049 and 0.0271 pixels RMS for U, V and W. 0.0036 of the 0.0048 is the noise of the reference image, which all steps share.
+- **Edges**: DIC gives a value at all 12540 points, but 49 of the 609 at the outline have less than 60% of their subset on the specimen. There the value comes from their neighbours. The solver then drops 1 points without a neighbour along an axis.
+
+## 4 Strain
+
+![Strain maps](demonstrator/strain.png)
+
+**Look for**: the same maps left and middle, and the difference on a much finer scale, ±0.2% strain. The narrow bands at the notches and at the upper and lower end are the largest errors of the whole chain. The fine stripes inside follow the elements of the mesh: FE strain jumps from one element to the next, and the measured strain does not.
+
+| Strain from | Component | RMS, all points | 1.3 mm from the outline | At the outline | Largest |
+| --- | --- | --- | --- | --- | --- |
+| exact displacements, narrower fit (sigma 1) | 22 | 161 | 43 | 667 | 3818 |
+| exact displacements, narrower fit (sigma 1) | 11 | 178 | 21 | 756 | 2986 |
+| exact displacements, narrower fit (sigma 1) | 12 | 149 | 18 | 643 | 3157 |
+| exact displacements, default fit (sigma 2.65) | 22 | 714 | 196 | 2274 | 9622 |
+| exact displacements, default fit (sigma 2.65) | 11 | 708 | 94 | 2348 | 9609 |
+| exact displacements, default fit (sigma 2.65) | 12 | 624 | 76 | 2193 | 8855 |
+| stereo, no noise, default fit | 22 | 713 | 197 | 2272 | 9567 |
+| stereo, no noise, default fit | 11 | 698 | 95 | 2313 | 9455 |
+| stereo, no noise, default fit | 12 | 626 | 77 | 2197 | 8871 |
+| stereo, noise, seed 1, default fit | 22 | 716 | 199 | 2278 | 9610 |
+| stereo, noise, seed 1, default fit | 11 | 699 | 98 | 2314 | 9491 |
+| stereo, noise, seed 1, default fit | 12 | 625 | 79 | 2191 | 8840 |
+
+*Differences to FE at the last load step, in 1e-6.*
+
+![Profile between the notches](demonstrator/profile.png)
+
+**Look for**: thin on wide lines in the middle, and the measured strain too low in the last millimetre before each notch.
+
+- **It is smoothing, not DIC.** Exact displacements give the same difference as noisy images: 714e-6 and 716e-6 RMS. A fit with a width of 1 instead of 2.65 points leaves 161e-6.
+- **At an edge the window is one-sided**, so a plane fitted there gives the strain of points further inside. Where strain rises steeply towards a notch, it comes out too low, by up to 9610e-6 at a single point.
+- **Away from the outline**, for the 65% of the points which are 1.3 mm or more inside, the difference is 199e-6. Part of that is the stripes of FE.
+- **Noise hardly matters here.** What changes between load steps is 26e-6 RMS in F, against 870e-6 of strain at first yield.
+
+## 5 Identification
+
+![Flow curve](demonstrator/flow_curve.png)
+
+**Look for**: the band between the noise seeds, which is hardly wider than the line, and errors which are the same for all of them. The curves are too low over the whole range, and repeating the test would not reveal it.
+
+| Data | Fields | Y0, MPa | K, MPa | n | Flow curve error, % | Tolerance, % |  | Uniform field residual, N RMS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Truth** |  | **174** | **504** | **0.51** |  |  |  |  |
+| Exact F | uniform | 174.14 | 503.2 | 0.5099 | 0.07 | 0.5 | met | 0.5 |
+| Exact F | total | 174.33 | 505.1 | 0.5113 | 0.12 | 0.5 | met | 2.1 |
+| Exact displacements | uniform | 172.17 | 479.6 | 0.4986 | 1.63 | 1 | **missed** | 2.1 |
+| Exact displacements | total | 173.48 | 498.8 | 0.5109 | 0.75 | 1 | met | 16.2 |
+| Stereo DIC, no noise | uniform | 172.72 | 483.0 | 0.5022 | 1.53 | 1.5 | **missed** | 2.2 |
+| Stereo DIC, no noise | total | 173.52 | 498.4 | 0.5108 | 0.76 | 1.5 | met | 13.8 |
+| Stereo DIC, noise, seed 1 | uniform | 174.09 | 489.8 | 0.5104 | 1.34 | 2 | met | 4.3 |
+| Stereo DIC, noise, seed 1 | total | 173.80 | 499.7 | 0.5123 | 0.71 | 2 | met | 10.4 |
+| Stereo DIC, noise, seed 2 | uniform | 173.85 | 494.2 | 0.5121 | 1.19 | 2 | met | 5.1 |
+| Stereo DIC, noise, seed 2 | total | 173.89 | 499.6 | 0.5127 | 0.73 | 2 | met | 12.3 |
+| Stereo DIC, noise, seed 3 | uniform | 173.97 | 495.3 | 0.5139 | 1.23 | 2 | met | 4.7 |
+| Stereo DIC, noise, seed 3 | total | 173.92 | 502.7 | 0.5148 | 0.68 | 2 | met | 12.7 |
+| Exact displacements, sheet moved and turned back | uniform | 172.17 | 479.6 | 0.4986 | 1.63 |  |  | 2.1 |
+| Exact displacements, sheet moved and turned back | total | 173.48 | 498.8 | 0.5109 | 0.75 |  |  | 16.2 |
+| Stereo DIC, noise, seed 1, less unloaded | uniform | 173.11 | 484.4 | 0.5043 | 1.50 |  |  | 2.6 |
+| Stereo DIC, noise, seed 1, less unloaded | total | 173.78 | 501.3 | 0.5133 | 0.67 |  |  | 13.4 |
+| Stereo DIC, noise, seed 2, less unloaded | uniform | 172.76 | 488.1 | 0.5050 | 1.32 |  |  | 4.5 |
+| Stereo DIC, noise, seed 2, less unloaded | total | 173.59 | 499.0 | 0.5113 | 0.74 |  |  | 14.4 |
+| Stereo DIC, noise, seed 3, less unloaded | uniform | 173.01 | 487.1 | 0.5054 | 1.39 |  |  | 4.1 |
+| Stereo DIC, noise, seed 3, less unloaded | total | 173.76 | 500.8 | 0.5129 | 0.69 |  |  | 14.1 |
+
+*The last two groups were not judged. The residual is internal minus external virtual work of the uniform field at the parameters found; the force is 6217 N at the end. All starting points agree within 0.000%, and 0 starts did not converge.*
+
+### Where the error enters
+
+1. **The solver: about 0.1%.** Exact F gives 0.07% (uniform) and 0.12% (total). For a strip calculated by hand, without any FE, the solver returns the truth within 5e-06%.
+2. **From displacements to strain: most of the error.** It rises to 1.63% and 0.75% although the displacements are exact. With a fit of width 1 it falls back to 0.33% and 0.14%. That is a diagnosis and not a recipe: with noise, width 1 gives Y0 = 190 MPa and an error of 4.7% (uniform, seed 1; total 3.2%). The default is a compromise. The program suggests a width of 2.0 for this noise, which gives 0.5% and 0.4%. Part of that gain is two errors which cancel: noise raises the curve near first yield and smoothing lowers it.
+3. **Stereo DIC and calibration: nothing measurable.** 1.53% and 0.76%. The motion of the sheet costs nothing either, see the group "sheet moved and turned back".
+4. **Camera noise: a scatter of 0.17% and 0.07%** between seeds. With noise the uniform field looks *better*, 1.34% at worst. That is luck and not quality: noise raises Y0 a little, which hides part of the smoothing error. Subtracting the unloaded images removes some of the noise, and the error of the uniform field goes back up.
+
+### Judge the curve, not Y0, K and n
+
+|  | Y0, MPa | K, MPa | n | Residual, N RMS | Flow curve moves by, % |
+| --- | --- | --- | --- | --- | --- |
+| n held | 168.8 | 423 | 0.450 | 9.5 | 1.98 |
+| n free | 174.1 | 490 | 0.510 | 4.3 |  |
+| n held | 178.3 | 571 | 0.570 | 8.9 | 1.99 |
+
+*Uniform field, noise seed 1: n held at two wrong values, and Y0 and K fitted.*
+
+- **The three parameters replace each other.** Their errors correlate by 0.92 (Y0 and K), 0.97 (Y0 and n) and 0.99 (K and n). A higher n with a higher K and Y0 gives almost the same curve over the strains reached.
+- **So a wrong n is hard to see.** With n = 0.45 or 0.57, K moves by about 15%, but the flow curve by 2.0% and the residual only from 4.3 to 9.5 and 8.9 N. An error of the load cell of 0.2% is 12 N.
+- **What follows**: do not quote K or n alone, and do not use the law far beyond the strain range of the test. There the curves separate.
+
+### Virtual work
+
+![Virtual work and residuals](demonstrator/work.png)
+
+**Look for**: the residual in N next to a force of 6217 N.
+
+- With exact F it stays below 1.0 N. With noise the RMS is 4.3 N, or 0.08% of the largest force for the worst seed.
+- The first load step is off by -15 N of 808 N. The noise of the reference image is in all steps, and weighs most while the strain is small. Subtracting the unloaded images lowers the RMS to 2.6 N.
+- Right: with total fields a slow drift remains. It is the same for all seeds and for exact displacements, and gone with exact F: smoothing again.
+- Total fields leave a larger residual of the *uniform* field (10 N against 4 N) although their curve is closer to the truth. They do not minimise it, and it is no measure of which fit is better.
+
+A second program, `reconstruct` in [`checks.py`](../scripts/demonstrator/checks.py), computes the stress by bisection from the same F. It agrees with the solver within 0.00002 MPa at every point and step, and within 1e-07% in the internal work.
+
+## 6 Checks that must fail
+
+A program which always answers 174, 504 and 0.51 would pass everything above. So the same data were spoilt in three ways, with the results predicted in the settings file before the first run.
+
+| What is wrong | Predicted | Found |  |
+| --- | --- | --- | --- |
+| Force multiplied by 1.05 | flow curve +5% ± 0.5 | +4.89 to +6.39% | **not as predicted** |
+| Small strain instead of large deformation | flow curve -9.4% ± 1.5 at p = 0.098 | -6.9% | **not as predicted** |
+| Linear hardening fitted | residual 0.2 to 1.5% of the largest force, and at least 5 times that of Ludwik | 0.87%, 12.6 times | as predicted |
+
+![Checks that must fail](demonstrator/wrong.png)
+
+**None of the three gives the true curve, as it must be. But two of the predictions were too simple**, and stay in the table as they were written. The explanations were found afterwards:
+
+- **Force.** The curve moves by 5% over most of its length but by 6.4% near first yield. E is fixed, so the elastic steps cannot follow a force which is 5% too high, and the fit makes up for it where yielding starts. If that is right, a value of E which is also 5% too high must give exactly 5%. It does: 5.0000% at every strain. In the real fault the residual gives a warning: 36 N instead of 4.3 N.
+- **Small strain.** The prediction exp(-p) - 1 holds for one uniform strain: on the strip calculated by hand, small strain gives -9.0% at the end of the range. In the specimen the curve changes by -4.1% half way (predicted -4.8%) and by -6.9% at the end (predicted -9.4%). Few points reach the largest strains, so they probably have little say in the fit. That was not tested.
+- **The residual does not reveal small strain.** It is 5.1 N with the uniform field, against 4.3 N for the right formulation, although the curve is wrong by 9%. **A small residual of the uniform field proves nothing.** Total fields give a hint: 28 N against 10 N.
+- **Linear hardening** leaves a residual which runs through zero twice, up to 133 N.
+
+## 7 All tolerances
+
+21 of 24 met.
+
+| What | Found | Tolerance |  |
+| --- | --- | --- | --- |
+| FE: plain strip against hand calculation, force | 0.037 % | 0.05 % | met |
+| FE: force of the two meshes | 0.002 % | 0.2 % | met |
+| FE: force through every section against the reaction | 0.18 % | 0.5 % | met |
+| DIC without noise: U and V, interior | 0.0021 pixels | 0.003 pixels | met |
+| DIC without noise: W, interior | 0.0054 pixels | 0.012 pixels | met |
+| DIC with noise: U and V, interior, worst seed | 0.0053 pixels | 0.009 pixels | met |
+| DIC with noise: W, interior, worst seed | 0.0272 pixels | 0.045 pixels | met |
+| Strain 22 with noise, last step, RMS | 716 x 1e-6 | 500 x 1e-6 | **missed** |
+| Flow curve, Exact F, uniform | 0.07 % | 0.5 % | met |
+| Flow curve, Exact F, total | 0.12 % | 0.5 % | met |
+| Flow curve, Exact displacements, uniform | 1.63 % | 1 % | **missed** |
+| Flow curve, Exact displacements, total | 0.75 % | 1 % | met |
+| Flow curve, Stereo DIC, no noise, uniform | 1.53 % | 1.5 % | **missed** |
+| Flow curve, Stereo DIC, no noise, total | 0.76 % | 1.5 % | met |
+| Flow curve, Stereo DIC, noise, seed 1, uniform | 1.34 % | 2 % | met |
+| Flow curve, Stereo DIC, noise, seed 1, total | 0.71 % | 2 % | met |
+| Flow curve, Stereo DIC, noise, seed 2, uniform | 1.19 % | 2 % | met |
+| Flow curve, Stereo DIC, noise, seed 2, total | 0.73 % | 2 % | met |
+| Flow curve, Stereo DIC, noise, seed 3, uniform | 1.23 % | 2 % | met |
+| Flow curve, Stereo DIC, noise, seed 3, total | 0.68 % | 2 % | met |
+| Flow curves of different noise seeds, uniform | 0.17 % | 0.5 % | met |
+| Flow curves of different noise seeds, total | 0.07 % | 0.5 % | met |
+| Residual with noise, uniform field, RMS / largest force | 0.082 % | 0.5 % | met |
+| Stress of the solver against a second program, largest | 0.00002 MPa | 0.05 MPa | met |
+
+## 8 What this does not show
+
+- **A real calibration**: no lens distortion, no depth of field, a perfect plate.
+- **Real images**: no uneven light, reflections, speckles that crack, vibration, or blur by motion. The noise has the size of a real camera, but it is independent in every pixel.
+- **A real material**: the law which is fitted is the law which made the data. With real steel the law is wrong too, and the residual cannot show by how much the flow curve is.
+- **Anisotropy, rate, kinematic hardening**: none here. The range of stress states is narrow, see section 1.
+- **3D effects**: FE is plane stress. At a notch in a sheet 1.5 mm thick, stress through the thickness is not zero.
+- **Errors of E, nu, thickness and force**: all are given exactly. Section 6 has one such error, of the force.
+- **Other notches**: the default smoothing suits this specimen, which was chosen for that. With notch radii of 1.5 to 3 mm it makes Y0 3% low (`fe_ludwik` in [`perf-log.md`](perf-log.md)).
+- **Independence**: AI agents wrote the scripts for FE and images and the identification, so one misunderstanding could be in all of them. CalculiX and pyvale are independent codes, and the hand calculations of sections 1 and 6 are meant to close part of this gap. An assumption shared by all of them would not show.
+- **More strain**: nothing is known about the flow curve beyond p = 0.10.
+
+## 9 Try to break it
+
+`--set` changes any setting. The result goes to `data/demonstrator_changed/report/demonstrator.md` (with `--quick`: `data/demonstrator_quick_changed/`) and leaves this page alone. All rows below were tried on 2026-12-23 with `--quick`, whose mesh is coarse and whose tolerances are wider. For comparison, unchanged settings give there 1.6% (uniform) and 0.8% (total) with noise, and 0.2% with exact F. Errors are of the flow curve.
+
+| Try | What should happen | What happened |
+|---|---|---|
+| `--set truth.y0=300 --set truth.k=900 --set truth.n=0.3` | The new curve is found. The solver never sees these values. | 1.3% and 0.8%; total fields give 298, 884, 0.296 |
+| `--set truth.n=1 --set truth.k=1500` | Linear hardening: n near 1, and the check with linear hardening in section 6 no longer fails. | 2.0% and 0.7%; n = 0.95 and 0.99; the linear law leaves 1.4 times the residual of Ludwik, not 13 times |
+| `--set noise.a=5 --set noise.b=0.155 --set 'noise.seeds=[1,2,3]'` | Ten times the variance: errors of DIC about three times as large, seeds farther apart. | 0.016 instead of 0.005 pixels; 1.0 to 2.1% and 0.7 to 1.1% |
+| `--set 'specimen.cuts=["-12,2.5,3,1.5","12,-2.5,3,1.5"]' --set specimen.pull=0.4 --set fe.size_at_cuts=0.3` | Tight notches: the error from exact displacements grows far beyond 1%, the one from exact F does not. | 3.7% and 2.5% from exact displacements, 0.1% from exact F |
+| `--set 'images.tilt=[2.0,2.0]'` | The tilt is removed, so little should change. | 1.4% and 0.8% |
+| `--set elastic.youngs_modulus=70000` | FE and fit both use it, so little should change. | 1.1% and 0.6% |
+
+To fit one of the data sets directly, or to spoil a file by hand first:
+
+```sh
+cargo run --release -- data/demonstrator/dic/noise1 --hardening ludwik --fields total \
+    --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3
+```

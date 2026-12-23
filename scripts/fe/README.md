@@ -31,7 +31,7 @@ cargo run --release -- fe_ludwik_exact --hardening ludwik
 
 This mesh is coarse, 2428 elements, and takes about 10 minutes on a busy machine. The default parameters are about those of DC04 steel: E = 200000, nu = 0.3, Y0 = 174, K = 504, n = 0.51.
 
-`*PLASTIC` takes a table with straight lines between its points. The slope of the law is infinite at zero, so the points are at 2 (i / N)^(2 / n), which gives all lines the same error. The table is at most 0.01 MPa below the law, with 187 points for n = 0.51. It ends at a plastic strain of 2; beyond its last point CalculiX keeps the yield stress constant.
+`*PLASTIC` takes a table with straight lines between its points. The slope of the law is infinite at zero, so the points are at 2 (i / N)^(2 / n), which gives all lines the same error. The table is at most 0.01 MPa below the law, with 187 points for n = 0.51. CalculiX takes at most 200, so for a smaller n or a larger K the lines are farther away: 0.03 MPa for n = 0.3 and K = 900, 0.06 MPa for n = 0.1. It ends at a plastic strain of 2; beyond its last point CalculiX keeps the yield stress constant.
 
 ## Installing CalculiX
 

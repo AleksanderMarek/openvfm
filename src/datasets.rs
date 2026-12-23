@@ -339,24 +339,7 @@ impl<M> Dataset<M> {
         &self,
         measurements: &Measurements,
     ) -> Result<GradientSeries, LoadError> {
-        let folder = self.deformation_path();
-        if !folder.is_dir() {
-            return Err(LoadError::inconsistent(
-                &folder,
-                "no deformation gradient, which large deformation needs; \
-                 export the .mat file again if it has one",
-            ));
-        }
-        let deformation = GradientSeries::from_folder(&folder)?;
-        if deformation.shape != measurements.strain.shape
-            || deformation.ntime() != measurements.strain.ntime()
-        {
-            return Err(LoadError::inconsistent(
-                &folder,
-                "deformation gradient and strain differ in shape",
-            ));
-        }
-        Ok(deformation)
+        deformation_from_folder(&self.path(), measurements)
     }
 
     /// FE stress, for datasets which have it.
@@ -367,6 +350,32 @@ impl<M> Dataset<M> {
         }
         TimeSeries::from_folder(&folder).map(Some)
     }
+}
+
+/// The deformation gradient in `F/` of a folder, which must match `measurements` in
+/// shape.
+pub fn deformation_from_folder(
+    folder: &Path,
+    measurements: &Measurements,
+) -> Result<GradientSeries, LoadError> {
+    let folder = folder.join("F");
+    if !folder.is_dir() {
+        return Err(LoadError::inconsistent(
+            &folder,
+            "no deformation gradient, which large deformation needs; \
+                 export the .mat file again if it has one",
+        ));
+    }
+    let deformation = GradientSeries::from_folder(&folder)?;
+    if deformation.shape != measurements.strain.shape
+        || deformation.ntime() != measurements.strain.ntime()
+    {
+        return Err(LoadError::inconsistent(
+            &folder,
+            "deformation gradient and strain differ in shape",
+        ));
+    }
+    Ok(deformation)
 }
 
 /// Input of an identification: total strain, geometry and force.
