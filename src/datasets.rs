@@ -12,9 +12,14 @@ use crate::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use crate::vfs::create_uniform_c22_virtual_field;
 
-/// Material behind both datasets.
+/// Material behind the datasets from Abaqus.
 const ELASTICITY: Elasticity = Elasticity {
     youngs_modulus: 205_000.0,
+    poisson_ratio: 0.3,
+};
+/// Of the datasets made with `scripts/fe`.
+const CALCULIX_ELASTICITY: Elasticity = Elasticity {
+    youngs_modulus: 200_500.0,
     poisson_ratio: 0.3,
 };
 const TRUTH: LinearHardeningParams = LinearHardeningParams {
@@ -22,7 +27,7 @@ const TRUTH: LinearHardeningParams = LinearHardeningParams {
     h: 1600.0,
 };
 
-pub const DATASETS: [Dataset; 2] = [
+pub const DATASETS: [Dataset; 3] = [
     Dataset {
         name: "exact_linear",
         description: "exact FE strain, stress and force, small strain",
@@ -35,6 +40,13 @@ pub const DATASETS: [Dataset; 2] = [
         description: "synthetic image deformation, up to 5% strain",
         dir: "data/full_data",
         elasticity: ELASTICITY,
+        truth: TRUTH,
+    },
+    Dataset {
+        name: "fe_hole_notches_exact",
+        description: "exact strain, F and stress from CalculiX, hole and two notches",
+        dir: "data/fe_hole_notches_exact",
+        elasticity: CALCULIX_ELASTICITY,
         truth: TRUTH,
     },
 ];
@@ -64,7 +76,7 @@ const TRIM: Trim = Trim {
     cols: 1..206,
 };
 
-pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 3] = [
+pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
     DisplacementDataset {
         name: "full_data_displacement",
         description: "MatchID displacements behind full_data",
@@ -94,6 +106,20 @@ pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 3] = [
         elasticity: ELASTICITY,
         truth: TRUTH,
         trim: TRIM,
+    },
+    DisplacementDataset {
+        name: "fe_hole_notches",
+        description: "exact FE displacements from CalculiX, hole and two notches",
+        dir: "data/fe_hole_notches",
+        origin: "not found; make it with scripts/fe/specimen.py",
+        thickness: 1.5,
+        elasticity: CALCULIX_ELASTICITY,
+        truth: TRUTH,
+        // The whole grid.
+        trim: Trim {
+            rows: 0..136,
+            cols: 0..148,
+        },
     },
 ];
 

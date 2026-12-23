@@ -1,0 +1,11 @@
+# CalculiX and Fortran in a folder of their own, see README.md.
+name: fe
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - calculix=2.23
+  # For build_ccx.sh, which links a UMAT into CalculiX:
+  - gfortran_linux-64
+  - gcc_linux-64
+  - spooles=2.2
