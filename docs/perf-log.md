@@ -1821,3 +1821,42 @@ cargo run --release --example edge_study -- demonstrator --method exact,p:1:2.65
 cargo run --release --example edge_study -- hole --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
 cargo run --release --example edge_study -- hole-ludwik --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
 ```
+
+## DC04 again: the edge fit, and fixed fields with a known material
+
+2026-12-23, issue 41. Data, load steps, starts, bounds and error measures are those of [`dc04-protocol.md`](dc04-protocol.md).
+
+### The quadratic at free edges on the real tests
+
+Route `quadratic` is `raw` with the fit of `--method quadratic` (plane → quadratic in each cell). Force errors are those of the sound tests which are not in the fit, mean by angle, each with its own F.
+
+| Tests, fields | Stress at 0.002, 0/45/90, MPa | r, 0/45/90 | Force of unseen tests, RMS % | Dogbones 0/45/90, RMS % | Bulge to 0.1, 0.1 to 0.3, RMS % |
+|---|---|---|---|---|---|
+| 30, total | 203 → 205, 193 → 192, 180 → 181 | 1.56 → 1.57, 1.14 → 1.15, 0.96 → 0.93 | 45: 4.9 → 5.3, 60: 10.0 → 10.6 | 6.8 → 7.7, 4.7 → 5.1, 8.9 → 9.1 | 11.6 → 11.8, 14.2 → 14.4 |
+| 45, total | 195 → 195, 205 → 206, 196 → 196 | 1.37 → 1.39, 1.18 → 1.18, 1.40 → 1.41 | 30: 3.0 → 2.9, 60: 3.6 → 3.6 | 1.7 → 2.0, 1.9 → 1.8, 3.9 → 4.4 | 8.3 → 8.4, 9.2 → 9.1 |
+| 60, total | 84 → 84, 146 → 147, 225 → 224 | 0.31 → 0.31, -0.00 → -0.01, -2.76 → -2.71 | 30: 43.9 → 43.9, 45: 21.6 → 21.6 | 63.1 → 63.4, 34.9 → 35.0, 8.7 → 7.8 | 61.4 → 61.6, 64.3 → 64.3 |
+| 30+45, total | 198 → 198, 202 → 203, 194 → 193 | 1.40 → 1.42, 1.19 → 1.18, 1.27 → 1.28 | 60: 4.3 → 4.5 | 1.5 → 1.3, 2.0 → 1.9, 4.1 → 4.4 | 8.2 → 8.2, 9.7 → 9.6 |
+| 30+60, total | 193 → 193, 208 → 208, 199 → 199 | 1.32 → 1.32, 1.15 → 1.16, 1.51 → 1.52 | 45: 2.5 → 2.5 | 1.8 → 1.8, 2.1 → 2.1, 2.2 → 2.2 | 6.8 → 6.6, 7.6 → 7.1 |
+| 45+60, total (not converged) | 169 → 172, 210 → 210, 186 → 189 | 1.43 → 1.40, 1.02 → 1.04, 2.39 → 2.32 | 30: 4.8 → 4.7 | 16.9 → 15.6, 1.2 → 1.2, 10.0 → 8.7 | 10.9 → 10.4, 12.7 → 11.8 |
+| 30+45+60, total | 200 → 200, 205 → 205, 204 → 205 | 1.22 → 1.23, 1.23 → 1.23, 1.35 → 1.36 | - | 1.7 → 1.6, 1.7 → 1.6, 2.2 → 2.2 | 7.4 → 7.3, 9.2 → 9.0 |
+| 30, fixed | 212 → 211, 173 → 172, 173 → 172 | 1.52 → 1.57, 1.35 → 1.35, 0.71 → 0.72 | 45: 9.5 → 9.7, 60: 16.3 → 16.6 | 18.1 → 17.7, 12.1 → 12.1, 9.6 → 10.1 | 13.0 → 12.9, 10.8 → 11.0 |
+| 45, fixed | 183 → 185, 203 → 204, 184 → 185 | 1.45 → 1.48, 1.06 → 1.06, 1.49 → 1.48 | 30: 2.7 → 2.6, 60: 4.5 → 4.5 | 4.7 → 4.5, 2.2 → 2.2, 6.8 → 7.1 | 8.9 → 8.8, 10.9 → 10.8 |
+| 60, fixed | 182 → 183, 208 → 208, 197 → 197 | 1.20 → 1.21, 1.02 → 1.03, 1.73 → 1.74 | 30: 4.0 → 3.9, 45: 2.5 → 2.5 | 6.6 → 6.4, 4.5 → 4.5, 3.2 → 3.2 | 7.5 → 7.3, 5.1 → 4.8 |
+| 30+45, fixed | 187 → 188, 200 → 200, 183 → 182 | 1.50 → 1.53, 1.10 → 1.11, 1.37 → 1.35 | 60: 5.3 → 5.6 | 2.1 → 1.8, 2.5 → 2.4, 6.7 → 7.1 | 8.0 → 8.0, 8.8 → 8.8 |
+| 30+60, fixed | 185 → 185, 204 → 205, 187 → 186 | 1.46 → 1.48, 1.08 → 1.08, 1.51 → 1.52 | 45: 3.6 → 3.7 | 3.0 → 3.0, 6.6 → 6.7, 4.8 → 5.1 | 4.2 → 4.0, 4.1 → 4.2 |
+| 45+60, fixed | 182 → 183, 205 → 206, 190 → 191 | 1.34 → 1.34, 1.05 → 1.06, 1.63 → 1.63 | 30: 3.0 → 3.0 | 6.0 → 6.0, 2.7 → 2.6, 4.6 → 4.3 | 8.5 → 8.4, 9.8 → 9.6 |
+| 30+45+60, fixed | 190 → 192, 200 → 200, 191 → 192 | 1.36 → 1.36, 1.17 → 1.19, 1.40 → 1.38 | - | 1.4 → 1.4, 2.2 → 2.1, 3.3 → 3.1 | 6.9 → 6.7, 7.7 → 7.5 |
+
+- **The edge fit hardly matters here.** In converged fits yield stresses move by at most 1.0% and r-values by at most 0.05, less than the 2 to 3% between repeats of one angle.
+- **Predictions of unseen data get neither better nor worse as a whole.** Forces: with total fields worse from 30 (by 0.4 and 0.6 points), within 0.12 points otherwise; with fixed fields between 0.14 points better and 0.30 worse. With both sets of parameters on the same F (plane), the change is -0.22 to +0.35 points; the rest is the change of F in the predicted test. Dogbone curves move by up to 0.9 points either way, the bulge test by up to 0.5, mostly down.
+- The failures stay: 60 alone ends at negative r-values with total fields, 45+60 converges from no start. A fit with less edge bias does not remove them.
+- **Points near free edges**: 1.6 to 1.7% have a missing neighbour (diagonals included), 5% lie within 3 points and 12 to 13% within 8, the half width of the window. Where the window is cut, at loaded edges too, F changes by 476 to 1094e-6 RMS at the last step; elsewhere it is the same.
+- There is no truth here, so this does not say which fit is right, only that the choice does not decide these results.
+- 45+60 with total fields is the best of eight fits stopped at the limit: its numbers are not a result.
+
+```sh
+cargo run --release --example dc04 -- fit raw fixed 30 45 60 30+45 30+60 45+60 30+45+60          # 1 minute, 6 threads
+cargo run --release --example dc04 -- fit quadratic fixed 30 45 60 30+45 30+60 45+60 30+45+60    # 1 minute
+cargo run --release --example dc04 -- fit quadratic total 30 45 60 30+45 30+60 45+60 30+45+60    # 8 minutes
+cargo run --release --example dc04 -- edges                                                      # this table
+```

@@ -629,6 +629,19 @@ pub fn fitted_fields_at_edges(
     modes: Modes,
     trim: Option<Trim>,
 ) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
+    let area = cell_areas(&measured.x, &measured.y, thickness, trim.as_ref())?;
+    let (field, modes) = fitted_gradient_at_edges(measured, sigma, modes, trim)?;
+    Ok((field.with_areas(area), modes))
+}
+
+/// The gradient of [`fitted_fields_at_edges`], for grids whose lines are not straight and
+/// whose areas come from elsewhere.
+pub fn fitted_gradient_at_edges(
+    measured: &Displacements,
+    sigma: f64,
+    modes: Modes,
+    trim: Option<Trim>,
+) -> Result<(DeformationField, ModesFound), DisplacementError> {
     let options = FitOptions {
         fit: LocalFit {
             order: 2,
@@ -637,7 +650,5 @@ pub fn fitted_fields_at_edges(
         modes,
         trim,
     };
-    let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
-    let (field, modes) = gradient(measured, &options, EDGE_WIDENING)?;
-    Ok((field.with_areas(area), modes))
+    gradient(measured, &options, EDGE_WIDENING)
 }

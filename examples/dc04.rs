@@ -8,6 +8,7 @@
 //! cargo run --release --example dc04 -- lean
 //! cargo run --release --example dc04 -- fit ROUTE [FIELDS] [GROUP...]
 //! cargo run --release --example dc04 -- report ROUTE
+//! cargo run --release --example dc04 -- edges
 //! ```
 //!
 //! - `export` compares the new export of DN-45-3 with `data/dn45`.
@@ -15,11 +16,14 @@
 //! - `lean` does the same for the sign of the angle, with fixed virtual fields.
 //! - ROUTE is where the deformation gradient comes from: `prepared` (the author's, at the
 //!   load steps of the author's files), `raw` (DIC displacements at the same steps, with
-//!   the defaults of this project) or `table7` (the same at the steps of the paper).
+//!   the defaults of this project), `quadratic` (as `raw`, with less bias at free edges) or
+//!   `table7` (as `raw`, at the steps of the paper).
 //! - `fit` identifies the groups named, or all of them, with FIELDS `total` (default),
 //!   `uniform`, `manual` (the three chosen by hand in the paper) or `fixed` (sensitivity
 //!   fields of an isotropic material, not updated), and stores each result in `target/dc04/ROUTE/`.
 //! - `report` prints the tables from what is stored.
+//! - `edges` compares the stored fits of `raw` and `quadratic`, and counts the points near
+//!   free edges.
 //!
 //! `DC04_THREADS` sets the number of threads, 4 by default.
 
@@ -37,7 +41,7 @@ use vfm_rust::fast::{
     identify_tests_with_sensitivity,
 };
 use vfm_rust::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient, fitted_gradient_at_edges};
 use vfm_rust::modes::Modes;
 use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
 
@@ -135,19 +139,23 @@ fn groups() -> Vec<(String, Vec<&'static str>)> {
 enum Route {
     Prepared,
     Raw,
+    Quadratic,
     Table7,
 }
 
 impl Route {
-    const ALL: [(&'static str, Self); 3] = [
+    const ALL: [(&'static str, Self); 4] = [
         ("prepared", Self::Prepared),
         ("raw", Self::Raw),
+        ("quadratic", Self::Quadratic),
         ("table7", Self::Table7),
     ];
 
     fn parse(name: &str) -> Result<Self, Failure> {
         let found = Self::ALL.iter().find(|(n, _)| *n == name);
-        Ok(found.ok_or("the route is prepared, raw or table7")?.1)
+        Ok(found
+            .ok_or("the route is prepared, raw, quadratic or table7")?
+            .1)
     }
 
     fn name(self) -> &'static str {
@@ -185,9 +193,13 @@ fn read_prepared(folder: &Path) -> Result<(Coords, Force, GradientSeries), Failu
     Ok((coords, force, deformation))
 }
 
-/// F by local linear fits of the DIC displacements, at the load steps marked in `column`
-/// of `steps.csv`.
-fn read_raw(folder: &Path, column: usize) -> Result<(Coords, Force, GradientSeries), Failure> {
+/// F by local fits of the DIC displacements, planes or with less bias at the `edges`, at
+/// the load steps marked in `column` of `steps.csv`.
+fn read_raw(
+    folder: &Path,
+    column: usize,
+    edges: bool,
+) -> Result<(Coords, Force, GradientSeries), Failure> {
     let steps = table(&folder.join("steps.csv"))?;
     let use_step: Vec<bool> = steps.iter().map(|s| s[column] > 0.0).collect();
     let DisplacementTest { measured, force } = DisplacementTest::from_folder(folder)?;
@@ -202,12 +214,16 @@ fn read_raw(folder: &Path, column: usize) -> Result<(Coords, Force, GradientSeri
         y: measured.y,
         steps: steps.filter(|(_, keep)| **keep).map(|(s, _)| s).collect(),
     };
-    let options = FitOptions {
-        fit: LocalFit::linear(2.65),
-        modes: Modes::All,
-        trim: None,
+    let (field, _) = if edges {
+        fitted_gradient_at_edges(&measured, 2.65, Modes::All, None)?
+    } else {
+        let options = FitOptions {
+            fit: LocalFit::linear(2.65),
+            modes: Modes::All,
+            trim: None,
+        };
+        fitted_gradient(&measured, &options)?
     };
-    let (field, _) = fitted_gradient(&measured, &options)?;
     let area = cell_areas(&field.x, &field.y);
     let coords = Coords {
         x: field.x,
@@ -253,8 +269,9 @@ impl Test {
         let raw = folder.join(format!("{name}_displacement"));
         let (coords, force, deformation) = match route {
             Route::Prepared => read_prepared(&folder.join(name))?,
-            Route::Raw => read_raw(&raw, 1)?,
-            Route::Table7 => read_raw(&raw, 2)?,
+            Route::Raw => read_raw(&raw, 1, false)?,
+            Route::Quadratic => read_raw(&raw, 1, true)?,
+            Route::Table7 => read_raw(&raw, 2, false)?,
         };
         Ok(Self {
             coords,
@@ -942,6 +959,137 @@ fn report(route: Route) -> Result<(), Failure> {
     print_simple_tests(&sources)
 }
 
+/// Largest distance to a free edge of points counted by [`near_free_edges`], in points.
+const NEAR: [usize; 3] = [1, 3, 8];
+
+/// Points with a result, and those of them within each distance of [`NEAR`] of a free edge:
+/// of a place without a result, or of the first or last column. Rows are along the pull, so
+/// the first and last row are loaded edges.
+fn near_free_edges(test: &Test) -> (usize, [usize; 3]) {
+    let f = &test.deformation.time_steps[0].c22;
+    let (rows, cols) = f.dim();
+    let near = |(row, col): (usize, usize), d: usize| {
+        col < d
+            || col + d >= cols
+            || (row.saturating_sub(d)..=(row + d).min(rows - 1))
+                .any(|i| (col - d..=col + d).any(|j| !f[[i, j]].is_finite()))
+    };
+    let mut counts = [0; 3];
+    let points = f.indexed_iter().filter(|(_, v)| v.is_finite());
+    let mut total = 0;
+    for (at, _) in points {
+        total += 1;
+        for (count, d) in counts.iter_mut().zip(NEAR) {
+            *count += usize::from(near(at, d));
+        }
+    }
+    (total, counts)
+}
+
+/// The stored fits with planes (`raw`) against those with quadratics at the edges.
+fn edges() -> Result<(), Failure> {
+    let names = TESTS.map(|(t, _)| t);
+    let routes = [Route::Raw, Route::Quadratic];
+    let data = [load(&names, routes[0])?, load(&names, routes[1])?];
+    println!(
+        "| Test | Points | Within {NEAR:?} points of a free edge, % | RMS change of F at the last step, 1e-6, there and elsewhere |"
+    );
+    println!("|---|---|---|---|");
+    for name in names {
+        let [plane, quadratic] = [&data[0][name], &data[1][name]];
+        let (total, near) = near_free_edges(plane);
+        let part = near.map(|n| format!("{:.1}", 100.0 * n as f64 / total as f64));
+        let last = plane.force.len() - 1;
+        let [a, b] = [plane, quadratic].map(|t| &t.deformation.time_steps[last]);
+        let (mut sums, mut counts) = ([0.0; 2], [0_usize; 2]);
+        let (rows, cols) = a.c22.dim();
+        for ((i, j), value) in a.c22.indexed_iter() {
+            let d = b.c22[[i, j]] - value;
+            if d.is_finite() {
+                // Rows at the loaded edges have cut windows as well.
+                let cut = i < 8
+                    || j < 8
+                    || i + 8 >= rows
+                    || j + 8 >= cols
+                    || (i - 8..=i + 8).any(|i| (j - 8..=j + 8).any(|j| !a.c22[[i, j]].is_finite()));
+                sums[usize::from(!cut)] += d * d;
+                counts[usize::from(!cut)] += 1;
+            }
+        }
+        let rms = [0, 1].map(|i| format!("{:.0}", 1e6 * (sums[i] / counts[i] as f64).sqrt()));
+        println!(
+            "| {name} | {total} | {} | {} |",
+            part.join(", "),
+            rms.join(", ")
+        );
+    }
+    let reference = Reference::load()?;
+    println!(
+        "\n| Tests, fields | Fit | Same minimum | Stress at 0.002, 0/45/90 | r, 0/45/90 | Force of unseen sound tests, RMS % by angle | On the F of the other fit | Dogbones 0/45/90, RMS % | Bulge to 0.1, to 0.3, RMS % |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for fields in ["total", "fixed"] {
+        let fits = [read_fits(routes[0], fields)?, read_fits(routes[1], fields)?];
+        for second in &fits[1] {
+            let Some(first) = fits[0].iter().find(|f| f.group == second.group) else {
+                continue;
+            };
+            for (i, fit) in [first, second].into_iter().enumerate() {
+                let m = Material::new(fit.params)?;
+                let unseen = |data: &BTreeMap<&str, Test>| -> Result<String, Failure> {
+                    let mut cells = Vec::new();
+                    for angle in [30.0, 45.0, 60.0] {
+                        let tests = TESTS.iter().filter(|(t, sound)| {
+                            *sound && pull(t) == angle && !fit.members.contains(t)
+                        });
+                        let errors = tests
+                            .map(|(t, _)| Ok(data[t].force_error(fit.params)?[0]))
+                            .collect::<Result<Vec<_>, FastError>>()?;
+                        if !errors.is_empty() {
+                            let mean = errors.iter().sum::<f64>() / errors.len() as f64;
+                            cells.push(format!("{angle}: {mean:.2}"));
+                        }
+                    }
+                    Ok(cells.join(", "))
+                };
+                let strain = grid(0.002, 0.1);
+                let dogbones: Vec<_> = (DIRECTIONS.iter().zip(&reference.dogbone))
+                    .map(|(a, test)| {
+                        format!("{:.1}", differences(&m.tension(*a, &strain), test)[0])
+                    })
+                    .collect();
+                let ratio = m.criterion.biaxial().0;
+                let bulge: Vec<_> = (BULGE_RANGES.iter().zip(&reference.bulge))
+                    .map(|((from, to), test)| {
+                        let model: Vec<_> = grid(*from, *to)
+                            .iter()
+                            .map(|e| m.stress(ratio, *e))
+                            .collect();
+                        format!("{:.1}", differences(&model, test)[0])
+                    })
+                    .collect();
+                println!(
+                    "| {}, {fields} | {} | {} / {STARTS} | {} | {} | {} | {} | {} | {} |",
+                    fit.group,
+                    ["plane", "quadratic"][i],
+                    fit.same,
+                    DIRECTIONS
+                        .map(|a| format!("{:.1}", m.tension(a, &[0.002])[0]))
+                        .join(", "),
+                    DIRECTIONS
+                        .map(|a| format!("{:.2}", m.criterion.lankford(a)))
+                        .join(", "),
+                    unseen(&data[i])?,
+                    unseen(&data[1 - i])?,
+                    dogbones.join(", "),
+                    bulge.join(", "),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------------- checks
 
 /// The new export of DN-45-3 against `data/dn45`, by points and load steps in common.
@@ -1166,6 +1314,10 @@ fn main() -> Result<(), Failure> {
             fit(route()?, fields, args.get(3..).unwrap_or_default())
         }
         Some("report") => report(route()?),
-        _ => Err("use export, angles, lean, fit or report; see the top of examples/dc04.rs".into()),
+        Some("edges") => edges(),
+        _ => Err(
+            "use export, angles, lean, fit, report or edges; see the top of examples/dc04.rs"
+                .into(),
+        ),
     }
 }
