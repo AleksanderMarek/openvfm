@@ -42,10 +42,10 @@ Ranked by value.
    - *Paper*: VFM errors come from displacement noise; the filter cuts the error in S from 22 to 1.6%, while changing the manual field does nothing (Tables 3 and 7).
    - *Inference*: this is the bias we measured: yield stress too high, initial hardening too low (theirs S D is 13% low at 1x). It arises in the stress update, before any virtual field acts. Sensitivity-based fields reduce it here but do not remove it (H -17 instead of -23% at 200 microstrain).
    - **Suggestion**: keep the priority on issue 18 (filter width and time filter). Their moving least squares is of third order **[code]**, ours a local plane; we already compared orders (`docs/perf-log.md`, "Width and order"), so there is nothing new to try.
-3. **Identify E and nu together with the plastic parameters.**
+3. **E and nu can be identified together with the plastic parameters, but we do not.**
    - *Paper*: from noiseless data VFM recovers all five to 0.03% (Table 1). It never tries this with noise.
-   - *Inference*: E matters here. 205000 instead of 200500 MPa moves H by 46 MPa on the FE displacements of `full_data`.
-   - **Suggestion**: a trial on `exact_linear` and `fe_hole_notches_exact`, then on the DIC sets. It takes derivatives with respect to E and nu in the von Mises kernel and in the factor J; one ticket. Expect trouble on real data: in `dn45` the first three steps disagree with the force by 2 to 12%, and E would absorb that.
+   - *Inference*: E matters here. 205000 instead of 200500 MPa moves H by 46 MPa on the FE displacements of `full_data`. In a joint fit E could absorb other errors: in `dn45` the first three steps disagree with the force by 2 to 12%.
+   - **No change** (the user's decision): E and nu are identified separately, from elastic-only images or elastic unloading, and stay fixed in the optimisation loop.
 4. **Their use of automatic differentiation is the recipe for the JAX route.**
    - *Paper*: write the constitutive equations as a residual `C(state, previous state, strain, parameters) = 0`, differentiate it with respect to each argument, then solve one small linear system per point and step (3.2.1, eqs. 27 and 28).
    - *Inference*: the Newton iterations are never differentiated, so the derivatives do not depend on how it converges.
