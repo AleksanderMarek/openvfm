@@ -10,7 +10,7 @@ import pytest
 from fe import CORNERS, MIDDLES, Located, Material, Mesh, shape_functions, solve
 from mesh import Cut, Sheet, mesh
 from noise import subset_weights
-from specimen import SHAPES, grid
+from specimen import SHAPES, grid, grid_of, width_at
 
 needs_ccx = pytest.mark.skipif(
     not (os.environ.get("CCX") or shutil.which("ccx")),
@@ -65,6 +65,31 @@ def test_mesh_and_values_between_nodes():
     assert np.allclose(located.gradient(nodal)[0], linear)
 
 
+def test_region_of_the_2017_paper_and_values_between_centroids():
+    shape = SHAPES["paper-2017"]
+    # Circles of radius 10 mm with their centres 4.5 mm inside the edges.
+    assert np.isclose(width_at(shape.sheet, 0), 16)
+    width = width_at(shape.sheet, shape.roi / 2)
+    assert np.isclose(width, 2 * (18 - np.sqrt(10**2 - 7.5**2)))
+    x, y, pitch = grid_of(width, shape.roi, 30, 20)
+    assert x.shape == (20, 30)
+    assert np.isclose(x[0, -1] + pitch[0] / 2, width / 2)
+    assert np.isclose(y[-1, 0] + pitch[1] / 2, shape.roi / 2)
+
+    model = mesh(shape.sheet, 1.0, 0.5)
+    located = Located(model, np.stack([x.ravel(), y.ravel()], 1))
+    assert 0.7 < located.inside.mean() < 1
+    # Linear strain is exact between centroids.
+    px, py = model.nodes.T
+    nodal = 1e-3 * np.stack([px * py, px**2 - py**2], 1)[None]
+    x, y = located.points[located.inside].T
+    expected = 1e-3 * np.stack(
+        [np.stack([y, x], -1), np.stack([2 * x, -2 * y], -1)], -2
+    )
+    found = located.interpolated_from_centroids(nodal)[0]
+    assert np.allclose(found, expected, atol=1e-5)
+
+
 def test_notch_which_divides_the_sheet():
     with pytest.raises(ValueError, match="divide"):
         mesh(Sheet(4, 20, [Cut(0, 0, 3, 3)]), 1.0, 0.5)
@@ -102,3 +127,42 @@ def test_uniaxial_tension(tmp_path, element):
     )
     assert np.allclose(results.displacement[:, 1, 0], across - 1, rtol=1e-3)
     assert np.allclose(results.force, 1.5 * across**2 * stress, rtol=1e-3)
+
+
+@needs_ccx
+def test_small_strain_ignores_the_change_of_shape(tmp_path):
+    material, strain = Material(), np.array([0.0005, 0.002, 0.05])
+    results = solve(
+        square().quadratic(),
+        "CPS8R",
+        1.5,
+        material,
+        strain,
+        tmp_path,
+        stress=True,
+        substeps=10,
+        small_strain=True,
+    )
+    stress = np.minimum(
+        material.e * strain,
+        (material.y0 + material.h * strain) / (1 + material.h / material.e),
+    )
+    assert np.allclose(results.stress[:, 0, :, 1], stress[:, None], rtol=1e-5)
+    # On the undeformed section, which at 5% is 5% larger than the deformed one.
+    assert np.allclose(results.force, 1.5 * stress, rtol=1e-5)
+    across = -material.nu * stress / material.e
+    across -= 0.5 * (strain - stress / material.e)
+    assert np.allclose(results.displacement[:, 1, 0], across, rtol=1e-4)
+
+
+@needs_ccx
+def test_clamped_ends_do_not_contract(tmp_path):
+    model = square().refined().quadratic()
+    free, clamped = (
+        solve(model, "CPS8R", 1.0, Material(), [0.0005], tmp_path / name, clamped=held)
+        for name, held in (("free", False), ("clamped", True))
+    )
+    assert np.ptp(free.displacement[0, model.bottom, 0]) > 1e-4
+    for end in (model.bottom, model.top):
+        assert np.allclose(clamped.displacement[0, end, 0], 0)
+    assert clamped.force[0] > 1.001 * free.force[0]

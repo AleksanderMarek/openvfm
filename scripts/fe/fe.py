@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
+from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import cKDTree
 
 # Elements by number of nodes. CalculiX expands all of them to solids through the
@@ -131,6 +132,8 @@ def write_input(
     displacements: np.ndarray,
     stress: bool = False,
     substeps: int = 1,
+    small_strain: bool = False,
+    clamped: bool = False,
 ) -> None:
     """One step whose time runs from 0 to the number of load steps. Load step t is time
     t + 1, reached in at least `substeps` equal increments. With one `*STEP` per load
@@ -156,6 +159,8 @@ def write_input(
     lines += [material.cards()]
     lines += [f"*{section} SECTION, ELSET=EALL, MATERIAL={name}\n{thickness}\n"]
     held = f"*BOUNDARY\nBOTTOM, 2, 2\n{mesh.fixed + 1}, 1, 1\n"
+    if clamped:
+        held = "*BOUNDARY\nBOTTOM, 1, 2\nTOP, 1, 1\n"
     if section == "SHELL":
         held += "BOTTOM, 3, 3\nTOP, 3, 3\n"
     when = "TIME POINTS=OUTPUT"
@@ -167,7 +172,9 @@ def write_input(
     pull = "".join(f"{t}., {d:.12g}\n" for t, d in enumerate([0, *displacements]))
     lines += ["*AMPLITUDE, NAME=PULL\n", pull, "*TIME POINTS, NAME=OUTPUT\n"]
     lines += [f"{t}.\n" for t in range(1, count + 1)]
-    lines += ["*STEP, NLGEOM, INC=1000000\n*STATIC\n"]
+    # Plasticity switches NLGEOM on unless told otherwise.
+    geometry = "NLGEOM=NO" if small_strain else "NLGEOM"
+    lines += [f"*STEP, {geometry}, INC=1000000\n*STATIC\n"]
     lines += [f"{size}, {count}., {1e-6 * count:.3g}, {size}\n", held]
     lines += ["*BOUNDARY, AMPLITUDE=PULL\nTOP, 2, 2, 1.\n", output, "*END STEP\n"]
     path.write_text("".join(lines))
@@ -194,13 +201,19 @@ def solve(
     threads: int = 4,
     keep: bool = False,
     model_thickness: float | None = None,
+    small_strain: bool = False,
+    clamped: bool = False,
 ) -> Results:
     """Pull `top` along Y by `displacements`, one per load step.
 
     `model_thickness` is that of the solid elements, with forces scaled to `thickness`.
     By default it is a hundredth of `thickness`: CalculiX lets the strain through the
     thickness vary in the plane, and in a sheet as thick as its strain gradients are
-    long, the shear this needs keeps it from plane stress."""
+    long, the shear this needs keeps it from plane stress.
+
+    `small_strain` leaves out all geometric nonlinearity: strain is the symmetric
+    gradient, and forces act on the undeformed sheet. `clamped` holds both ends
+    along X too."""
     folder.mkdir(parents=True, exist_ok=True)
     job = folder / "job"
     displacements = np.asarray(displacements, float)
@@ -214,6 +227,8 @@ def solve(
         displacements,
         stress,
         substeps,
+        small_strain,
+        clamped,
     )
     start = time.perf_counter()
     env = os.environ | {"OMP_NUM_THREADS": str(threads), "OPENBLAS_NUM_THREADS": "1"}
@@ -309,7 +324,7 @@ class Located:
     """Points in a mesh: the element and natural coordinates of each, or -1 outside."""
 
     def __init__(self, mesh: Mesh, points: np.ndarray, slack: float = 1e-6):
-        self.mesh = mesh
+        self.mesh, self.points = mesh, points
         corners = mesh.nodes[mesh.elements[:, :4]]
         tree = cKDTree(corners.mean(1))
         self.element = np.full(len(points), -1)
@@ -356,6 +371,23 @@ class Located:
         jacobian = np.einsum("pnj,pni->pij", d, self.mesh.nodes[nodes])
         d = np.einsum("pnk,pkj->pnj", d, np.linalg.inv(jacobian))
         return np.einsum("pnj,...pni->...pij", d, nodal[..., nodes, :])
+
+    def interpolated_from_centroids(self, nodal: np.ndarray) -> np.ndarray:
+        """As `gradient`, but linear between the values at the centroids of the elements,
+        like `griddata` in MATLAB. This smooths over about one element."""
+        elements = self.mesh.elements
+        nodes = self.mesh.nodes[elements]
+        n, d = shape_functions(np.zeros((1, 2)), elements.shape[1])
+        jacobian = np.einsum("nj,eni->eij", d[0], nodes)
+        d = np.einsum("nk,ekj->enj", d[0], np.linalg.inv(jacobian))
+        values = np.einsum("enj,...eni->...eij", d, nodal[..., elements, :])
+        centroids = np.einsum("n,eni->ei", n[0], nodes)
+        at_first = np.moveaxis(values, -3, 0)
+        between = LinearNDInterpolator(centroids, at_first)(self.points[self.inside])
+        # Points outside the hull of the centroids, at the ends of the sheet.
+        missing = np.flatnonzero(np.isnan(between).reshape(len(between), -1).any(1))
+        between[missing] = at_first[self.element[self.inside][missing]]
+        return np.moveaxis(between, 0, -3)
 
     def from_integration_points(self, values: np.ndarray) -> np.ndarray:
         """From (..., elements, 4, components): bilinear through the 2 x 2 points, also
