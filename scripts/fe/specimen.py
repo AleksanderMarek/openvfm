@@ -48,6 +48,10 @@ SHAPES = {
         22.0,
         0.5,
     ),
+    # Fig. 1 of Marek, Davis and Pierron, 2017.
+    "paper-2017": Shape(
+        Sheet(45.0, 30.0, [Cut(-18, 0, 10, 10), Cut(18, 0, 10, 10)]), 15.0, 0.3
+    ),
 }
 
 
@@ -61,6 +65,28 @@ def grid(
     lines = [
         (np.arange(n) - (n - 1) / 2) * pitch for n in (columns, round(roi / pitch))
     ]
+    x, y = np.meshgrid(*lines)
+    return x, y, pitch
+
+
+def width_at(sheet: Sheet, y: float) -> float:
+    """Of the smallest band about x = 0 which holds the part of the sheet up to |y| from
+    the middle. Only round notches at the edges are considered."""
+    half = sheet.width / 2
+    for cut in sheet.cuts:
+        above = max(abs(y - cut.y), abs(-y - cut.y))
+        if abs(cut.x) + cut.rx > sheet.width / 2 and above < cut.ry:
+            reach = cut.rx * np.sqrt(1 - (above / cut.ry) ** 2)
+            half = min(half, abs(cut.x) - reach)
+    return 2 * half
+
+
+def grid_of(
+    width: float, height: float, columns: int, rows: int
+) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
+    """As `grid`, with a given number of points in cells which need not be square."""
+    pitch = width / columns, height / rows
+    lines = [(np.arange(n) - (n - 1) / 2) * p for n, p in zip((columns, rows), pitch)]
     x, y = np.meshgrid(*lines)
     return x, y, pitch
 
@@ -99,6 +125,24 @@ def main() -> None:
     )
     parser.add_argument(
         "--pitch", type=float, default=0.1618, help="of the grid, mm, about"
+    )
+    parser.add_argument(
+        "--points",
+        metavar="NX,NY",
+        help="number of points in the region between the notches, instead of --pitch",
+    )
+    parser.add_argument(
+        "--centroids",
+        action="store_true",
+        help="strain and F linear between the centroids of elements, like griddata",
+    )
+    parser.add_argument(
+        "--small-strain",
+        action="store_true",
+        help="no geometric nonlinearity; strain is the symmetric gradient",
+    )
+    parser.add_argument(
+        "--clamped", action="store_true", help="hold both ends along X too"
     )
     parser.add_argument("--thickness", type=float, default=1.5)
     for name, unit in (("e", "MPa"), ("nu", "-"), ("y0", "MPa"), ("h", "MPa")):
@@ -149,6 +193,8 @@ def main() -> None:
             "size": args.size,
             "size_at_cuts": args.size_at_cuts,
             "substeps": args.substeps,
+            "small_strain": args.small_strain,
+            "clamped": args.clamped,
             "pull": ((args.pull or shape.pull) * steps**args.ramp).tolist(),
         }
         cuts = [Cut(**cut) for cut in settings["sheet"]["cuts"]]
@@ -168,6 +214,8 @@ def main() -> None:
                 threads=args.threads,
                 keep=args.work is not None,
                 model_thickness=args.model_thickness,
+                small_strain=args.small_strain,
+                clamped=args.clamped,
             )
             if args.work:
                 np.savez(args.work / "mesh.npz", **vars(model))
@@ -179,7 +227,15 @@ def main() -> None:
 
     width, thickness = settings["sheet"]["width"], settings["thickness"]
     roi = args.roi or shape.roi
-    x, y, pitch = grid(width, roi, args.pitch)
+    if args.points:
+        columns, rows = map(int, args.points.split(","))
+        cuts = [Cut(**cut) for cut in settings["sheet"]["cuts"]]
+        sheet = Sheet(width, settings["sheet"]["height"], cuts)
+        x, y, pitch = grid_of(width_at(sheet, roi / 2), roi, columns, rows)
+        cell = pitch[0] * pitch[1]
+    else:
+        x, y, pitch = grid(width, roi, args.pitch)
+        cell = pitch**2
     located = Located(model, np.stack([x.ravel(), y.ravel()], 1))
     inside = located.inside.reshape(x.shape)
     count = int(inside.sum())
@@ -191,9 +247,21 @@ def main() -> None:
 
     force = "\n".join(f"{f:.10g}" for f in results.force) + "\n"
     u = located.displacement(results.displacement)
-    f = np.eye(2) + located.gradient(results.displacement)
-    strain = polar(f)
-    settings |= {"roi": roi, "pitch": pitch, "elements": len(model.elements)}
+    if args.centroids:
+        gradient = located.interpolated_from_centroids(results.displacement)
+    else:
+        gradient = located.gradient(results.displacement)
+    f = np.eye(2) + gradient
+    if settings.get("small_strain"):
+        strain = 0.5 * (gradient + np.swapaxes(gradient, -1, -2))
+    else:
+        strain = polar(f)
+    settings |= {
+        "roi": roi,
+        "pitch": pitch,
+        "centroids": args.centroids,
+        "elements": len(model.elements),
+    }
     for folder in filter(None, (args.output, args.exact)):
         write(folder / "X.csv", x[inside])
         write(folder / "Y.csv", y[inside])
@@ -203,7 +271,7 @@ def main() -> None:
         write(args.output / "Ux" / f"{t}.csv", u[t, :, 0])
         write(args.output / "Uy" / f"{t}.csv", u[t, :, 1])
     if args.exact:
-        write(args.exact / "area.csv", np.full(count, pitch**2 * thickness))
+        write(args.exact / "area.csv", np.full(count, cell * thickness))
         stress = located.from_integration_points(results.stress)
         for t in range(len(results.force)):
             for i, j in np.ndindex(2, 2):
