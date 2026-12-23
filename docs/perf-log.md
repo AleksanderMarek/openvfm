@@ -1562,3 +1562,7 @@ uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic
 - **Candidates must** (1) have at most half the error of the default on exact displacements, in both fields; (2) have no larger error than the default on the worst seed, in both fields, with the noise as it is and raised; (3) have a spread of seeds at most 1.5 times that of the default.
 - **Choice**: of those, the smallest worst case over exact displacements, all seeds, both noises and both fields. Within 0.1% of the best, the simplest wins: an order or a width before a new term, few new constants before many.
 - **Test**: the one chosen method and the default on the test specimen, once. It is recommended as default only if it meets (1) with "smaller" instead of "half", and (2). Other methods may be shown there afterwards, marked as such, and do not change the choice.
+
+### Choice, committed before the test
+
+On the demonstrator, by the rule above: **a quadratic of width 2.65, with 1.5 times that width at points which lack a neighbour along an axis**. Worst case 0.76%, against 1.98% for the default. Widths of 3 to 4 at the edge, reached over 0 to 12 points, all give 0.8 to 1.0%, so this is the one with fewest constants and not a sharp optimum. The test specimen has not been looked at.
