@@ -4,25 +4,14 @@ use std::path::Path;
 
 use crate::loaders::{LoadError, read_1d_array_from_csv};
 
-/// F: Force or load data as a vector.
-///
-/// This represents force/load data with the same number of elements
-/// as points in the TimeSeries grid (ny * nx).
-///
-/// In Python, this would be:
-/// ```python
-/// class F:
-///     def __init__(self, npoints):
-///         self.values = np.zeros(npoints)  # One value per grid point
-/// ```
+/// F: total force on the specimen, one value per load step, positive in tension.
 pub struct Force {
-    /// Force values: one per grid point
-    /// Length should match: ny * nx (total number of points in grid)
+    /// Total force in N, one value per load step
     pub values: Vec<f64>,
 }
 
 impl Force {
-    /// Create a new F with npoints elements, initialized to zeros.
+    /// Create a new F with the given number of load steps, initialized to zeros.
     pub fn new(npoints: usize) -> Self {
         Self {
             values: vec![0.0; npoints],

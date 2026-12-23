@@ -127,6 +127,6 @@ impl StrainInput {
 pub struct VirtualField {
     /// Virtual strain field
     pub strain: TimeSeries,
-    /// Virtual displacement field (one value per grid point)
+    /// Virtual displacement of the loaded boundary, one value per load step
     pub displacement: Vec<f64>,
 }
