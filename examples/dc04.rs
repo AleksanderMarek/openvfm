@@ -16,8 +16,9 @@
 //! - ROUTE is where the deformation gradient comes from: `prepared` (the author's, at the
 //!   load steps of the author's files), `raw` (DIC displacements at the same steps, with
 //!   the defaults of this project) or `table7` (the same at the steps of the paper).
-//! - `fit` identifies the groups named, or all of them, with FIELDS `total` (default) or
-//!   `uniform`, and stores each result in `target/dc04/ROUTE/`.
+//! - `fit` identifies the groups named, or all of them, with FIELDS `total` (default),
+//!   `uniform`, `manual` (the three chosen by hand in the paper) or `fixed` (sensitivity
+//!   fields of an isotropic material, not updated), and stores each result in `target/dc04/ROUTE/`.
 //! - `report` prints the tables from what is stored.
 //!
 //! `DC04_THREADS` sets the number of threads, 4 by default.
@@ -38,7 +39,7 @@ use vfm_rust::fast::{
 use vfm_rust::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
 use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient};
 use vfm_rust::modes::Modes;
-use vfm_rust::{Coords, Force, GradientSeries, VirtualGradient};
+use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
 
 type Failure = Box<dyn std::error::Error>;
 type Hill = HillParams<LudwikParams>;
@@ -287,6 +288,75 @@ impl Test {
     }
 }
 
+/// Virtual fields of an identification.
+#[derive(Clone, Copy, PartialEq)]
+enum Fields {
+    Total,
+    Uniform,
+    /// The three which the paper chose by hand, equations 26 to 28.
+    Manual,
+    /// Those of [`symmetric_fields`], which stay the same during the fit.
+    Fixed,
+}
+
+impl Fields {
+    const ALL: [(&'static str, Self); 4] = [
+        ("total", Self::Total),
+        ("uniform", Self::Uniform),
+        ("manual", Self::Manual),
+        ("fixed", Self::Fixed),
+    ];
+
+    fn parse(name: &str) -> Result<Self, Failure> {
+        let found = Self::ALL.iter().find(|(n, _)| *n == name);
+        Ok(found
+            .ok_or("the fields are total, uniform, manual or fixed")?
+            .1)
+    }
+}
+
+/// Gradients of `(0, y / H)`, `(x (|y| - H) / (W H), 0)` and `(1, 1) sin(pi x / W)
+/// cos(pi y / 2H) / pi`, with x and y from the centre of the region, and W and H half its
+/// width and height. Only the first has virtual displacement at the loaded edge.
+fn manual_fields(test: &Test) -> [VirtualGradient; 3] {
+    use std::f64::consts::PI;
+    let Coords { x, y, .. } = &test.coords;
+    let half = |v: &Array2<f64>, whole: f64| {
+        let finite = || v.iter().copied().filter(|v| v.is_finite());
+        let (low, high) = (
+            finite().fold(f64::MAX, f64::min),
+            finite().fold(f64::MIN, f64::max),
+        );
+        (0.5 * (low + high), 0.5 * whole.max(high - low))
+    };
+    let ((x0, w), (y0, h)) = (half(x, 0.0), half(y, test.coords.calc_roi_height()));
+    let field = |edge: f64, gradient: &dyn Fn(f64, f64) -> [f64; 4]| {
+        let mut step = Gradient2D::uniform(x.nrows(), x.ncols(), [f64::NAN; 4]);
+        for ((i, j), &x) in x.indexed_iter().filter(|(_, x)| x.is_finite()) {
+            step.set_point(i, j, gradient(x - x0, y[[i, j]] - y0));
+        }
+        VirtualGradient {
+            gradient: GradientSeries {
+                time_steps: vec![step],
+                shape: x.dim(),
+            },
+            displacement: vec![edge; test.force.len()],
+        }
+    };
+    [
+        field(2.0, &|_, _| [0.0, 0.0, 0.0, 1.0 / h]),
+        field(0.0, &|x, y| {
+            [(y.abs() - h) / (w * h), y.signum() * x / (w * h), 0.0, 0.0]
+        }),
+        field(0.0, &|x, y| {
+            let (sx, cx) = (PI * x / w).sin_cos();
+            let (sy, cy) = (0.5 * PI * y / h).sin_cos();
+            let [along_x, along_y] = [cx * cy / w, -0.5 * sx * sy / h];
+            [along_x, along_y, along_x, along_y]
+        }),
+    ]
+}
+
 fn load(names: &[&'static str], route: Route) -> Result<BTreeMap<&'static str, Test>, Failure> {
     names
         .iter()
@@ -344,18 +414,25 @@ fn same(a: &Hill, b: &Hill) -> bool {
 }
 
 /// The best of the starts, where a converged fit comes before one which is not.
-fn identify(tests: &[&Test], total: bool) -> Result<Found, FastError> {
+fn identify(tests: &[&Test], fields: Fields) -> Result<Found, FastError> {
     let bounds = bounds();
     let options = LmOptions {
         max_evaluations: 500,
         ..Default::default()
     };
-    let problems: Vec<Problem> = tests
+    let mut problems: Vec<Problem> = tests
         .iter()
         .map(|t| t.problem())
         .collect::<Result<_, _>>()?;
     let mut with_fields = Vec::new();
-    if total {
+    for (problem, test) in problems.iter_mut().zip(tests) {
+        match fields {
+            Fields::Manual => problem.set_virtual_fields(&manual_fields(test))?,
+            Fields::Fixed => problem.set_virtual_fields(&symmetric_fields(test)?)?,
+            Fields::Total | Fields::Uniform => {}
+        }
+    }
+    if fields == Fields::Total {
         for test in tests {
             let problem = test.problem()?;
             let settings = SensitivityOptions::default();
@@ -367,7 +444,7 @@ fn identify(tests: &[&Test], total: bool) -> Result<Found, FastError> {
     let mut fits = Vec::new();
     for _ in 0..STARTS {
         let start = random.start(&bounds);
-        fits.push(if total {
+        fits.push(if fields == Fields::Total {
             let rule = UpdateRule::SELECTIVE;
             identify_tests_with_sensitivity(&mut with_fields, start, Some(&bounds), &options, rule)?
         } else {
@@ -404,11 +481,7 @@ fn stored(route: Route) -> PathBuf {
 }
 
 fn fit(route: Route, fields: &str, wanted: &[String]) -> Result<(), Failure> {
-    let total = match fields {
-        "total" => true,
-        "uniform" => false,
-        _ => return Err("the fields are total or uniform".into()),
-    };
+    let kind = Fields::parse(fields)?;
     let chosen: Vec<_> = (groups().into_iter())
         .filter(|(name, _)| wanted.is_empty() || wanted.contains(name))
         .collect();
@@ -422,7 +495,7 @@ fn fit(route: Route, fields: &str, wanted: &[String]) -> Result<(), Failure> {
     std::fs::create_dir_all(stored(route))?;
     for (name, members) in chosen {
         let members: Vec<&Test> = members.iter().map(|t| &tests[t]).collect();
-        let found = identify(&members, total)?;
+        let found = identify(&members, kind)?;
         let mut text = String::new();
         let v = found.params.values();
         let list = |v: [f64; 6]| v.map(|x| x.to_string()).join(",");
@@ -457,6 +530,8 @@ struct Stored {
     ssr: f64,
     converged: usize,
     same: usize,
+    /// SSR and parameters of the next minimum.
+    second: Option<(f64, Hill)>,
 }
 
 fn read_fits(route: Route, fields: &str) -> Result<Vec<Stored>, Failure> {
@@ -472,6 +547,10 @@ fn read_fits(route: Route, fields: &str) -> Result<Vec<Stored>, Failure> {
             Ok(line.split(',').map(str::parse).collect::<Result<_, _>>()?)
         };
         let (params, rest) = (numbers()?, numbers()?);
+        let second = match numbers() {
+            Ok(v) => Some((v[0], Hill::from_values(v[1..].try_into()?))),
+            Err(_) => None,
+        };
         out.push(Stored {
             group,
             members,
@@ -479,6 +558,7 @@ fn read_fits(route: Route, fields: &str) -> Result<Vec<Stored>, Failure> {
             ssr: rest[0],
             converged: rest[1] as usize,
             same: rest[2] as usize,
+            second,
         });
     }
     Ok(out)
@@ -695,6 +775,9 @@ fn print_fits(route: Route, fields: &str) -> Result<(), Failure> {
             fit.converged,
             fit.same
         );
+        if let Some((ssr, params)) = fit.second {
+            println!("| next | {} | {ssr:.3e} | | |", describe(params)?);
+        }
     }
     Ok(())
 }
@@ -709,7 +792,7 @@ fn print_published(route: Route) -> Result<(), Failure> {
         "| Test, fields | Difference of Y0, K, n, s22, s33, s12, % | Tension at 0/45/90, RMS % (largest) | r here - paper, 0/45/90 | Mean difference from dogbones, % (paper's values) |"
     );
     println!("|---|---|---|---|---|");
-    for (kind, published) in [("total", TABLE_5), ("uniform", TABLE_5_MANUAL)] {
+    for (kind, published) in [("total", TABLE_5), ("manual", TABLE_5_MANUAL)] {
         let fits = read_fits(route, kind)?;
         for (name, values) in published {
             let Some(fit) = fits.iter().find(|f| f.group == name) else {
@@ -722,13 +805,8 @@ fn print_published(route: Route) -> Result<(), Failure> {
                 .zip(values)
                 .for_each(|(a, b)| *a = 100.0 * (*a / b - 1.0));
             let ours = Material::new(fit.params)?;
-            let label = if kind == "total" {
-                "total"
-            } else {
-                "uniform (paper: 3 by hand)"
-            };
             let Ok(paper) = Material::new(paper) else {
-                println!("| {name}, {label} | {relative:+.1?} | paper's set is not convex | | |");
+                println!("| {name}, {kind} | {relative:+.1?} | paper's set is not convex | | |");
                 continue;
             };
             let strain = grid(0.002, 0.1);
@@ -743,7 +821,7 @@ fn print_published(route: Route) -> Result<(), Failure> {
                 )
             });
             println!(
-                "| {name}, {label} | {} | {} | {} | {:.1} ({:.1}) |",
+                "| {name}, {kind} | {} | {} | {} | {:.1} ({:.1}) |",
                 relative.map(|x| format!("{x:+.1}")).join(", "),
                 curves.join(", "),
                 r.join(", "),
@@ -840,6 +918,8 @@ fn print_simple_tests(sources: &[(String, Vec<&str>, Hill)]) -> Result<(), Failu
 fn report(route: Route) -> Result<(), Failure> {
     print_fits(route, "total")?;
     print_fits(route, "uniform")?;
+    print_fits(route, "manual")?;
+    print_fits(route, "fixed")?;
     print_published(route)?;
     let mut sources: Vec<(String, Vec<&str>, Hill)> = Vec::new();
     for (name, params) in others() {
@@ -853,7 +933,7 @@ fn report(route: Route) -> Result<(), Failure> {
             .filter(|t| seen.iter().any(|s| s == t));
         sources.push((name.clone(), seen.collect(), params));
     }
-    for fields in ["total", "uniform"] {
+    for (fields, _) in Fields::ALL {
         for fit in read_fits(route, fields)? {
             sources.push((format!("{}, {fields}", fit.group), fit.members, fit.params));
         }
@@ -935,7 +1015,7 @@ fn export() -> Result<(), Failure> {
         material_angle: 45.0,
     };
     for (name, test) in [("data/dn45", &old), ("new export", &new)] {
-        let found = identify(&[test], true)?;
+        let found = identify(&[test], Fields::Total)?;
         println!(
             "{name}: {:.3?}, SSR {:.4e}, {} of {STARTS} the same, force RMS {:.1} N",
             found.params.values(),
@@ -1057,7 +1137,7 @@ fn angles() -> Result<(), Failure> {
             tests.get_mut(name).expect("loaded").material_angle = angle;
         }
         let members: Vec<&Test> = names.iter().map(|n| &tests[n]).collect();
-        let found = identify(&members, true)?;
+        let found = identify(&members, Fields::Total)?;
         let errors = members.iter().map(|t| Ok(t.force_error(found.params)?[0]));
         let errors: Vec<f64> = errors.collect::<Result<_, FastError>>()?;
         println!(
