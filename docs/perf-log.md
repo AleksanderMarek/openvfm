@@ -1821,3 +1821,106 @@ cargo run --release --example edge_study -- demonstrator --method exact,p:1:2.65
 cargo run --release --example edge_study -- hole --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
 cargo run --release --example edge_study -- hole-ludwik --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
 ```
+
+## DC04 again: the edge fit, and fixed fields with a known material
+
+2026-12-23, issue 41. Data, load steps, starts, bounds and error measures are those of [`dc04-protocol.md`](dc04-protocol.md).
+
+### The quadratic at free edges on the real tests
+
+Route `quadratic` is `raw` with the fit of `--method quadratic` (plane → quadratic in each cell). Force errors are those of the sound tests which are not in the fit, mean by angle, each with its own F.
+
+| Tests, fields | Stress at 0.002, 0/45/90, MPa | r, 0/45/90 | Force of unseen tests, RMS % | Dogbones 0/45/90, RMS % | Bulge to 0.1, 0.1 to 0.3, RMS % |
+|---|---|---|---|---|---|
+| 30, total | 203 → 205, 193 → 192, 180 → 181 | 1.56 → 1.57, 1.14 → 1.15, 0.96 → 0.93 | 45: 4.9 → 5.3, 60: 10.0 → 10.6 | 6.8 → 7.7, 4.7 → 5.1, 8.9 → 9.1 | 11.6 → 11.8, 14.2 → 14.4 |
+| 45, total | 195 → 195, 205 → 206, 196 → 196 | 1.37 → 1.39, 1.18 → 1.18, 1.40 → 1.41 | 30: 3.0 → 2.9, 60: 3.6 → 3.6 | 1.7 → 2.0, 1.9 → 1.8, 3.9 → 4.4 | 8.3 → 8.4, 9.2 → 9.1 |
+| 60, total | 84 → 84, 146 → 147, 225 → 224 | 0.31 → 0.31, -0.00 → -0.01, -2.76 → -2.71 | 30: 43.9 → 43.9, 45: 21.6 → 21.6 | 63.1 → 63.4, 34.9 → 35.0, 8.7 → 7.8 | 61.4 → 61.6, 64.3 → 64.3 |
+| 30+45, total | 198 → 198, 202 → 203, 194 → 193 | 1.40 → 1.42, 1.19 → 1.18, 1.27 → 1.28 | 60: 4.3 → 4.5 | 1.5 → 1.3, 2.0 → 1.9, 4.1 → 4.4 | 8.2 → 8.2, 9.7 → 9.6 |
+| 30+60, total | 193 → 193, 208 → 208, 199 → 199 | 1.32 → 1.32, 1.15 → 1.16, 1.51 → 1.52 | 45: 2.5 → 2.5 | 1.8 → 1.8, 2.1 → 2.1, 2.2 → 2.2 | 6.8 → 6.6, 7.6 → 7.1 |
+| 45+60, total (not converged) | 169 → 172, 210 → 210, 186 → 189 | 1.43 → 1.40, 1.02 → 1.04, 2.39 → 2.32 | 30: 4.8 → 4.7 | 16.9 → 15.6, 1.2 → 1.2, 10.0 → 8.7 | 10.9 → 10.4, 12.7 → 11.8 |
+| 30+45+60, total | 200 → 200, 205 → 205, 204 → 205 | 1.22 → 1.23, 1.23 → 1.23, 1.35 → 1.36 | - | 1.7 → 1.6, 1.7 → 1.6, 2.2 → 2.2 | 7.4 → 7.3, 9.2 → 9.0 |
+| 30, fixed | 212 → 211, 173 → 172, 173 → 172 | 1.52 → 1.57, 1.35 → 1.35, 0.71 → 0.72 | 45: 9.5 → 9.7, 60: 16.3 → 16.6 | 18.1 → 17.7, 12.1 → 12.1, 9.6 → 10.1 | 13.0 → 12.9, 10.8 → 11.0 |
+| 45, fixed | 183 → 185, 203 → 204, 184 → 185 | 1.45 → 1.48, 1.06 → 1.06, 1.49 → 1.48 | 30: 2.7 → 2.6, 60: 4.5 → 4.5 | 4.7 → 4.5, 2.2 → 2.2, 6.8 → 7.1 | 8.9 → 8.8, 10.9 → 10.8 |
+| 60, fixed | 182 → 183, 208 → 208, 197 → 197 | 1.20 → 1.21, 1.02 → 1.03, 1.73 → 1.74 | 30: 4.0 → 3.9, 45: 2.5 → 2.5 | 6.6 → 6.4, 4.5 → 4.5, 3.2 → 3.2 | 7.5 → 7.3, 5.1 → 4.8 |
+| 30+45, fixed | 187 → 188, 200 → 200, 183 → 182 | 1.50 → 1.53, 1.10 → 1.11, 1.37 → 1.35 | 60: 5.3 → 5.6 | 2.1 → 1.8, 2.5 → 2.4, 6.7 → 7.1 | 8.0 → 8.0, 8.8 → 8.8 |
+| 30+60, fixed | 185 → 185, 204 → 205, 187 → 186 | 1.46 → 1.48, 1.08 → 1.08, 1.51 → 1.52 | 45: 3.6 → 3.7 | 3.0 → 3.0, 6.6 → 6.7, 4.8 → 5.1 | 4.2 → 4.0, 4.1 → 4.2 |
+| 45+60, fixed | 182 → 183, 205 → 206, 190 → 191 | 1.34 → 1.34, 1.05 → 1.06, 1.63 → 1.63 | 30: 3.0 → 3.0 | 6.0 → 6.0, 2.7 → 2.6, 4.6 → 4.3 | 8.5 → 8.4, 9.8 → 9.6 |
+| 30+45+60, fixed | 190 → 192, 200 → 200, 191 → 192 | 1.36 → 1.36, 1.17 → 1.19, 1.40 → 1.38 | - | 1.4 → 1.4, 2.2 → 2.1, 3.3 → 3.1 | 6.9 → 6.7, 7.7 → 7.5 |
+
+- **The edge fit hardly matters here.** In converged fits yield stresses move by at most 1.0% and r-values by at most 0.05, less than the 2 to 3% between repeats of one angle.
+- **Predictions of unseen data get neither better nor worse as a whole.** Forces: with total fields worse from 30 (by 0.4 and 0.6 points), within 0.12 points otherwise; with fixed fields between 0.14 points better and 0.30 worse. With both sets of parameters on the same F (plane), the change is -0.22 to +0.35 points; the rest is the change of F in the predicted test. Dogbone curves move by up to 0.9 points either way, the bulge test by up to 0.5, mostly down.
+- The failures stay: 60 alone ends at negative r-values with total fields, 45+60 converges from no start. A fit with less edge bias does not remove them.
+- **Points near free edges**: 1.6 to 1.7% have a missing neighbour (diagonals included), 5% lie within 3 points and 12 to 13% within 8, the half width of the window. Where the window is cut, at loaded edges too, F changes by 476 to 1094e-6 RMS at the last step; elsewhere it is the same.
+- There is no truth here, so this does not say which fit is right, only that the choice does not decide these results.
+- 45+60 with total fields is the best of eight fits stopped at the limit: its numbers are not a result.
+
+```sh
+cargo run --release --example dc04 -- fit raw fixed 30 45 60 30+45 30+60 45+60 30+45+60          # 1 minute, 6 threads
+cargo run --release --example dc04 -- fit quadratic fixed 30 45 60 30+45 30+60 45+60 30+45+60    # 1 minute
+cargo run --release --example dc04 -- fit quadratic total 30 45 60 30+45 30+60 45+60 30+45+60    # 8 minutes
+cargo run --release --example dc04 -- edges                                                      # this table
+```
+
+### Fixed against total fields with a known material
+
+Design and rule, committed before the first fit: [`dc04-fixed-fields.md`](dc04-fixed-fields.md); nothing was changed afterwards. Two Hill48 materials with Ludwik hardening (`notched` with r = 1.22, 1.23, 1.35, `dogbone` with 1.89, 1.38, 2.08) on the strain of DN-30-1, DN-45-3 and DN-60-1, eight starts per fit.
+
+**In short**
+
+- **With the exact model nothing fails.** All 116 fits, total and fixed, exact and with noise, reach one true minimum from all eight starts. DN-60 alone and 45+60 are no exception (nor DN-60-2 with exact strain).
+- **So the failure of the real DN-60 with total fields does not come from the test, the fields or noise of this size.** Something in the real data does not fit the model: the material is not this Hill48, or the test is disturbed (bending, noise which is the same in all images).
+- **A wrong sign of the angle does not reproduce it either.**
+- **Fixed fields are accurate, but scatter more on single tests**, by 1.6 times in stress and 1.8 in r.
+
+With exact strain, both kinds of fields return the truth to 0.00% and 0.000 in all 16 cases each. With noise (F: 60 to 61e-6 RMS between steps, as measured; three seeds), mean of the seeds and worst seed in brackets, of the largest error over 0 to 90 degrees:
+
+| Tests | Fields | `notched`: stress, % | r | `dogbone`: stress, % | r | Starts at the true minimum |
+|---|---|---|---|---|---|---|
+| 30 | total | 0.18 (0.20) | 0.008 (0.009) | 0.24 (0.26) | 0.019 (0.021) | 8 / 8, all seeds |
+| | fixed | 0.35 (0.43) | 0.017 (0.026) | 0.30 (0.38) | 0.023 (0.029) | 8 / 8 |
+| 45 | total | 0.26 (0.29) | 0.010 (0.011) | 0.21 (0.24) | 0.013 (0.014) | 8 / 8 |
+| | fixed | 0.21 (0.26) | 0.008 (0.010) | 0.19 (0.23) | 0.012 (0.015) | 8 / 8 |
+| 60 | total | 0.14 (0.18) | 0.007 (0.010) | 0.10 (0.13) | 0.007 (0.011) | 8 / 8 |
+| | fixed | 0.44 (0.74) | 0.024 (0.039) | 0.35 (0.59) | 0.028 (0.049) | 8 / 8 |
+| 30+45 | total | 0.20 (0.23) | 0.009 (0.010) | 0.19 (0.22) | 0.012 (0.013) | 8 / 8 |
+| | fixed | 0.21 (0.24) | 0.010 (0.014) | 0.21 (0.27) | 0.016 (0.024) | 8 / 8 |
+| 30+60 | total | 0.11 (0.11) | 0.003 (0.004) | 0.08 (0.09) | 0.002 (0.004) | 8 / 8 |
+| | fixed | 0.15 (0.20) | 0.006 (0.010) | 0.14 (0.18) | 0.008 (0.013) | 8 / 8 |
+| 45+60 | total | 0.23 (0.28) | 0.010 (0.012) | 0.19 (0.26) | 0.011 (0.015) | 8 / 8 |
+| | fixed | 0.17 (0.21) | 0.007 (0.010) | 0.18 (0.23) | 0.013 (0.018) | 8 / 8 |
+| 30+45+60 | total | 0.18 (0.20) | 0.008 (0.009) | 0.17 (0.19) | 0.010 (0.011) | 8 / 8 |
+| | fixed | 0.23 (0.29) | 0.010 (0.012) | 0.24 (0.32) | 0.015 (0.019) | 8 / 8 |
+
+By the rule (limit 1.5 times the mean error of total fields; both kinds work everywhere):
+
+| | Mean stress error, total → fixed, % | Mean r error | Ratios | Result |
+|---|---|---|---|---|
+| Single tests | 0.188 → 0.306 | 0.0106 → 0.0187 | 1.63, 1.76 | total stay; fixed as a check |
+| Pairs | 0.167 → 0.177 | 0.0077 → 0.0101 | 1.06, 1.31 | fixed may replace total |
+| All three | 0.178 → 0.233 | 0.0093 → 0.0122 | 1.31, 1.31 | fixed may replace total |
+
+**Wrong sign.** The material of DN-60 leans the other way than the fit assumes. Exact strain; seed 101 changes stress errors by at most 0.2 points and r errors by at most 0.03. All starts converge to one minimum, none on a bound, with positive r-values at 0, 45 and 90 degrees:
+
+| Tests | Fields | `notched`: stress error, % | r, 0/45/90 | `dogbone`: stress error, % | r, 0/45/90 |
+|---|---|---|---|---|---|
+| 60 | total | 4.4 | 1.30, 1.29, 1.22 | 17.7 | 1.56, 1.78, 1.40 |
+| | fixed | 4.1 | 1.41, 1.25, 1.24 | 11.3 | 2.78, 1.44, 1.56 |
+| 45+60 | total | 1.4 | 1.21, 1.26, 1.30 | 11.5 | 1.74, 1.60, 1.58 |
+| | fixed | 2.1 | 1.22, 1.28, 1.28 | 6.5 | 1.86, 1.54, 1.77 |
+| 30+45+60 | total | 0.3 | 1.22, 1.24, 1.34 | 2.4 | 1.87, 1.46, 1.94 |
+| | fixed | 0.5 | 1.21, 1.24, 1.33 | 2.0 | 1.85, 1.43, 1.97 |
+
+The real DN-60 with total fields ends at r = 0.35, 0.00, -2.68 with Y0 on its bound, and 45+60 does not converge. Nothing here looks like that. This does not show that the assumed sign is right: a wrong one would give plausible, wrong parameters without a warning.
+
+**What it means for the real tests**
+
+- Total and fixed fields differ here by a few tenths of a percent, but on the real tests by 5% at 0 degrees for 30+45+60 and by up to 11% for 30 alone (stress at 0.002, `raw`). Noise does not explain that. **The distance between the two kinds of fields is a check of the model**: they agree if the model holds, and weigh its error differently if not.
+- So the accuracy shown here does not carry over to the real tests. Fixed fields give DN-60 one plausible minimum, but not a verified one.
+
+**Limits.** The borrowed strain is not in equilibrium with the material, so its sensitivities are not those of a real test of it. No smoothing bias, no noise of the force, no noise common to all images or correlated between DIC points. Three seeds. No material other than Hill48 was tried, so which error of the model or test makes DN-60 fail is open.
+
+```sh
+cargo run --release --example dc04 -- truth exact    # 2.4 minutes with 6 threads
+cargo run --release --example dc04 -- truth noise    # 6.9 minutes
+cargo run --release --example dc04 -- truth sign     # 2.4 minutes
+```

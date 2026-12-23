@@ -8,6 +8,8 @@
 //! cargo run --release --example dc04 -- lean
 //! cargo run --release --example dc04 -- fit ROUTE [FIELDS] [GROUP...]
 //! cargo run --release --example dc04 -- report ROUTE
+//! cargo run --release --example dc04 -- edges
+//! cargo run --release --example dc04 -- truth [exact|noise|sign]
 //! ```
 //!
 //! - `export` compares the new export of DN-45-3 with `data/dn45`.
@@ -15,11 +17,16 @@
 //! - `lean` does the same for the sign of the angle, with fixed virtual fields.
 //! - ROUTE is where the deformation gradient comes from: `prepared` (the author's, at the
 //!   load steps of the author's files), `raw` (DIC displacements at the same steps, with
-//!   the defaults of this project) or `table7` (the same at the steps of the paper).
+//!   the defaults of this project), `quadratic` (as `raw`, with less bias at free edges) or
+//!   `table7` (as `raw`, at the steps of the paper).
 //! - `fit` identifies the groups named, or all of them, with FIELDS `total` (default),
 //!   `uniform`, `manual` (the three chosen by hand in the paper) or `fixed` (sensitivity
 //!   fields of an isotropic material, not updated), and stores each result in `target/dc04/ROUTE/`.
 //! - `report` prints the tables from what is stored.
+//! - `edges` compares the stored fits of `raw` and `quadratic`, and counts the points near
+//!   free edges.
+//! - `truth` identifies known materials on the strain of three of the tests, exact, with
+//!   noise, or with a wrong sign of the material angle: `docs/dc04-fixed-fields.md`.
 //!
 //! `DC04_THREADS` sets the number of threads, 4 by default.
 
@@ -30,16 +37,17 @@ use std::path::{Path, PathBuf};
 use ndarray::Array2;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::datasets::DisplacementTest;
-use vfm_rust::displacement::Displacements;
+use vfm_rust::displacement::{DeformationField, Displacements};
 use vfm_rust::fast::{
-    Bounds, Elasticity, FastError, HillParams, LmOptions, LudwikParams, Parameters, Problem,
-    SensitivityFields, SensitivityOptions, UpdateRule, YieldStresses, identify_tests,
-    identify_tests_with_sensitivity,
+    Bounds, Elasticity, FastError, FastModel, HillParams, LmOptions, LudwikParams, Parameters,
+    Problem, SensitivityFields, SensitivityOptions, StressHistory, UpdateRule, YieldStresses,
+    identify_tests, identify_tests_with_sensitivity,
 };
+use vfm_rust::kinematics::apply_elastic_volume_change;
 use vfm_rust::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient};
-use vfm_rust::modes::Modes;
-use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient, fitted_gradient_at_edges};
+use vfm_rust::modes::{Modes, ModesFound};
+use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, TimeSeries, VirtualGradient};
 
 type Failure = Box<dyn std::error::Error>;
 type Hill = HillParams<LudwikParams>;
@@ -135,19 +143,23 @@ fn groups() -> Vec<(String, Vec<&'static str>)> {
 enum Route {
     Prepared,
     Raw,
+    Quadratic,
     Table7,
 }
 
 impl Route {
-    const ALL: [(&'static str, Self); 3] = [
+    const ALL: [(&'static str, Self); 4] = [
         ("prepared", Self::Prepared),
         ("raw", Self::Raw),
+        ("quadratic", Self::Quadratic),
         ("table7", Self::Table7),
     ];
 
     fn parse(name: &str) -> Result<Self, Failure> {
         let found = Self::ALL.iter().find(|(n, _)| *n == name);
-        Ok(found.ok_or("the route is prepared, raw or table7")?.1)
+        Ok(found
+            .ok_or("the route is prepared, raw, quadratic or table7")?
+            .1)
     }
 
     fn name(self) -> &'static str {
@@ -165,6 +177,8 @@ struct Test {
     deformation: GradientSeries,
     /// Degrees from the horizontal to the rolling direction.
     material_angle: f64,
+    /// Of a synthetic test: its stress, in place of the measured force.
+    true_stress: Option<TimeSeries>,
 }
 
 /// Rows of a CSV file with a header.
@@ -185,9 +199,8 @@ fn read_prepared(folder: &Path) -> Result<(Coords, Force, GradientSeries), Failu
     Ok((coords, force, deformation))
 }
 
-/// F by local linear fits of the DIC displacements, at the load steps marked in `column`
-/// of `steps.csv`.
-fn read_raw(folder: &Path, column: usize) -> Result<(Coords, Force, GradientSeries), Failure> {
+/// DIC displacements and force at the load steps marked in `column` of `steps.csv`.
+fn read_displacements(folder: &Path, column: usize) -> Result<(Displacements, Force), Failure> {
     let steps = table(&folder.join("steps.csv"))?;
     let use_step: Vec<bool> = steps.iter().map(|s| s[column] > 0.0).collect();
     let DisplacementTest { measured, force } = DisplacementTest::from_folder(folder)?;
@@ -202,19 +215,34 @@ fn read_raw(folder: &Path, column: usize) -> Result<(Coords, Force, GradientSeri
         y: measured.y,
         steps: steps.filter(|(_, keep)| **keep).map(|(s, _)| s).collect(),
     };
-    let options = FitOptions {
-        fit: LocalFit::linear(2.65),
-        modes: Modes::All,
-        trim: None,
+    Ok((measured, Force::from_vec(force)))
+}
+
+/// F by local fits of the DIC displacements, planes or with less bias at the `edges`, at
+/// the load steps marked in `column` of `steps.csv`.
+fn read_raw(
+    folder: &Path,
+    column: usize,
+    edges: bool,
+) -> Result<(Coords, Force, GradientSeries), Failure> {
+    let (measured, force) = read_displacements(folder, column)?;
+    let (field, _) = if edges {
+        fitted_gradient_at_edges(&measured, 2.65, Modes::All, None)?
+    } else {
+        let options = FitOptions {
+            fit: LocalFit::linear(2.65),
+            modes: Modes::All,
+            trim: None,
+        };
+        fitted_gradient(&measured, &options)?
     };
-    let (field, _) = fitted_gradient(&measured, &options)?;
     let area = cell_areas(&field.x, &field.y);
     let coords = Coords {
         x: field.x,
         y: field.y,
         area,
     };
-    Ok((coords, Force::from_vec(force), field.deformation))
+    Ok((coords, force, field.deformation))
 }
 
 /// Area of the parallelogram between the neighbours of each point, times thickness.
@@ -253,14 +281,16 @@ impl Test {
         let raw = folder.join(format!("{name}_displacement"));
         let (coords, force, deformation) = match route {
             Route::Prepared => read_prepared(&folder.join(name))?,
-            Route::Raw => read_raw(&raw, 1)?,
-            Route::Table7 => read_raw(&raw, 2)?,
+            Route::Raw => read_raw(&raw, 1, false)?,
+            Route::Quadratic => read_raw(&raw, 1, true)?,
+            Route::Table7 => read_raw(&raw, 2, false)?,
         };
         Ok(Self {
             coords,
             force,
             deformation,
             material_angle: 90.0 - pull(name),
+            true_stress: None,
         })
     }
 
@@ -270,8 +300,12 @@ impl Test {
         let height = self.coords.calc_roi_height();
         let fields = [VirtualGradient::uniform_tension(shape, ntime, height)];
         let (f, area) = (&self.deformation, &self.coords.area);
-        Problem::large_deformation(ELASTICITY, f, &fields, area, &self.force)?
-            .with_material_angle(self.material_angle)
+        let mut problem = Problem::large_deformation(ELASTICITY, f, &fields, area, &self.force)?
+            .with_material_angle(self.material_angle)?;
+        if let Some(stress) = &self.true_stress {
+            problem.set_balanced_stress(stress)?;
+        }
+        Ok(problem)
     }
 
     /// Reconstructed minus measured force: RMS over RMS of the force and mean over mean
@@ -383,6 +417,11 @@ impl Random {
         (self.0 >> 11) as f64 / (1_u64 << 53) as f64
     }
 
+    fn normal(&mut self) -> f64 {
+        let radius = (-2.0 * (1.0 - self.uniform()).ln()).sqrt();
+        radius * (std::f64::consts::TAU * self.uniform()).cos()
+    }
+
     fn start(&mut self, bounds: &Bounds<Hill>) -> Hill {
         let (lower, upper) = (bounds.lower.values(), bounds.upper.values());
         loop {
@@ -406,6 +445,8 @@ struct Found {
     evaluations: usize,
     /// SSR and parameters of the next minimum, if any.
     second: Option<(f64, Hill)>,
+    /// Parameters of all starts which converged, best first.
+    ends: Vec<Hill>,
 }
 
 fn same(a: &Hill, b: &Hill) -> bool {
@@ -473,6 +514,9 @@ fn identify(tests: &[&Test], fields: Fields) -> Result<Found, FastError> {
             .count(),
         evaluations: evaluations[STARTS / 2],
         second: other.map(|f| (f.ssr, f.params)),
+        ends: (fits.iter().filter(|f| f.converged))
+            .map(|f| f.params)
+            .collect(),
     })
 }
 
@@ -942,6 +986,137 @@ fn report(route: Route) -> Result<(), Failure> {
     print_simple_tests(&sources)
 }
 
+/// Largest distance to a free edge of points counted by [`near_free_edges`], in points.
+const NEAR: [usize; 3] = [1, 3, 8];
+
+/// Points with a result, and those of them within each distance of [`NEAR`] of a free edge:
+/// of a place without a result, or of the first or last column. Rows are along the pull, so
+/// the first and last row are loaded edges.
+fn near_free_edges(test: &Test) -> (usize, [usize; 3]) {
+    let f = &test.deformation.time_steps[0].c22;
+    let (rows, cols) = f.dim();
+    let near = |(row, col): (usize, usize), d: usize| {
+        col < d
+            || col + d >= cols
+            || (row.saturating_sub(d)..=(row + d).min(rows - 1))
+                .any(|i| (col - d..=col + d).any(|j| !f[[i, j]].is_finite()))
+    };
+    let mut counts = [0; 3];
+    let points = f.indexed_iter().filter(|(_, v)| v.is_finite());
+    let mut total = 0;
+    for (at, _) in points {
+        total += 1;
+        for (count, d) in counts.iter_mut().zip(NEAR) {
+            *count += usize::from(near(at, d));
+        }
+    }
+    (total, counts)
+}
+
+/// The stored fits with planes (`raw`) against those with quadratics at the edges.
+fn edges() -> Result<(), Failure> {
+    let names = TESTS.map(|(t, _)| t);
+    let routes = [Route::Raw, Route::Quadratic];
+    let data = [load(&names, routes[0])?, load(&names, routes[1])?];
+    println!(
+        "| Test | Points | Within {NEAR:?} points of a free edge, % | RMS change of F at the last step, 1e-6, there and elsewhere |"
+    );
+    println!("|---|---|---|---|");
+    for name in names {
+        let [plane, quadratic] = [&data[0][name], &data[1][name]];
+        let (total, near) = near_free_edges(plane);
+        let part = near.map(|n| format!("{:.1}", 100.0 * n as f64 / total as f64));
+        let last = plane.force.len() - 1;
+        let [a, b] = [plane, quadratic].map(|t| &t.deformation.time_steps[last]);
+        let (mut sums, mut counts) = ([0.0; 2], [0_usize; 2]);
+        let (rows, cols) = a.c22.dim();
+        for ((i, j), value) in a.c22.indexed_iter() {
+            let d = b.c22[[i, j]] - value;
+            if d.is_finite() {
+                // Rows at the loaded edges have cut windows as well.
+                let cut = i < 8
+                    || j < 8
+                    || i + 8 >= rows
+                    || j + 8 >= cols
+                    || (i - 8..=i + 8).any(|i| (j - 8..=j + 8).any(|j| !a.c22[[i, j]].is_finite()));
+                sums[usize::from(!cut)] += d * d;
+                counts[usize::from(!cut)] += 1;
+            }
+        }
+        let rms = [0, 1].map(|i| format!("{:.0}", 1e6 * (sums[i] / counts[i] as f64).sqrt()));
+        println!(
+            "| {name} | {total} | {} | {} |",
+            part.join(", "),
+            rms.join(", ")
+        );
+    }
+    let reference = Reference::load()?;
+    println!(
+        "\n| Tests, fields | Fit | Same minimum | Stress at 0.002, 0/45/90 | r, 0/45/90 | Force of unseen sound tests, RMS % by angle | On the F of the other fit | Dogbones 0/45/90, RMS % | Bulge to 0.1, to 0.3, RMS % |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for fields in ["total", "fixed"] {
+        let fits = [read_fits(routes[0], fields)?, read_fits(routes[1], fields)?];
+        for second in &fits[1] {
+            let Some(first) = fits[0].iter().find(|f| f.group == second.group) else {
+                continue;
+            };
+            for (i, fit) in [first, second].into_iter().enumerate() {
+                let m = Material::new(fit.params)?;
+                let unseen = |data: &BTreeMap<&str, Test>| -> Result<String, Failure> {
+                    let mut cells = Vec::new();
+                    for angle in [30.0, 45.0, 60.0] {
+                        let tests = TESTS.iter().filter(|(t, sound)| {
+                            *sound && pull(t) == angle && !fit.members.contains(t)
+                        });
+                        let errors = tests
+                            .map(|(t, _)| Ok(data[t].force_error(fit.params)?[0]))
+                            .collect::<Result<Vec<_>, FastError>>()?;
+                        if !errors.is_empty() {
+                            let mean = errors.iter().sum::<f64>() / errors.len() as f64;
+                            cells.push(format!("{angle}: {mean:.2}"));
+                        }
+                    }
+                    Ok(cells.join(", "))
+                };
+                let strain = grid(0.002, 0.1);
+                let dogbones: Vec<_> = (DIRECTIONS.iter().zip(&reference.dogbone))
+                    .map(|(a, test)| {
+                        format!("{:.1}", differences(&m.tension(*a, &strain), test)[0])
+                    })
+                    .collect();
+                let ratio = m.criterion.biaxial().0;
+                let bulge: Vec<_> = (BULGE_RANGES.iter().zip(&reference.bulge))
+                    .map(|((from, to), test)| {
+                        let model: Vec<_> = grid(*from, *to)
+                            .iter()
+                            .map(|e| m.stress(ratio, *e))
+                            .collect();
+                        format!("{:.1}", differences(&model, test)[0])
+                    })
+                    .collect();
+                println!(
+                    "| {}, {fields} | {} | {} / {STARTS} | {} | {} | {} | {} | {} | {} |",
+                    fit.group,
+                    ["plane", "quadratic"][i],
+                    fit.same,
+                    DIRECTIONS
+                        .map(|a| format!("{:.1}", m.tension(a, &[0.002])[0]))
+                        .join(", "),
+                    DIRECTIONS
+                        .map(|a| format!("{:.2}", m.criterion.lankford(a)))
+                        .join(", "),
+                    unseen(&data[i])?,
+                    unseen(&data[1 - i])?,
+                    dogbones.join(", "),
+                    bulge.join(", "),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------------- checks
 
 /// The new export of DN-45-3 against `data/dn45`, by points and load steps in common.
@@ -1013,6 +1188,7 @@ fn export() -> Result<(), Failure> {
         force,
         deformation: old,
         material_angle: 45.0,
+        true_stress: None,
     };
     for (name, test) in [("data/dn45", &old), ("new export", &new)] {
         let found = identify(&[test], Fields::Total)?;
@@ -1117,6 +1293,296 @@ fn lean() -> Result<(), Failure> {
     Ok(())
 }
 
+// ------------------------------------------------------------------- known materials
+
+/// Hill48 with these r-values at 0, 45 and 90 degrees.
+fn with_lankford(law: [f64; 3], [r0, r45, r90]: [f64; 3]) -> Hill {
+    let (g, h) = (1.0 / (1.0 + r0), r0 / (1.0 + r0));
+    let f = h / r90;
+    let n = (r45 + 0.5) * (f + g);
+    let [y0, k, exponent] = law;
+    let yields = [f + h, f + g, 2.0 * n].map(|sum| y0 / sum.sqrt());
+    Hill::from_values([y0, k, exponent, yields[0], yields[1], yields[2]])
+}
+
+/// Flow curve and r-values close to the fit of 30+45+60 (`raw`, total fields), and those
+/// of the dogbone tests.
+fn known_materials() -> [(&'static str, Hill); 2] {
+    [
+        (
+            "notched",
+            with_lankford([171.8, 476.0, 0.455], [1.22, 1.23, 1.35]),
+        ),
+        (
+            "dogbone",
+            with_lankford([164.0, 459.0, 0.43], [1.89, 1.38, 2.08]),
+        ),
+    ]
+}
+
+/// The strain of a real test, and what its noise is.
+struct Borrowed {
+    name: &'static str,
+    /// Coordinates and F at the prepared steps, less the modes in time which are noise.
+    test: Test,
+    measured: Displacements,
+    /// RMS noise of F which changes between steps, as measured.
+    noise: f64,
+}
+
+fn plane_fit(
+    measured: &Displacements,
+    modes: Modes,
+) -> Result<(DeformationField, ModesFound), Failure> {
+    let options = FitOptions {
+        fit: LocalFit::linear(2.65),
+        modes,
+        trim: None,
+    };
+    Ok(fitted_gradient(measured, &options)?)
+}
+
+impl Borrowed {
+    fn load(name: &'static str) -> Result<Self, Failure> {
+        let folder = root().join(format!("data/dc04/{name}_displacement"));
+        let (measured, force) = read_displacements(&folder, 1)?;
+        let (field, modes) = plane_fit(&measured, Modes::Automatic)?;
+        let noise = modes.noise.ok_or("too few load steps")?;
+        println!(
+            "{name}: {} steps, {} modes kept, noise of F {:.1}e-6",
+            force.len(),
+            modes.kept,
+            1e6 * noise
+        );
+        let area = cell_areas(&field.x, &field.y);
+        Ok(Self {
+            name,
+            test: Test {
+                coords: Coords {
+                    x: field.x,
+                    y: field.y,
+                    area,
+                },
+                // The balanced stress gives the external work.
+                force: Force::from_vec(vec![0.0; force.len()]),
+                deformation: field.deformation,
+                material_angle: 90.0 - pull(name),
+                true_stress: None,
+            },
+            measured,
+            noise,
+        })
+    }
+
+    /// A test of the known material whose rolling direction lies at `sign` times the
+    /// angle of the test, to be fitted with the angle of the test. With a seed, F has the
+    /// noise of white displacement noise after the local fit, as strong as measured.
+    fn synthetic(&self, truth: Hill, sign: f64, seed: Option<u64>) -> Result<Test, Failure> {
+        let test = &self.test;
+        let turned = test
+            .problem()?
+            .with_material_angle(sign * test.material_angle)?;
+        let mut history = StressHistory::for_strain(turned.strain());
+        FastModel::new(ELASTICITY, truth)?.stress_into(turned.strain(), &mut history)?;
+        let mut stress = history.to_time_series(turned.strain());
+        let Elasticity {
+            youngs_modulus,
+            poisson_ratio,
+        } = ELASTICITY;
+        apply_elastic_volume_change(&mut stress, youngs_modulus, poisson_ratio);
+        let mut deformation = test.deformation.clone();
+        if let Some(seed) = seed {
+            let mut random = Random(seed);
+            let mut noise = Displacements {
+                x: self.measured.x.clone(),
+                y: self.measured.y.clone(),
+                steps: self.measured.steps.clone(),
+            };
+            // Small, so that F stays close to one; the fit is linear.
+            for (ux, uy) in &mut noise.steps {
+                for grid in [ux, uy] {
+                    grid.mapv_inplace(|u| u * 0.0 + 1e-4 * random.normal());
+                }
+            }
+            let (field, modes) = plane_fit(&noise, Modes::All)?;
+            let factor = self.noise / modes.noise.ok_or("too few load steps")?;
+            for (step, noise) in
+                (deformation.time_steps.iter_mut()).zip(&field.deformation.time_steps)
+            {
+                step.c11
+                    .zip_mut_with(&noise.c11, |f, n| *f += factor * (n - 1.0));
+                step.c22
+                    .zip_mut_with(&noise.c22, |f, n| *f += factor * (n - 1.0));
+                step.c12.zip_mut_with(&noise.c12, |f, n| *f += factor * n);
+                step.c21.zip_mut_with(&noise.c21, |f, n| *f += factor * n);
+            }
+        }
+        Ok(Test {
+            coords: Coords {
+                x: test.coords.x.clone(),
+                y: test.coords.y.clone(),
+                area: test.coords.area.clone(),
+            },
+            force: Force::from_vec(test.force.values.clone()),
+            deformation,
+            material_angle: test.material_angle,
+            true_stress: Some(stress),
+        })
+    }
+}
+
+/// Errors of a material: largest RMS difference of the flow curves in tension in %, and
+/// largest difference of the r-values, both over every 5 degrees from 0 to 90.
+fn largest_errors(found: Hill, truth: Hill) -> Result<[f64; 2], Failure> {
+    let (found, truth) = (Material::new(found)?, Material::new(truth)?);
+    let strain = grid(0.002, 0.1);
+    let mut worst = [0.0_f64; 2];
+    for angle in (0..=90).step_by(5).map(f64::from) {
+        let curves = differences(
+            &found.tension(angle, &strain),
+            &truth.tension(angle, &strain),
+        );
+        let r = found.criterion.lankford(angle) - truth.criterion.lankford(angle);
+        worst = [worst[0].max(curves[0]), worst[1].max(r.abs())];
+    }
+    Ok(worst)
+}
+
+/// Limits in % and in r within which a fit is true: with exact strain, and with noise.
+const TRUE_EXACT: [f64; 2] = [0.1, 0.01];
+const TRUE_NOISE: [f64; 2] = [3.0, 0.2];
+const SEEDS: [u64; 3] = [101, 102, 103];
+
+/// Known materials on borrowed strain, by the design in `docs/dc04-fixed-fields.md`.
+fn truth(what: &str) -> Result<(), Failure> {
+    let (groups, seeds): (&[&[&str]], Vec<Option<u64>>) = match what {
+        "exact" => (
+            &[
+                &["DN-30-1"],
+                &["DN-45-3"],
+                &["DN-60-1"],
+                &["DN-60-2"],
+                &["DN-30-1", "DN-45-3"],
+                &["DN-30-1", "DN-60-1"],
+                &["DN-45-3", "DN-60-1"],
+                &["DN-30-1", "DN-45-3", "DN-60-1"],
+            ],
+            vec![None],
+        ),
+        "noise" => (
+            &[
+                &["DN-30-1"],
+                &["DN-45-3"],
+                &["DN-60-1"],
+                &["DN-30-1", "DN-45-3"],
+                &["DN-30-1", "DN-60-1"],
+                &["DN-45-3", "DN-60-1"],
+                &["DN-30-1", "DN-45-3", "DN-60-1"],
+            ],
+            SEEDS.map(Some).to_vec(),
+        ),
+        "sign" => (
+            &[
+                &["DN-60-1"],
+                &["DN-45-3", "DN-60-1"],
+                &["DN-30-1", "DN-45-3", "DN-60-1"],
+            ],
+            vec![None, Some(SEEDS[0])],
+        ),
+        _ => return Err("use truth exact, truth noise or truth sign".into()),
+    };
+    let mut names: Vec<&'static str> = groups.iter().flat_map(|g| g.iter().copied()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let borrowed = names
+        .iter()
+        .map(|n| Borrowed::load(n))
+        .collect::<Result<Vec<_>, _>>()?;
+    println!(
+        "\n| Material | Tests | Seed | Fields | Stress error, % | r error | Curves at 0/45/90, mean % | r, 0/45/90 | Best is true | Starts at the best, at a true, converged | False minima | On bounds |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (material, known) in known_materials() {
+        for seed in &seeds {
+            // DN-60 alone leans the other way in the check of the sign.
+            let tests = (borrowed.iter())
+                .map(|b| {
+                    let sign = if what == "sign" && b.name.starts_with("DN-60") {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    // Every test has noise of its own.
+                    let index = names.iter().position(|n| *n == b.name).expect("listed") as u64;
+                    b.synthetic(known, sign, seed.map(|s| 1000 * (index + 1) + s))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            for group in groups {
+                let members: Vec<&Test> = (names.iter().zip(&tests))
+                    .filter(|(n, _)| group.contains(n))
+                    .map(|(_, t)| t)
+                    .collect();
+                for (fields, kind) in [("total", Fields::Total), ("fixed", Fields::Fixed)] {
+                    if seed.is_none() && what == "exact" {
+                        for (test, name) in members.iter().zip(*group) {
+                            let largest = (test.problem()?.evaluate(known)?.residuals.iter())
+                                .fold(0.0_f64, |m, r| m.max(r.abs()));
+                            if largest > 0.01 {
+                                return Err(format!("{name}: {largest} N at the truth").into());
+                            }
+                        }
+                    }
+                    let found = identify(&members, kind)?;
+                    let limits = if seed.is_none() {
+                        TRUE_EXACT
+                    } else {
+                        TRUE_NOISE
+                    };
+                    let within = |p: &Hill| -> Result<bool, Failure> {
+                        let e = largest_errors(*p, known)?;
+                        Ok(e[0] <= limits[0] && e[1] <= limits[1])
+                    };
+                    let [stress, r] = largest_errors(found.params, known)?;
+                    let (mut at_true, mut wrong) = (0, Vec::<Hill>::new());
+                    for end in &found.ends {
+                        if within(end)? {
+                            at_true += 1;
+                        } else if !wrong.iter().any(|w| same(w, end)) {
+                            wrong.push(*end);
+                        }
+                    }
+                    let [ours, reference] = [Material::new(found.params)?, Material::new(known)?];
+                    let strain = grid(0.002, 0.1);
+                    let curves = DIRECTIONS.map(|a| {
+                        let d =
+                            differences(&ours.tension(a, &strain), &reference.tension(a, &strain));
+                        format!("{:+.2}", d[1])
+                    });
+                    println!(
+                        "| {material} | {} | {} | {fields} | {stress:.2} | {r:.3} | {} | {} | {} | {}, {at_true}, {} | {} | {:?} |",
+                        group.join(", "),
+                        seed.map_or("exact".into(), |s| s.to_string()),
+                        curves.join(", "),
+                        DIRECTIONS
+                            .map(|a| format!("{:.2}", ours.criterion.lankford(a)))
+                            .join(", "),
+                        if found.converged > 0 && within(&found.params)? {
+                            "yes"
+                        } else {
+                            "NO"
+                        },
+                        found.same,
+                        found.converged,
+                        wrong.len(),
+                        bounds().active(&found.params),
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One test per angle fitted together with right and wrong material angles.
 fn angles() -> Result<(), Failure> {
     let names = ["DN-30-1", "DN-45-3", "DN-60-1"];
@@ -1166,6 +1632,11 @@ fn main() -> Result<(), Failure> {
             fit(route()?, fields, args.get(3..).unwrap_or_default())
         }
         Some("report") => report(route()?),
-        _ => Err("use export, angles, lean, fit or report; see the top of examples/dc04.rs".into()),
+        Some("edges") => edges(),
+        Some("truth") => truth(args.get(1).map_or("", String::as_str)),
+        _ => Err(
+            "use export, angles, lean, fit, report, edges or truth; see the top of examples/dc04.rs"
+                .into(),
+        ),
     }
 }
