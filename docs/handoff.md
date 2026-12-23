@@ -2,20 +2,18 @@
 
 Where the work stands, for a new session. `AGENTS.md` has the rules and facts, `docs/perf-log.md` all measurements. Delete this file once it is out of date.
 
-## In progress
+## State
 
-A subagent is changing the defaults, on a worktree branch: from displacements to F with the local plane fit (sigma 2.65, no filter in time), and E = 200500 MPa for `full_data`, `full_data_displacement`, `image_clean` and `image_noise1pc`. To do when it reports: rerun the tests, check that explicit old options (`--method gaussian --youngs-modulus 205000`) give the old numbers, merge, push, remove the worktree. If no such merge is in `git log`, look at `git worktree list`.
+Everything is merged and pushed, and nothing is running. Last changes, all on 2026-12-23:
 
-## To record after that merge
+- From displacements to F, the default is the local plane fit (sigma 2.65, no filter in time), and the image datasets use E = 200500 MPa. Results are in `docs/perf-log.md`, "New defaults", with the options that reproduce older tables.
+- The Hill48 fit of `data/dn45` agrees with the published one within 5.1% (perf-log, "Real test at 45 degrees").
 
-**The Hill48 fit of `data/dn45` agrees with the published one.** The data are specimen DN-45-3 of the 2020 paper (`reference/papers`). Our fit was made before we had the paper. Total sensitivity, Ludwik, MPa:
+Known weak spots of the new default:
 
-| | Y0 | K | n | s22 | s33 | s12 |
-|---|---|---|---|---|---|---|
-| Ours | 172.2 | 530.0 | 0.511 | 171.5 | 185.8 | 103.6 |
-| Paper, Table 5 | 174.3 | 504.4 | 0.51 | 176.7 | 190.5 | 106.3 |
-
-The paper also reports that incremental fields work badly on this test and explains why: once the whole region yields, they use little of the data. So `AGENTS.md` ("no fit is established yet") and the perf-log section "Real test at 45 degrees" ("still not established") need correcting. The starting values 164, 459, 0.43 are the dogbone test at 0 degrees.
+- On `fe_hole_notches`, Y0 is 3% low even with exact displacements: sigma 2.65 is too wide for its tight notches.
+- The width rule suggests its minimum, 2.0, on all four displacement datasets, while 2.65 is used. It only sees noise which changes between load steps. Part of issue 18.
+- `cargo clippy --all-targets -- -D warnings` fails on two older lints in `src/constitutive/vm_plasticity.rs`.
 
 ## Decisions by the user, 2026-12-23
 
