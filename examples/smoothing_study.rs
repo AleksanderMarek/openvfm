@@ -12,6 +12,8 @@
 //!   and, after a `/`, how many modes in time to keep: a number or `auto`.
 //! `--unloaded DIR`  displacements of images taken before loading, whose mean is
 //!     subtracted from the NOISY folders. They must share their reference image.
+//! `--trim R0:R1,C0:C1`  rows and columns to identify from, or `none`
+//!     [default: 1:108,1:206, the trim of `data/full_data`].
 //! `--time`  the time of each method on CLEAN instead, minimum and median of 30 runs.
 //!
 //! Prints, with E = 200500 and large deformation,
@@ -89,12 +91,8 @@ impl Method {
     fn run(
         &self,
         measured: &Displacements,
+        trim: Option<Trim>,
     ) -> Result<(Coords, GradientSeries, ModesFound), Box<dyn Error>> {
-        // The trim of `data/full_data`.
-        let trim = Some(Trim {
-            rows: 1..108,
-            cols: 1..206,
-        });
         Ok(match self.space {
             Space::Fit(fit) => {
                 let options = FitOptions {
@@ -117,6 +115,21 @@ impl Method {
             }
         })
     }
+}
+
+fn parse_trim(text: &str) -> Result<Option<Trim>, Box<dyn Error>> {
+    if text == "none" {
+        return Ok(None);
+    }
+    let range = |text: &str| -> Result<std::ops::Range<usize>, Box<dyn Error>> {
+        let (start, end) = text.split_once(':').ok_or("a range is START:END")?;
+        Ok(start.parse()?..end.parse()?)
+    };
+    let (rows, cols) = text.split_once(',').ok_or("--trim needs R0:R1,C0:C1")?;
+    Ok(Some(Trim {
+        rows: range(rows)?,
+        cols: range(cols)?,
+    }))
 }
 
 /// Points within two grid points of one without data.
@@ -176,13 +189,17 @@ fn identify(
     Ok(row)
 }
 
-fn time(methods: &[Method], measured: &Displacements) -> Result<(), Box<dyn Error>> {
+fn time(
+    methods: &[Method],
+    measured: &Displacements,
+    trim: &Option<Trim>,
+) -> Result<(), Box<dyn Error>> {
     println!("method | minimum, ms | median, ms");
     for method in methods {
         let mut times = Vec::with_capacity(RUNS);
         for _ in 0..RUNS {
             let start = Instant::now();
-            std::hint::black_box(method.run(measured)?);
+            std::hint::black_box(method.run(measured, trim.clone())?);
             times.push(1e3 * start.elapsed().as_secs_f64());
         }
         times.sort_by(f64::total_cmp);
@@ -195,12 +212,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut methods = METHODS.to_string();
     let mut unloaded = None;
     let mut only_time = false;
+    // The trim of `data/full_data`.
+    let mut trim = parse_trim("1:108,1:206")?;
     let mut folders = Vec::<PathBuf>::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--method" => methods = args.next().ok_or("--method needs a list")?,
             "--unloaded" => unloaded = Some(args.next().ok_or("--unloaded needs a folder")?),
+            "--trim" => trim = parse_trim(&args.next().ok_or("--trim needs a value")?)?,
             "--time" => only_time = true,
             _ => folders.push(arg.into()),
         }
@@ -220,7 +240,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
     if only_time {
-        return time(&methods, &tests[1].0);
+        return time(&methods, &tests[1].0, &trim);
     }
     if let Some(folder) = unloaded {
         let unloaded = Displacements::from_folder(Path::new(&folder))?;
@@ -229,7 +249,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let (_, exact, _) = Method::parse("g:0")?.run(&tests[0].0)?;
+    let (_, exact, _) = Method::parse("g:0")?.run(&tests[0].0, trim.clone())?;
     let edges = near_edges(&exact.time_steps[0].c11);
     println!(
         "method | data | from exact: all, edges | from clean: all, edges | noise seen, modes \
@@ -238,7 +258,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for method in &methods {
         let mut clean = None;
         for (i, (measured, force)) in tests.iter().enumerate() {
-            let (coords, deformation, modes) = method.run(measured)?;
+            let (coords, deformation, modes) = method.run(measured, trim.clone())?;
             let [all, edge] = difference(&deformation, &exact, &edges);
             let noise = clean.as_ref().map_or("-".to_string(), |clean| {
                 let [all, edge] = difference(&deformation, clean, &edges);
