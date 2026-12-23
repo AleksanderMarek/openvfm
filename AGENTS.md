@@ -44,7 +44,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - `cargo run --release --example view -- <dataset>` writes an HTML page of full-field maps to `target/view/` (options as for identification, see `examples/view.rs`). `src/report.rs` collects and stores the values, `examples/view/template.html` draws them.
 - `reference/papers` holds the user's three papers on the method, with the published DC04 parameters in its `README.md`.
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
-- `reference/matlab` holds the original algorithms: von Mises and Hill48 stress updates, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
+- `reference/matlab` holds the original algorithms (its `README.md` says which file is by another author, with unknown licence): von Mises and Hill48 stress updates, deformation gradient, virtual mesh, sensitivity-based virtual fields, cost function.
 
 ## Formulation decisions
 
