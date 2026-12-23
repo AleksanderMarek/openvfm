@@ -17,7 +17,7 @@ from checks import (
     strip_force,
     yield_stress,
 )
-from report import correlation, fill, read_fit
+from report import correlation, fill, read_fit, without_motion
 
 S = run.read_settings()
 TRUTH = [S["truth"][name] for name in ("y0", "k", "n")]
@@ -35,6 +35,16 @@ def test_settings_can_be_changed_but_not_invented():
     for wrong in ("truth.m=1", "nothing=1", "truth.n=a b"):
         with pytest.raises(SystemExit):
             run.read_settings(changes=[wrong])
+
+
+def test_realistic_settings_change_only_the_images():
+    real = run.read_settings(realistic=True)
+    assert real["images"].pop("look") == "realistic"
+    assert real["noise"].pop("vibration") > 0 and real["noise"]["b"] > S["noise"]["b"]
+    assert real["images"] == S["images"] and real["tolerances"] == S["tolerances"]
+    assert "look" not in S["images"] and "vibration" not in S["noise"]
+    small = run.read_settings(quick=True, realistic=True)
+    assert small["noise"]["seeds"] == [1] and small["images"]["look"] == "realistic"
 
 
 def test_second_stress_update_in_uniaxial_tension_with_rotation():
@@ -83,6 +93,13 @@ def test_outline_and_section_force_of_a_homogeneous_state():
     _, forces = section_forces(S, x, y, f, stress)
     volume = np.exp((1 - 2 * NU) / E * 200)
     assert np.allclose(forces, volume * 200 / 1.05 * (right - left) * 1.5)
+
+
+def test_scatter_without_motion():
+    x, y = (v.ravel() for v in np.mgrid[0:9:40j, 0:7:30j])
+    noise = np.random.default_rng(1).normal(size=(4, 3, x.size))
+    moved = noise + 5 + 2 * x - y
+    assert np.allclose(without_motion(moved, x, y), 1, atol=0.03)
 
 
 def test_numbers_in_the_template():

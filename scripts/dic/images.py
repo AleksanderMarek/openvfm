@@ -30,7 +30,8 @@ import cv2
 import numpy as np
 
 from fe_displacements import MM_PER_PIXEL, affine_to_image, nodes
-from render import Pattern, render, speckle_pattern
+from look import add_options, read_options
+from render import Pattern, look_pattern, render
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "fe"))
 from fe import Located, Mesh, read_results, write_grid
@@ -112,12 +113,6 @@ def main() -> None:
         "--size", type=int, nargs=2, default=(2452, 2056), help="for --matchid"
     )
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument(
-        "--speckle", type=float, default=5.0, help="size of speckles, pixels"
-    )
-    parser.add_argument(
-        "--levels", type=float, nargs=2, default=(40.0, 200.0), help="black, white"
-    )
     parser.add_argument("--seed", type=int, default=1, help="of the pattern")
     parser.add_argument(
         "--texels", type=int, default=2, help="of the pattern per pixel, along a side"
@@ -129,16 +124,12 @@ def main() -> None:
         help="per pixel, along a side; at least --texels",
     )
     parser.add_argument(
-        "--blur",
-        type=float,
-        default=0.5,
-        help="of the lens, standard deviation in pixels",
-    )
-    parser.add_argument(
         "--background", type=float, default=0.0, help="grey level around the specimen"
     )
     parser.add_argument("--threads", type=int, default=4)
+    add_options(parser)
     args = parser.parse_args()
+    look = read_options(args)
     if args.samples < args.texels:
         parser.error("fewer samples than texels per pixel make displacements noisy")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -228,9 +219,7 @@ def main() -> None:
         (args.output / "setup.json").write_text(json.dumps(setup, indent=1) + "\n")
 
     start = time.monotonic()
-    pattern = speckle_pattern(
-        model.mesh.nodes, args.speckle, args.texels, args.levels, args.seed
-    )
+    pattern = look_pattern(model.mesh.nodes, look, args.texels, args.seed)
     print(
         f"pattern of {pattern.texture.shape} texels, {time.monotonic() - start:.1f} s"
     )
@@ -240,7 +229,7 @@ def main() -> None:
     seconds = 0.0
     for low in range(0, len(displacements), BATCH):
         start = time.monotonic()
-        images = draw(displacements[low : low + BATCH], pattern, args.blur)
+        images = look.lit(draw(displacements[low : low + BATCH], pattern, look.blur))
         seconds += time.monotonic() - start
         for t, image in enumerate(images, start=low):
             grey = np.clip(np.rint(256 * image), 0, 65535).astype(np.uint16)

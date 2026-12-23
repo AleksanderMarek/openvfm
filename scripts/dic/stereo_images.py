@@ -26,7 +26,8 @@ from scipy.spatial.transform import Rotation
 
 from fe_displacements import MM_PER_PIXEL
 from images import MARGIN, STEP, from_calculix
-from render import Pattern, speckle_pattern
+from look import add_options, read_options
+from render import Pattern, look_pattern
 from stereo import Marks, Rig, Target, calib, level, render, target_images, write_setup
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "fe"))
@@ -98,12 +99,13 @@ def main() -> None:
     parser.add_argument("--poses", type=int, default=24, help="of the target")
     parser.add_argument("--seed", type=int, default=1, help="of pattern and poses")
     parser.add_argument("--samples", type=int, default=4)
-    parser.add_argument("--blur", type=float, default=0.5)
     parser.add_argument(
         "--background", type=float, default=0.0, help="grey level around the specimen"
     )
     parser.add_argument("--threads", type=int, default=3)
+    add_options(parser)
     args = parser.parse_args()
+    look = read_options(args)
     args.output.mkdir(parents=True, exist_ok=True)
 
     model, force, _ = from_calculix(args.calculix, args.roi, args.scale, args.margin)
@@ -174,11 +176,12 @@ def main() -> None:
                 cv2.imwrite(str(args.output / f"{name}{camera}_{t:02d}.tiff"), grey)
 
     start = time.monotonic()
-    store(
-        target_images(rig, Target(), args.poses, args.seed, args.threads), "target", 0
+    plates = target_images(
+        rig, Target(), args.poses, args.seed, args.threads, look.blur
     )
+    store(look.lit(plates), "target", 0)
     print(f"target in {args.poses} poses, {time.monotonic() - start:.0f} s", flush=True)
-    pattern = speckle_pattern(mesh.nodes, seed=args.seed)
+    pattern = look_pattern(mesh.nodes, look, seed=args.seed)
     moved = np.concatenate([still, moved])
     seconds = 0.0
     for low in range(0, len(moved), BATCH):
@@ -187,12 +190,12 @@ def main() -> None:
             moved[low : low + BATCH],
             pattern,
             samples=args.samples,
-            blur=args.blur,
+            blur=look.blur,
             background=args.background,
             threads=args.threads,
         )
         seconds += time.monotonic() - start
-        store(images, "cam", low)
+        store(look.lit(images), "cam", low)
         print(f"{low + images.shape[1]} of {len(moved)} pairs", flush=True)
     print(f"{valid.sum()} points, {seconds / len(moved):.2f} s per pair to render")
 

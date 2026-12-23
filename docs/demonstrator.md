@@ -11,7 +11,9 @@ A notched steel sheet is pulled in an FE model whose flow curve we know. Two vir
 | Stereo DIC, no noise | 1.53 | 0.76 | 1.5 |
 | Stereo DIC, camera noise, worst of 3 | 1.34 | 0.73 | 2 |
 
-*Largest error of the flow curve, in %, between a plastic strain of 0.001 and 0.098, the strain which 99% of the points stay below at the end. The tolerances were in git before the first identification.*
+**The images of this page are cleaner than real ones.** With images like real photographs the noise of DIC doubles, and the worst errors are 1.8% (uniform) and 0.8% (total), see [section 10](#10-realistic-images).
+
+*The table gives the largest error of the flow curve, in %, between a plastic strain of 0.001 and 0.098, the strain which 99% of the points stay below at the end. The tolerances were in git before the first identification.*
 
 ![Error of the flow curve at every stage](demonstrator/stages.png)
 
@@ -21,7 +23,7 @@ A notched steel sheet is pulled in an FE model whose flow curve we know. Two vir
 - The same smoothing puts the uniform field at 1.63% with exact displacements (1% allowed) and 1.53% with images without noise (1.5% allowed) ([5](#5-identification)).
 - Of three deliberate faults, all spoil the result as they should, but two of them not by the amount predicted ([6](#6-checks-that-must-fail)).
 
-[Run it](#run-it-yourself) · [1 Specimen and FE](#1-specimen-and-fe) · [2 Images](#2-images) · [3 Stereo DIC](#3-calibration-and-stereo-dic) · [4 Strain](#4-strain) · [5 Identification](#5-identification) · [6 Checks that must fail](#6-checks-that-must-fail) · [7 All tolerances](#7-all-tolerances) · [8 What this does not show](#8-what-this-does-not-show) · [9 Try to break it](#9-try-to-break-it)
+[Run it](#run-it-yourself) · [1 Specimen and FE](#1-specimen-and-fe) · [2 Images](#2-images) · [3 Stereo DIC](#3-calibration-and-stereo-dic) · [4 Strain](#4-strain) · [5 Identification](#5-identification) · [6 Checks that must fail](#6-checks-that-must-fail) · [7 All tolerances](#7-all-tolerances) · [8 What this does not show](#8-what-this-does-not-show) · [9 Try to break it](#9-try-to-break-it) · [10 Realistic images](#10-realistic-images)
 
 ## Run it yourself
 
@@ -31,6 +33,7 @@ It needs no data from the author, only the [setup in the README](../README.md#pr
 export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
 uv run --project scripts/demonstrator scripts/demonstrator/run.py            # 9 minutes
 uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick    # a small version, about 3 minutes
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic    # section 10, 17 minutes
 ```
 
 The command writes every number, table and figure on this page. Files go to `data/demonstrator/`. A stage is skipped if nothing changed that it depends on; `--from STAGE` and `--force` run it anyway. Minutes per stage in this run, 6 threads on a laptop (i5-1135G7): fe 3.2, images 1.3, dic 4.3, vfm 0.6. A second run of everything, from an empty folder, moved no flow curve by more than 0.016% (tolerance 0.1%: met), no parameter by more than 0.101% and the largest force by 0.00008%.
@@ -267,7 +270,7 @@ A program which always answers 174, 504 and 0.51 would pass everything above. So
 ## 8 What this does not show
 
 - **A real calibration**: no lens distortion, no depth of field, a perfect plate.
-- **Real images**: no uneven light, reflections, speckles that crack, vibration, or blur by motion. The noise has the size of a real camera, but it is independent in every pixel.
+- **Real images**: sections 1 to 7 have even light, sharp black and white speckles and no vibration, and less than half the DIC noise of a real test. [Section 10](#10-realistic-images) mends most of that. Still missing there: reflections, speckles that crack, blur by motion, air which moves between camera and specimen, and light which fades towards the edges of the specimen.
 - **A real material**: the law which is fitted is the law which made the data. With real steel the law is wrong too, and the residual cannot show by how much the flow curve is.
 - **Anisotropy, rate, kinematic hardening**: none here. The range of stress states is narrow, see section 1.
 - **3D effects**: FE is plane stress. At a notch in a sheet 1.5 mm thick, stress through the thickness is not zero.
@@ -295,3 +298,46 @@ To fit one of the data sets directly, or to spoil a file by hand first:
 cargo run --release -- data/demonstrator/dic/noise1 --hardening ludwik --fields total \
     --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3
 ```
+
+## 10 Realistic images
+
+![Ideal and realistic images](demonstrator/realistic.png)
+
+**Look for**: real grey levels have one hump, not two, and real noise is about twice as strong. Blue is measured on photographs of a speckled DC04 specimen, taken by the author's two cameras in 2018.
+
+`run.py --realistic` repeats the whole test with such images: darker and softer, with ragged and uneven speckles, light which changes by a quarter from the middle of the image to its lower side, the noise measured on those photographs, and a vibration of 0.02 pixels. Specimen, solver settings and tolerances are the same.
+
+**Are they realistic?** DIC was run on 10 real images of a specimen at rest, and on 10 virtual ones. The virtual images give 83 to 91% of the real scatter for two cameras and two directions; 80 to 120% was allowed, written down before. Those of sections 1 to 7 would give 43 to 48%. So realistic images are still a little too good, mostly near the outline of the specimen, where the ratio is 68 to 81%.
+
+|  | Ideal images | Realistic images |
+| --- | --- | --- |
+| DIC, at rest, noise, U, pixels RMS | 0.0048 | 0.0093 |
+| DIC, at rest, noise, V, pixels RMS | 0.0049 | 0.0093 |
+| DIC, at rest, noise, W, pixels RMS | 0.0271 | 0.0523 |
+| DIC, under load, no noise, U, pixels RMS | 0.0021 | 0.0032 |
+| DIC, under load, no noise, V, pixels RMS | 0.0021 | 0.0034 |
+| DIC, under load, no noise, W, pixels RMS | 0.0054 | 0.0085 |
+| DIC, under load, noise, worst seed, U, pixels RMS | 0.0052 | 0.0097 |
+| DIC, under load, noise, worst seed, V, pixels RMS | 0.0053 | 0.0099 |
+| DIC, under load, noise, worst seed, W, pixels RMS | 0.0271 | 0.0528 |
+| Strain 22, all points, 1e-6 RMS | 716 | 720 |
+| Strain 22, 1.3 mm from the outline, 1e-6 RMS | 199 | 199 |
+| Change of F between load steps by noise, 1e-6 | 26 | 47 |
+| Flow curve, uniform, no noise, % | 1.53 | 1.60 |
+| **Flow curve, uniform, noise, worst seed, %** | 1.34 | 1.83 |
+| Flow curve, uniform, noise, less unloaded, worst seed, % | 1.50 | 1.44 |
+| Flow curves of different seeds, uniform, % | 0.17 | 0.78 |
+| Flow curve, total, no noise, % | 0.76 | 0.71 |
+| **Flow curve, total, noise, worst seed, %** | 0.73 | 0.77 |
+| Flow curve, total, noise, less unloaded, worst seed, % | 0.74 | 0.66 |
+| Flow curves of different seeds, total, % | 0.07 | 0.52 |
+| Tolerances met | 21 of 24 | 16 of 24 |
+
+*Scatter of DIC is given without even motion, tilt and stretch of the whole sheet, because vibration moves the sheet but does not strain it. "Less unloaded" subtracts the mean of 10 unloaded images.*
+
+- **The flow curve gets worse, but not by much**: 1.8% and 0.8% at worst, with twice the noise. Smoothing near the outline is still the largest error, and it is the same as before.
+- **Repeated tests now differ**: by 0.8% and 0.5%, where it was 0.2% and 0.1%. Three seeds are few, so take these as a rough size.
+- **16 of 24 tolerances are met**, not 21. The new misses are the scatter of DIC, with and without noise, and the spread of the seeds. The tolerances were made for ideal images and stay as they were.
+- **A wrong hardening law is harder to notice.** The residual of the uniform field is 18 to 28 N instead of 4 to 5 N, and linear hardening leaves only 2.2 times as much, not 13 times.
+- **That residual comes from vibration, not from noise.** Without vibration it is 6 to 7 N, and the errors of the curve are about the same (1.0 to 1.5% and 0.6 to 0.9%). If one camera moves by 0.03 pixels against the other, the sheet seems nearer by 0.0016 mm, which looks like an even strain of 5e-6, or 1 MPa in the elastic range. This run overstates it: its two cameras shake independently, while in the photographs most of the motion is common to both, and the part which matters is half as large.
+

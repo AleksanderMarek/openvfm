@@ -11,6 +11,8 @@ import numpy as np
 import riley
 from speckle import SpeckleImage
 
+from look import Look, printed
+
 MESH_TYPES = {
     4: (riley.EElemType.QUAD4, riley.MeshType.quad4),
     8: (riley.EElemType.QUAD8, riley.MeshType.quad8),
@@ -33,6 +35,13 @@ class Pattern:
         return (nodes - [self.x0, self.y0]) * self.texels / last
 
 
+def _cover(nodes: np.ndarray, texels: int) -> tuple[np.ndarray, np.ndarray]:
+    """First pixel, and columns and rows, of a pattern which covers the nodes."""
+    margin = 3  # texels, for the interpolation at the edges
+    low = np.floor(nodes.min(0)) - margin
+    return low, np.ceil((nodes.max(0) - low + margin) * texels).astype(int)
+
+
 def speckle_pattern(
     nodes: np.ndarray,
     speckle: float = 5.0,
@@ -41,15 +50,23 @@ def speckle_pattern(
     seed: int = 1,
 ) -> Pattern:
     """Black and white speckles of `speckle` pixels which cover the nodes."""
-    margin = 3  # texels, for the interpolation at the edges
-    low = np.floor(nodes.min(0)) - margin
-    size = np.ceil((nodes.max(0) - low + margin) * texels).astype(int)
+    low, size = _cover(nodes, texels)
     image = SpeckleImage(
         tuple(size), speckle * texels, binary_low=0.0, binary_high=1.0, seed=seed
     )
     white = image.gen_pattern() > 0
     texture = np.where(white, np.uint8(round(levels[1])), np.uint8(round(levels[0])))
     return Pattern(texture, *low, texels)
+
+
+def look_pattern(
+    nodes: np.ndarray, look: Look, texels: int = 2, seed: int = 1
+) -> Pattern:
+    """The pattern of a specimen with this look, without blur and light."""
+    if not look.printed:
+        return speckle_pattern(nodes, look.speckle, texels, look.levels, seed)
+    low, size = _cover(nodes, texels)
+    return Pattern(printed(tuple(size[::-1]), texels, look, seed), *low, texels)
 
 
 def facing_camera(nodes: np.ndarray, elements: np.ndarray) -> np.ndarray:
