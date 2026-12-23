@@ -19,6 +19,7 @@ use crate::models::{StrainInput, Stress};
 pub mod hardening;
 pub mod hill_plasticity;
 pub mod vm_plasticity;
+pub mod yld2000;
 
 /// Trait defining the interface for constitutive models.
 ///

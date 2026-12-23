@@ -40,7 +40,7 @@ pub(crate) const SQRT_3: f64 = 1.732_050_807_568_877_2;
 const NP: usize = 2;
 
 /// Most parameters of any material.
-pub(crate) const MAX_PARAMS: usize = 6;
+pub(crate) const MAX_PARAMS: usize = 11;
 
 /// Stop when the last Newton step changed the stress by less than this fraction.
 /// A step leaves at most 0.07 of its square (curvature of the function solved),

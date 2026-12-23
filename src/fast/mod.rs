@@ -73,6 +73,7 @@ mod parameters;
 mod prepare;
 mod sensitivity;
 pub(crate) mod simd;
+mod yld2000;
 
 pub use crate::constitutive::hill_plasticity::YieldStresses;
 pub use identify::{Evaluation, Fit, LmOptions, Problem, identify_tests};
@@ -86,6 +87,7 @@ pub use sensitivity::{
     identify_tests_with_sensitivity,
 };
 pub use simd::Backend;
+pub use yld2000::{Yld2000Law, Yld2000Params, Yld2000Rolling};
 
 use crate::vfs::MeshError;
 use kernel::{PlasticStrainTask, StressTask, WorkTask};
@@ -109,9 +111,13 @@ pub enum FastError {
     InvalidHardening(&'static str),
     /// The yield stresses of Hill48 must be positive and finite.
     InvalidYieldStress,
+    /// The parameters of Yld2000-2D must be positive and finite.
+    InvalidAlphas,
     /// The Hill48 yield surface is not closed.
     NotConvex,
     InvalidOption(&'static str),
+    /// The return mapping failed at some point, or the strain was out of range.
+    NotConverged,
     /// The virtual mesh could not be built.
     Mesh(MeshError),
 }
@@ -126,11 +132,13 @@ impl std::fmt::Display for FastError {
             Self::InvalidParameters => write!(f, "Y0 must be positive and H non-negative"),
             Self::InvalidHardening(what) | Self::InvalidOption(what) => f.write_str(what),
             Self::InvalidYieldStress => write!(f, "yield stresses must be positive"),
+            Self::InvalidAlphas => write!(f, "Yld2000-2D parameters must be positive"),
             Self::NotConvex => write!(
                 f,
                 "the yield surface is not convex: \
                  |1/s11 - 1/s22| < 1/s33 < 1/s11 + 1/s22 does not hold"
             ),
+            Self::NotConverged => write!(f, "the return mapping did not converge"),
             Self::Mesh(error) => write!(f, "{error}"),
         }
     }
@@ -270,19 +278,14 @@ impl<M: Parameters> FastModel<M> {
         } else {
             self.accumulate::<true, false>(strain, fields)?
         };
-        let mut derivatives = self.params.values();
         Ok(sums
             .chunks_exact(Self::NSUM)
-            .map(|s| {
-                derivatives.as_mut().copy_from_slice(&s[1..]);
-                self.params.chain(&mut derivatives);
-                (s[0], derivatives)
-            })
+            .map(|s| (s[0], self.params.reduce(&s[1..])))
             .unzip())
     }
 
     /// Sums per time step and field: work, and its derivatives.
-    const NSUM: usize = 1 + M::NAMES.len();
+    const NSUM: usize = 1 + M::KERNEL_DERIVATIVES;
 
     fn accumulate<const JAC: bool, const VOL: bool>(
         &self,
@@ -326,6 +329,9 @@ impl<M: Parameters> FastModel<M> {
             for (t, p) in total.iter_mut().zip(part) {
                 *t += p;
             }
+        }
+        if total.iter().any(|v| v.is_nan()) {
+            return Err(FastError::NotConverged);
         }
         Ok(total)
     }

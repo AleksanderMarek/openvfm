@@ -147,6 +147,10 @@ fn exp<S: Exponent>(x: S) -> S {
 pub(crate) struct Portable([f64; 4]);
 
 impl Portable {
+    pub(super) fn first(self) -> f64 {
+        self.0[0]
+    }
+
     #[inline(always)]
     fn zip(self, b: Self, f: impl Fn(f64, f64) -> f64) -> Self {
         Self(std::array::from_fn(|i| f(self.0[i], b.0[i])))
