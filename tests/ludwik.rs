@@ -849,6 +849,8 @@ fn minimum_and_median(times: &mut [f64]) -> String {
     format!("{:.2} / {:.2}", times[0], times[times.len() / 2])
 }
 
+type Timed<'a> = dyn Fn() -> [Vec<f64>; 4] + Sync + 'a;
+
 /// Stress, then work and Jacobian for small strain and large deformation, then an update
 /// of the total sensitivity fields for large deformation.
 fn kernel_times<M: Parameters>(params: M, data: &Data) -> [Vec<f64>; 4] {
@@ -890,7 +892,7 @@ fn study_timings() {
     };
     let load = || std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
     println!("load average before: {}", load());
-    let kernels: [(&str, &(dyn Fn() -> [Vec<f64>; 4] + Sync)); 4] = [
+    let kernels: [(&str, &Timed); 4] = [
         ("von Mises, linear", &|| kernel_times(linear, &data)),
         ("von Mises, Ludwik", &|| kernel_times(TRUTH, &data)),
         ("von Mises, Swift", &|| kernel_times(SWIFT, &data)),

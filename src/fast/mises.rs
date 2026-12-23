@@ -8,8 +8,8 @@
 //! isotropic case with two terms instead of three, no change of variables and no
 //! derivatives with respect to the shape of the yield surface.
 //!
-//! Linear hardening keeps its own kernel, which is faster: there the terms `q + k x` are
-//! linear in `x`, so slopes and powers need not be carried along.
+//! Linear hardening keeps its own kernel, which is about 15% faster than this one with
+//! that law (`docs/perf-log.md`).
 
 use super::Elasticity;
 use super::hardening::{End, LawVectors, MAX_LAW, Path};

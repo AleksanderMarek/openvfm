@@ -115,7 +115,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 - `noise_study` and `perturbation_study` need `exact_linear`; `paper_2017` also `paper_2017_linear`.
 - `--help` and `cargo doc` need no data.
 
-`cargo test --release` needs `exact_linear`, `full_data` and `full_data_displacement`. Without `data/`, the tests which use them **fail** (they are not skipped), about 70 of 165.
+`cargo test --release` needs `exact_linear`, `full_data` and `full_data_displacement`. Without `data/`, the tests which use them **fail** (they are not skipped), about 70 of 190.
 
 ### A first result without the author's data
 
