@@ -247,7 +247,7 @@ impl VMPlasticity {
         previous_peeq: f64,
     ) -> ((f64, f64, f64), f64) {
         const TOL: f64 = 1e-6; // Tolerance for convergence
-        const MAX_ITER: usize = 50; // Maximum iterations
+        const MAX_ITER: usize = 200; // Maximum iterations
 
         let (s11_trial, s22_trial, s12_trial) = stress_trial;
         let e = self.youngs_modulus;
@@ -263,6 +263,10 @@ impl VMPlasticity {
         // Initialize plastic multiplier
         let mut dlambda = 0.0;
         let mut peeq = previous_peeq;
+        // f falls from positive to negative at the solution, so its sign gives bounds.
+        // Newton leaves them only where the slope of the hardening law is infinite or
+        // nearly so: Ludwik hardening at first yield.
+        let (mut low, mut high) = (0.0_f64, f64::INFINITY);
 
         // Newton-Raphson iteration
         for _iter in 0..MAX_ITER {
@@ -320,9 +324,18 @@ impl VMPlasticity {
             // Compute derivative of yield function: df/dλ = 0.5*dksi/dλ - (1/3)*Hbar
             let df_dlam = 0.5 * dksi_dlam - (1.0 / 3.0) * hbar;
 
+            if f > 0.0 {
+                low = dlambda;
+            } else {
+                high = dlambda;
+            }
+
             // Update plastic multiplier using Newton-Raphson
             if df_dlam.abs() > 1e-12 {
                 dlambda -= f / df_dlam;
+                if high.is_finite() && !(dlambda > low && dlambda < high) {
+                    dlambda = 0.5 * (low + high);
+                }
                 dlambda = dlambda.max(0.0); // Ensure non-negative
             } else {
                 // Derivative too small, use bisection or small step

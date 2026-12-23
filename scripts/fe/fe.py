@@ -6,6 +6,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator
@@ -36,6 +37,60 @@ class Material:
         return (
             f"*MATERIAL, NAME=SPECIMEN\n*ELASTIC\n{self.e}, {self.nu}\n"
             f"*PLASTIC\n{self.y0}, 0.\n{self.y0 + self.h * last}, {last}\n"
+        )
+
+
+@dataclass
+class Ludwik:
+    """Von Mises with Ludwik hardening Y = y0 + k ep^n, stresses in MPa, 0 < n <= 1. The default is DC04 steel. As in `Material`, in true stress and logarithmic plastic
+    strain."""
+
+    e: float = 200000.0
+    nu: float = 0.3
+    y0: float = 174.0
+    k: float = 504.0
+    n: float = 0.51
+
+    # Of the table: MPa, and a strain beyond any in a test. Past it Y is constant.
+    TOLERANCE: ClassVar[float] = 0.01
+    LAST: ClassVar[float] = 2.0
+
+    def __post_init__(self):
+        if not (self.y0 > 0 and self.k > 0 and 0 < self.n <= 1):
+            raise ValueError("Ludwik hardening needs y0 > 0, k > 0 and 0 < n <= 1")
+
+    def yield_stress(self, strain: np.ndarray) -> np.ndarray:
+        return self.y0 + self.k * np.asarray(strain) ** self.n
+
+    def table(self) -> np.ndarray:
+        """Rows (yield stress, plastic strain), with straight lines between them at most
+        `TOLERANCE` below the law. The points are at LAST (i / count)^(2 / n), which
+        gives all lines about the same error and is dense at zero, where the slope is
+        infinite."""
+        largest = self.k * self.LAST**self.n * (1 - self.n) / (2 * self.n)
+        count = max(1, int(np.ceil(np.sqrt(largest / self.TOLERANCE))))
+        while True:
+            strain = self.LAST * (np.arange(count + 1) / count) ** (2 / self.n)
+            table = np.stack([self.yield_stress(strain), strain], 1)
+            if self.table_error(table) <= self.TOLERANCE:
+                return table
+            count += count // 8 + 1
+
+    def table_error(self, table: np.ndarray) -> float:
+        """Largest distance in MPa of the law from the lines of a table, exact. The
+        law is concave, so it lies above them."""
+        if self.n == 1:
+            return 0.0
+        (y, x), (y_next, x_next) = table[:-1].T, table[1:].T
+        slope = (y_next - y) / (x_next - x)
+        # Where the law is parallel to the line.
+        at = (slope / (self.k * self.n)) ** (1 / (self.n - 1))
+        return float((self.yield_stress(at) - y - slope * (at - x)).max())
+
+    def cards(self) -> str:
+        rows = "".join(f"{y:.12g}, {x:.10g}\n" for y, x in self.table())
+        return (
+            f"*MATERIAL, NAME=SPECIMEN\n*ELASTIC\n{self.e}, {self.nu}\n*PLASTIC\n{rows}"
         )
 
 
@@ -128,7 +183,7 @@ def write_input(
     mesh: Mesh,
     element: str,
     thickness: float,
-    material: Material | UserMaterial,
+    material: Material | Ludwik | UserMaterial,
     displacements: np.ndarray,
     stress: bool = False,
     substeps: int = 1,
@@ -193,7 +248,7 @@ def solve(
     mesh: Mesh,
     element: str,
     thickness: float,
-    material: Material | UserMaterial,
+    material: Material | Ludwik | UserMaterial,
     displacements,
     folder: Path,
     stress: bool = False,

@@ -8,6 +8,8 @@
 stress and areas. Rows run along +Y, so in a picture with row 0 at the top, Y points
 down, as in the DIC data. The origin is the centre of the sheet.
 
+`model.json` in every folder records the shape, the hardening law and its parameters.
+
 A shape is a rectangular sheet, pulled along Y at both ends, less ellipses: holes, or
 notches if they cross its edge. `--width`, `--height`, `--cut` and `--roi` replace those
 of the named shape.
@@ -16,11 +18,20 @@ of the named shape.
 import argparse
 import json
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 import numpy as np
-from fe import ELEMENTS, Located, Material, Mesh, read_results, solve, write_grid
+from fe import (
+    ELEMENTS,
+    Located,
+    Ludwik,
+    Material,
+    Mesh,
+    read_results,
+    solve,
+    write_grid,
+)
 from mesh import Cut, Sheet, mesh
 
 
@@ -97,6 +108,31 @@ def polar(f: np.ndarray) -> np.ndarray:
     return np.einsum("...ik,...k,...jk->...ij", vectors, 0.5 * np.log(values), vectors)
 
 
+# The hardening laws, by name, and all their parameters.
+LAWS = {"linear": Material, "ludwik": Ludwik}
+PARAMETERS = {
+    "e": "Young's modulus, MPa",
+    "nu": "Poisson's ratio",
+    "y0": "initial yield stress, MPa",
+    "h": "linear: hardening modulus, MPa",
+    "k": "Ludwik: K, MPa",
+    "n": "Ludwik: exponent, above 0 and at most 1",
+}
+
+
+def material_of(law: str, given: dict[str, float | None]) -> Material | Ludwik:
+    """With the default of the law for what is None."""
+    values = {name: value for name, value in given.items() if value is not None}
+    unknown = [f"--{name}" for name in values if name not in names_of(LAWS[law])]
+    if unknown:
+        raise ValueError(f"{', '.join(unknown)} is not for {law} hardening")
+    return LAWS[law](**values)
+
+
+def names_of(law: type) -> list[str]:
+    return [field.name for field in fields(law)]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -145,9 +181,20 @@ def main() -> None:
         "--clamped", action="store_true", help="hold both ends along X too"
     )
     parser.add_argument("--thickness", type=float, default=1.5)
-    for name, unit in (("e", "MPa"), ("nu", "-"), ("y0", "MPa"), ("h", "MPa")):
+    parser.add_argument(
+        "--hardening",
+        choices=LAWS,
+        default="linear",
+        help="Y = Y0 + H p, or ludwik, Y = Y0 + K p^n [default: linear]",
+    )
+    for name, what in PARAMETERS.items():
+        defaults = [
+            f"{getattr(kind, name):g} for {law}"
+            for law, kind in LAWS.items()
+            if name in names_of(kind)
+        ]
         parser.add_argument(
-            f"--{name}", type=float, default=getattr(Material, name), help=unit
+            f"--{name}", type=float, help=f"{what} [default: {', '.join(defaults)}]"
         )
     parser.add_argument("--size", type=float, default=0.6, help="of elements, mm")
     parser.add_argument(
@@ -181,6 +228,12 @@ def main() -> None:
         )
     else:
         steps = np.arange(1, args.steps + 1) / args.steps
+        try:
+            material = material_of(
+                args.hardening, {name: getattr(args, name) for name in PARAMETERS}
+            )
+        except ValueError as error:
+            parser.error(str(error))
         settings = {
             "sheet": {
                 "width": args.width or shape.sheet.width,
@@ -188,7 +241,7 @@ def main() -> None:
                 "cuts": [asdict(cut) for cut in args.cut or shape.sheet.cuts],
             },
             "thickness": args.thickness,
-            "material": asdict(Material(args.e, args.nu, args.y0, args.h)),
+            "material": {"hardening": args.hardening, **asdict(material)},
             "element": args.element,
             "size": args.size,
             "size_at_cuts": args.size_at_cuts,
@@ -206,7 +259,7 @@ def main() -> None:
                 model,
                 args.element,
                 args.thickness,
-                Material(**settings["material"]),
+                material,
                 settings["pull"],
                 args.work or Path(temporary),
                 stress=args.exact is not None,

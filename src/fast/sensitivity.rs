@@ -601,6 +601,7 @@ impl<M: Parameters> SensitivityFields<M> {
     fn moments(&self, problem: &Problem, params: M) -> Result<Vec<Moments>, FastError> {
         match Self::NP {
             2 => self.moments_of::<3>(problem, params),
+            3 => self.moments_of::<4>(problem, params),
             5 => self.moments_of::<6>(problem, params),
             6 => self.moments_of::<7>(problem, params),
             9 => self.moments_of::<10>(problem, params),

@@ -798,7 +798,7 @@ The notched specimen behind `full_data`: mesh, grips and thickness of the Abaqus
 
 - Rounding of the Abaqus coordinates to six digits accounts for 0.020 and 0.024 of the RMS (step 0), so up to step 10 the last row agrees within it. The last displacement is 0.5 mm.
 - **CalculiX has no true plane stress or shell element.** It makes a layer of solids whose thickness strain varies in the plane. In a sheet as thick as its strain gradients are long, that should take shear through the thickness and stiffen it, and the thin model indeed comes closer to Abaqus. Four-node elements stay 0.6 to 0.8% too stiff even so, and splitting CPS4R at the real thickness hardly helps. That part is not explained. CPS4R at 0.015 mm is useless (+14%), probably from its hourglass stiffness.
-- The remaining 0.06% is hardening in Kirchhoff stress in CalculiX: J - 1 = 0.4 (s11 + s22) / E, 0.06% at 300 MPa. A single element shows the same against the analytical solution.
+- The remaining 0.06% is not explained. This text said that CalculiX hardens in Kirchhoff stress, but it does not: see "Ludwik hardening". J - 1 = 0.4 (s11 + s22) / E is 0.06% at 300 MPa, so a shell which takes its thickness from constant volume, without J, would give this difference. That is not checked.
 - The rounding also limits the "exact" displacements of the first specimen: without smoothing they have 27e-6 of noise in F, those from CalculiX 3e-6.
 
 ### Second specimen

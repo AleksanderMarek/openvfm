@@ -24,7 +24,14 @@ const MATERIAL: [&str; 6] = [
 struct Folder(PathBuf);
 
 impl Folder {
+    /// With linear hardening.
     fn new(name: &str) -> Self {
+        let stresses = [100.0, 200.0, 260.0, 280.0, 300.0, 320.0];
+        Self::with(name, &stresses, |stress| f64::max(stress - Y0, 0.0) / H)
+    }
+
+    /// `plastic` is the plastic strain at a stress.
+    fn with(name: &str, stresses: &[f64], plastic: impl Fn(f64) -> f64) -> Self {
         let dir = std::env::temp_dir().join(format!("vfm_cli_{}_{name}", std::process::id()));
         for sub in ["Ux", "Uy"] {
             fs::create_dir_all(dir.join(sub)).unwrap();
@@ -46,11 +53,8 @@ impl Folder {
         grid(dir.join("Y.csv"), &|_, y| y);
 
         let mut force = String::new();
-        for (t, stress) in [100.0, 200.0, 260.0, 280.0, 300.0, 320.0]
-            .into_iter()
-            .enumerate()
-        {
-            let plastic = f64::max(stress - Y0, 0.0) / H;
+        for (t, &stress) in stresses.iter().enumerate() {
+            let plastic = plastic(stress);
             let across = (-NU * stress / E - 0.5 * plastic).exp();
             let along = (stress / E + plastic).exp();
             grid(dir.join(format!("Ux/{t}.csv")), &|x, _| (across - 1.0) * x);
@@ -417,5 +421,193 @@ fn image_data_use_the_new_defaults() {
             (found.0 - y0).abs() < 0.05 && (found.1 - h).abs() < 0.5,
             "{name}: {found:?}"
         );
+    }
+}
+
+/// The numbers of the row of the start `start`, without errors against truth, and the row.
+fn row(text: &str, start: &str) -> (Vec<f64>, String) {
+    let row = text.lines().find(|l| l.starts_with(start)).unwrap();
+    let words = row[start.len()..].split_whitespace();
+    let numbers = words
+        .filter(|w| !w.ends_with('%'))
+        .map_while(|w| w.parse().ok());
+    (numbers.collect(), row.to_string())
+}
+
+#[test]
+fn ludwik_and_swift_folders_give_the_parameters_which_made_them() {
+    let ludwik = |s: f64| (f64::max(s - 174.0, 0.0) / 504.0).powf(1.0 / 0.51);
+    let swift = |s: f64| f64::max((s / 530.0).powf(1.0 / 0.23) - 0.01, 0.0);
+    let stresses: Vec<f64> = (1..=16).map(|i| 20.0 * f64::from(i)).collect();
+    let cases = [
+        (
+            "ludwik",
+            Folder::with("ludwik", &stresses, ludwik),
+            [174.0, 504.0, 0.51],
+            "Y0",
+        ),
+        (
+            "swift",
+            Folder::with("swift", &stresses, swift),
+            [530.0, 0.01, 0.23],
+            "K",
+        ),
+    ];
+    for (law, folder, truth, first) in cases {
+        let mut args = vec![folder.path(), "--smoothing", "none", "--hardening", law];
+        args.extend(MATERIAL);
+        let text = output(&args);
+        let table = text
+            .lines()
+            .skip_while(|l| !l.starts_with("start ("))
+            .skip(1);
+        let rows: Vec<&str> = table.take_while(|l| !l.is_empty()).collect();
+        assert_eq!(rows.len(), 3, "{text}");
+        assert!(text.contains(&format!("start ({first}, ")), "{text}");
+        for line in rows {
+            assert!(
+                !line.contains("NOT CONVERGED") && !line.contains("BOUND"),
+                "{line}"
+            );
+            let numbers: Vec<f64> = line
+                .split_whitespace()
+                .filter_map(|w| w.trim_end_matches(',').parse().ok())
+                .collect();
+            for (found, truth) in numbers[3..6].iter().zip(truth) {
+                assert!((found / truth - 1.0).abs() < 2e-3, "{line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn starts_and_bounds_follow_the_law() {
+    let folder = Folder::new("bounds");
+    let with = |extra: &[&'static str]| {
+        let mut args = vec![folder.path(), "--smoothing", "none"];
+        args.extend(MATERIAL);
+        args.extend(extra);
+        args
+    };
+    // Linear hardening is Ludwik hardening with n = 1, a bound by default.
+    let start = ["--hardening", "ludwik", "--start", "300,900,0.7"];
+    let (found, line) = row(&output(&with(&start)), "300, 900, 0.7");
+    assert!(
+        (found[0] - Y0).abs() < 0.01 && (found[1] - H).abs() < 1.0,
+        "{line}"
+    );
+    assert!((found[2] - 1.0).abs() < 1e-4, "{line}");
+
+    let limited = [&start[..], &["--upper", "240,5000,0.9"]].concat();
+    let (found, line) = row(&output(&with(&limited)), "300, 900, 0.7");
+    assert!(
+        found[0] == 240.0 && line.contains("ON A BOUND: Y0"),
+        "{line}"
+    );
+    let limits = [
+        "--start", "300,900", "--lower", "255,1", "--upper", "400,9000",
+    ];
+    let (found, line) = row(&output(&with(&limits)), "300, 900");
+    assert!(
+        found[0] == 255.0 && line.ends_with("ON A BOUND: Y0"),
+        "{line}"
+    );
+    // Without them, linear hardening has no bounds, as before.
+    assert!(!output(&with(&[])).contains("BOUND"));
+
+    for (extra, expected) in [
+        (&["--hardening", "voce"][..], "unknown hardening law 'voce'"),
+        (
+            &["--hardening", "ludwik", "--start", "210,1600"],
+            "start point Y0,K,n with",
+        ),
+        (
+            &["--hardening", "ludwik", "--start", "210,500,1.5"],
+            "0 < n <= 1",
+        ),
+        (
+            &["--hardening", "swift", "--start", "500,0,0.2"],
+            "start point K,e0,n with",
+        ),
+        (
+            &["--start", "210,500,0.5"],
+            "not a start point Y0,H with Y0 > 0 and H >= 0",
+        ),
+        (&["--start", "210,nan"], "not a start point Y0,H"),
+        (
+            &["--lower", "100,100"],
+            "linear hardening needs --upper too",
+        ),
+        (
+            &["--hardening", "ludwik", "--lower", "100"],
+            "a bound --lower Y0,K,n",
+        ),
+        (
+            &[
+                "--hardening",
+                "ludwik",
+                "--lower",
+                "300,1,0.1",
+                "--upper",
+                "200,9,1",
+            ],
+            "above --upper",
+        ),
+    ] {
+        let out = run(&with(extra));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{extra:?} succeeded");
+        assert!(
+            stderr.contains(expected) && !stderr.contains("panicked"),
+            "{stderr}"
+        );
+    }
+}
+
+/// Without the data there is nothing to check.
+#[test]
+fn truth_of_another_law_is_shown_but_not_compared_with() {
+    let cases = [
+        (
+            "exact_linear",
+            "ludwik",
+            "made with linear hardening, and the fit is with Ludwik",
+        ),
+        (
+            "fe_ludwik_exact",
+            "linear",
+            "made with Ludwik hardening, and the fit is with linear",
+        ),
+        (
+            "fe_ludwik",
+            "swift",
+            "made with Ludwik hardening, and the fit is with Swift",
+        ),
+    ];
+    for (name, law, expected) in cases {
+        if !has_data(name) {
+            continue;
+        }
+        let text = output(&[name, "--hardening", law]);
+        assert!(
+            text.contains("\ntruth: ") && text.contains(expected),
+            "{text}"
+        );
+        let header = text.lines().find(|l| l.starts_with("start (")).unwrap();
+        assert!(!header.contains("error"), "{header}");
+    }
+    if has_data("fe_ludwik_exact") {
+        let text = output(&["fe_ludwik_exact", "--hardening", "ludwik"]);
+        assert!(
+            text.contains("truth: Y0 = 174, K = 504, n = 0.51 MPa"),
+            "{text}"
+        );
+        assert!(!text.contains("NOTE"), "{text}");
+        let (found, line) = row(&text, "300, 1000, 0.6");
+        assert!(
+            (found[0] - 174.245).abs() < 0.01 && (found[1] - 515.62).abs() < 0.1,
+            "{line}"
+        );
+        assert!(line.contains("+0.14%"), "{line}");
     }
 }

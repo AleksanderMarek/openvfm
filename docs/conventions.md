@@ -98,7 +98,7 @@ ln U and ln V have the same principal values and differ by the rotation R. Incre
 
 ## Stress and virtual work
 
-- Stress is **Cauchy stress**, and so are yield stresses and hardening. (`*PLASTIC` in CalculiX hardens in Kirchhoff stress, see `scripts/fe/README.md`.)
+- Stress is **Cauchy stress**, and so are yield stresses and hardening. The same holds for `*PLASTIC` in CalculiX, see `scripts/fe/README.md`.
 - **Large deformation**: internal work is `sum(P_ij G_ij area)`, with `P = J sigma F^-T` and `G_ij = du_i/dX_j`. So `P12` goes with `du_x/dY` and `P21` with `du_y/dX`: the first index is the direction of the force, the second the normal of the undeformed section. Some books call the transpose the first Piola-Kirchhoff stress, or nominal stress.
 - **Small strain**: `sum((s11 G11 + s22 G22 + s12 (G12 + G21)) area)`, without J.
 - `J = exp((1 - 2 nu) / E (s11 + s22))`, the elastic volume change. It multiplies the work, not the stress returned. *MATLAB*: `det(F_2D) (1 + eps33)`.
@@ -155,7 +155,7 @@ E and nu are never among the identified parameters. The order:
 
 | Material | Parameters |
 |---|---|
-| Von Mises, linear hardening | Y0, H |
+| Von Mises | those of the hardening law |
 | Hill48 | those of the hardening law, then s22, s33, s12 |
 | Yld2000-2D, `Yld2000Params` | those of the law, then `alpha_1..alpha_8` |
 | Yld2000-2D, `Yld2000Rolling` | those of the law, then `alpha_2..alpha_8` |

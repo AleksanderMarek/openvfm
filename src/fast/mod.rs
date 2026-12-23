@@ -1,5 +1,5 @@
-//! Fast CPU path for plane-stress plasticity: von Mises with linear hardening, and
-//! Hill48 with linear, Swift or Ludwik hardening.
+//! Fast CPU path for plane-stress plasticity: von Mises, Hill48 and Yld2000-2D, each with
+//! linear, Swift or Ludwik hardening.
 //!
 //! Same physics as [`VMPlasticity`](crate::constitutive::vm_plasticity::VMPlasticity)
 //! and [`HillPlasticity`](crate::constitutive::hill_plasticity::HillPlasticity), which
@@ -7,7 +7,7 @@
 //!
 //! - `prepare`: small strain or large deformation, decided before the solver;
 //! - [`layout`]: only valid points, in blocks which are contiguous in time;
-//! - `kernel` and `hill`: one Newton solve shared by all lanes of a SIMD vector;
+//! - `kernel`, `mises`, `hill` and `yld2000`: one Newton solve shared by all lanes of a SIMD vector;
 //! - blocks are spread over threads with rayon;
 //! - virtual work, and its derivatives with respect to the parameters, are summed on
 //!   the fly, so identification never stores a stress field;
@@ -70,6 +70,7 @@ mod hill;
 mod identify;
 mod kernel;
 pub mod layout;
+mod mises;
 mod parameters;
 mod prepare;
 mod sensitivity;
@@ -182,6 +183,9 @@ pub struct FastModel<M: Parameters> {
 
 /// Von Mises with linear hardening.
 pub type FastVonMises = FastModel<LinearHardeningParams>;
+
+/// Von Mises with Ludwik hardening, `Y = Y0 + K p^n`.
+pub type FastLudwik = FastModel<LudwikParams>;
 
 /// Hill48 with the hardening law `L`.
 pub type FastHill<L> = FastModel<HillParams<L>>;

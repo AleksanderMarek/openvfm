@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::displacement::{Displacements, Trim};
-use crate::fast::{Elasticity, FastError, LinearHardeningParams};
+use crate::fast::{Elasticity, FastError, LinearHardeningParams, LudwikParams};
 use crate::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use crate::vfs::create_uniform_c22_virtual_field;
@@ -33,6 +33,18 @@ const TRUTH: LinearHardeningParams = LinearHardeningParams {
     h: 1600.0,
 };
 
+/// The default material of `scripts/fe` with Ludwik hardening, about DC04 steel.
+const LUDWIK_ELASTICITY: Elasticity = Elasticity {
+    youngs_modulus: 200_000.0,
+    poisson_ratio: 0.3,
+};
+const LUDWIK_TRUTH: LudwikParams = LudwikParams {
+    y0: 174.0,
+    k: 504.0,
+    n: 0.51,
+};
+
+/// Datasets with linear hardening.
 pub const DATASETS: [Dataset; 3] = [
     Dataset {
         name: "exact_linear",
@@ -57,10 +69,38 @@ pub const DATASETS: [Dataset; 3] = [
     },
 ];
 
+/// Datasets with Ludwik hardening.
+pub const LUDWIK_DATASETS: [Dataset<LudwikParams>; 1] = [Dataset {
+    name: "fe_ludwik_exact",
+    description: "exact strain, F and stress from CalculiX, Ludwik hardening",
+    dir: "data/fe_ludwik_exact",
+    elasticity: LUDWIK_ELASTICITY,
+    truth: LUDWIK_TRUTH,
+}];
+
+/// The true parameters of a dataset with any hardening law.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Truth {
+    Linear(LinearHardeningParams),
+    Ludwik(LudwikParams),
+}
+
+impl From<LinearHardeningParams> for Truth {
+    fn from(params: LinearHardeningParams) -> Self {
+        Self::Linear(params)
+    }
+}
+
+impl From<LudwikParams> for Truth {
+    fn from(params: LudwikParams) -> Self {
+        Self::Ludwik(params)
+    }
+}
+
 /// Raw DIC displacements of a test with known material parameters, from which
 /// strain, deformation gradient and point areas are still to be computed.
 #[derive(Clone, Debug)]
-pub struct DisplacementDataset {
+pub struct DisplacementDataset<M = LinearHardeningParams> {
     pub name: &'static str,
     pub description: &'static str,
     /// Relative to the repository root.
@@ -71,7 +111,7 @@ pub struct DisplacementDataset {
     pub thickness: f64,
     pub elasticity: Elasticity,
     /// Parameters used to generate the data.
-    pub truth: LinearHardeningParams,
+    pub truth: M,
     /// Rows and columns of the grid to identify from.
     pub trim: Trim,
 }
@@ -82,6 +122,7 @@ const TRIM: Trim = Trim {
     cols: 1..206,
 };
 
+/// Displacements with linear hardening.
 pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
     DisplacementDataset {
         name: "full_data_displacement",
@@ -129,9 +170,54 @@ pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
     },
 ];
 
+/// Displacements with Ludwik hardening.
+pub const LUDWIK_DISPLACEMENT_DATASETS: [DisplacementDataset<LudwikParams>; 1] =
+    [DisplacementDataset {
+        name: "fe_ludwik",
+        description: "exact FE displacements from CalculiX, Ludwik hardening",
+        dir: "data/fe_ludwik",
+        origin: "not found; make it with scripts/fe/specimen.py --hardening ludwik",
+        thickness: 1.5,
+        elasticity: LUDWIK_ELASTICITY,
+        truth: LUDWIK_TRUTH,
+        // The whole grid.
+        trim: Trim {
+            rows: 0..136,
+            cols: 0..148,
+        },
+    }];
+
 impl DisplacementDataset {
+    /// Of [`DISPLACEMENT_DATASETS`].
     pub fn find(name: &str) -> Option<&'static DisplacementDataset> {
         DISPLACEMENT_DATASETS.iter().find(|d| d.name == name)
+    }
+}
+
+impl DisplacementDataset<Truth> {
+    /// With any hardening law.
+    pub fn find_any(name: &str) -> Option<Self> {
+        let linear = DisplacementDataset::find(name).map(DisplacementDataset::any_law);
+        let ludwik = || LUDWIK_DISPLACEMENT_DATASETS.iter().find(|d| d.name == name);
+        linear.or_else(|| ludwik().map(DisplacementDataset::any_law))
+    }
+}
+
+impl<M> DisplacementDataset<M> {
+    fn any_law(&self) -> DisplacementDataset<Truth>
+    where
+        M: Copy + Into<Truth>,
+    {
+        DisplacementDataset {
+            name: self.name,
+            description: self.description,
+            dir: self.dir,
+            origin: self.origin,
+            thickness: self.thickness,
+            elasticity: self.elasticity,
+            truth: self.truth.into(),
+            trim: self.trim.clone(),
+        }
     }
 
     pub fn path(&self) -> PathBuf {
@@ -180,19 +266,44 @@ pub enum Formulation {
 
 /// A dataset with known material parameters.
 #[derive(Clone, Copy, Debug)]
-pub struct Dataset {
+pub struct Dataset<M = LinearHardeningParams> {
     pub name: &'static str,
     pub description: &'static str,
     /// Relative to the repository root.
     pub dir: &'static str,
     pub elasticity: Elasticity,
     /// Parameters used to generate the data.
-    pub truth: LinearHardeningParams,
+    pub truth: M,
 }
 
 impl Dataset {
+    /// Of [`DATASETS`].
     pub fn find(name: &str) -> Option<&'static Dataset> {
         DATASETS.iter().find(|d| d.name == name)
+    }
+}
+
+impl Dataset<Truth> {
+    /// With any hardening law.
+    pub fn find_any(name: &str) -> Option<Self> {
+        let linear = Dataset::find(name).map(Dataset::any_law);
+        let ludwik = || LUDWIK_DATASETS.iter().find(|d| d.name == name);
+        linear.or_else(|| ludwik().map(Dataset::any_law))
+    }
+}
+
+impl<M> Dataset<M> {
+    fn any_law(&self) -> Dataset<Truth>
+    where
+        M: Copy + Into<Truth>,
+    {
+        Dataset {
+            name: self.name,
+            description: self.description,
+            dir: self.dir,
+            elasticity: self.elasticity,
+            truth: self.truth.into(),
+        }
     }
 
     pub fn path(&self) -> PathBuf {

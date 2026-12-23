@@ -44,7 +44,7 @@ On a real 45 degree test of DC04 steel, the Hill48 fit agrees with the [publishe
 
 ## What it does
 
-- **Materials**: von Mises with linear hardening; Hill48 and Yld2000-2D (exponent 6 or 8) with linear, Swift or Ludwik hardening, for one or several tests. The last two are used from the library, not the command line.
+- **Materials**: von Mises, Hill48 and Yld2000-2D (exponent 6 or 8), each with linear, Swift or Ludwik hardening, for one or several tests. Hill48 and Yld2000-2D are used from the library, not the command line.
 - **Small strain or large deformation**, chosen when the data are prepared.
 - **Virtual fields**: uniform, your own, or sensitivity-based (total or incremental).
 - **From raw DIC displacements** to the deformation gradient, with local fits that are not biased at edges.
@@ -106,6 +106,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 | `dn45` (real test) | the author |
 | `image_clean`, `image_noise1pc` | `scripts/dic`, from the author's synthetic images |
 | `fe_hole_notches`, `fe_hole_notches_exact` | made here with CalculiX, [`scripts/fe/README.md`](scripts/fe/README.md) |
+| `fe_ludwik`, `fe_ludwik_exact` | the same specimen with Ludwik hardening, [`scripts/fe/README.md`](scripts/fe/README.md) |
 | `paper_2017_linear` | made here with CalculiX, command in [`docs/perf-log.md`](docs/perf-log.md) |
 
 - `cargo run --release -- <dataset>` needs that dataset.
@@ -149,6 +150,7 @@ The commands below expect the datasets in `data/` (see above).
 ```sh
 cargo run --release -- exact_linear                             # exact FE strain, uniform field
 cargo run --release -- full_data_displacement --fields total    # DIC displacements, sensitivity-based fields
+cargo run --release -- fe_ludwik_exact --hardening ludwik       # Y0, K and n instead of Y0 and H
 cargo run --release -- --help                                   # all options and datasets
 ```
 
@@ -157,6 +159,8 @@ For your own test, give a folder with raw displacements on a grid aligned with t
 ```sh
 cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3 --fields total
 ```
+
+With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/perf-log.md`](docs/perf-log.md), "Ludwik hardening").
 
 Full-field maps, as one HTML page in `target/view/`:
 

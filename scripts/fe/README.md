@@ -1,6 +1,6 @@
 # Test data from CalculiX
 
-Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear hardening, or, from Python, a Fortran UMAT. Every script explains its options with `--help`.
+Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear or Ludwik hardening, or, from Python, a Fortran UMAT. Every script explains its options with `--help`.
 
 ```sh
 export CCX=<path to ccx>    # see Installing CalculiX below
@@ -14,10 +14,24 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 
 - `specimen.py`: the pipeline. A shape is a rectangular sheet less ellipses, which are holes, or notches where they cross the edge: `--cut X,Y,R` or `X,Y,RX,RY,ANGLE`, repeated. `--work` keeps the files of CalculiX, `--reuse` exports them again on another grid.
   `--points NX,NY`, `--centroids`, `--small-strain` and `--clamped` are for the test of the 2017 paper (`--shape paper-2017`, command in `docs/perf-log.md`).
+  `--hardening ludwik` with `--y0`, `--k`, `--n` gives Y = Y0 + K p^n instead of linear hardening with `--y0`, `--h`; see [below](#ludwik-hardening). `model.json` in every folder records the law and its parameters.
 - `noise.py`: noise of DIC on exact displacements, with the correlation of overlapping subsets.
 - `compare_abaqus.py`: runs an Abaqus mesh in CalculiX and compares displacements and force at every load step.
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
 - `test_fe.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
+
+## Ludwik hardening
+
+```sh
+uv run --project scripts/fe scripts/fe/specimen.py --shape hole-notches --hardening ludwik \
+    --output data/fe_ludwik --exact data/fe_ludwik_exact \
+    --size 1.0 --size-at-cuts 0.35 --pull 0.4 --ramp 1.5 --threads 2
+cargo run --release -- fe_ludwik_exact --hardening ludwik
+```
+
+This mesh is coarse, 2428 elements, and takes about 10 minutes on a busy machine. The default parameters are about those of DC04 steel: E = 200000, nu = 0.3, Y0 = 174, K = 504, n = 0.51.
+
+`*PLASTIC` takes a table with straight lines between its points. The slope of the law is infinite at zero, so the points are at 2 (i / N)^(2 / n), which gives all lines the same error. The table is at most 0.01 MPa below the law, with 187 points for n = 0.51. It ends at a plastic strain of 2; beyond its last point CalculiX keeps the yield stress constant.
 
 ## Installing CalculiX
 
@@ -47,11 +61,12 @@ export CCX=<build folder>/ccx
 - In Python: `UserMaterial("ABAQUSNL_J2", [200500, 0.3, 210, 1600], states=1)`. The prefix `ABAQUSNL` makes CalculiX call `umat` with the Abaqus arguments and logarithmic strain.
 - CalculiX expands plane elements to solids, so the UMAT gets all six components (`ndi` 3, `nshr` 3). One written for plane stress or shells in Abaqus does not fit without change.
 - CalculiX 2.23 gives such a UMAT a wrong stress at the start of each increment, because `umat_abaqusnl.f` never sets the stretch `u0`. The script corrects it. Without that, only UMATs which compute stress from total strain work.
-- `umat_j2.f`, on one distorted element up to 5% strain and back, differs from the `*PLASTIC` of CalculiX by 0.05% in force and 0.12 MPa in stress, the difference between hardening in Cauchy and in Kirchhoff stress.
+- `umat_j2.f`, on one distorted element up to 5% strain and back, differs from the `*PLASTIC` of CalculiX by 0.05% in force and 0.12 MPa in stress. The cause is not known.
 
 ## Choices which matter
 
 - **Eight-node elements with reduced integration (`CPS8R`)** in a **thin model** (`model_thickness`, a hundredth of the real one, forces scaled back). CalculiX has no true plane stress element: it makes a layer of solids whose thickness strain varies in the plane. With four-node elements or the real thickness, the force is up to 1% too high once the specimen yields. `docs/perf-log.md` has the numbers.
 - **Four increments per load step** (`--substeps 4` in `specimen.py`), all of one size. CalculiX has no line search here, and larger increments often diverge at first and are cut.
-- `*PLASTIC` in CalculiX hardens in Kirchhoff stress, J times the Cauchy stress. In plane stress J - 1 = 0.4 (s11 + s22) / E, about 0.06% at 300 MPa.
+- `*PLASTIC` in CalculiX 2.23 hardens in Cauchy stress. Earlier versions of this text said Kirchhoff stress, but in uniaxial tension at 1000 MPa, where J - 1 = 0.2%, the Cauchy stress follows the law within 0.014% up to 2% strain (`test_hardening_is_in_cauchy_stress`). CalculiX overstates plastic strain a little in large increments: 0.03 to 0.06% of stress at 10% strain with small ones, up to 0.2% with increments of 0.9% strain.
+- **Plane stress holds on average, not at each integration point.** In a mesh with elements of 0.6 to 1.6 mm, the stress through the thickness is 2.3 MPa RMS and up to 52 MPa at the end of the hole-notches test. At points where it is below 0.2 MPa, the stress update here gives the FE equivalent stress within 0.08 MPa. So compare parameters or force with FE, not stress at single points.
 - The pitch of the grid is adjusted so that its cells fill the width of the sheet. A point belongs to the specimen if it lies inside the outline.

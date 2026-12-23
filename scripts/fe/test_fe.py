@@ -2,15 +2,28 @@
 
 The tests which run CalculiX are skipped if `ccx` is neither on the PATH nor in CCX."""
 
+import json
 import os
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
-from fe import CORNERS, MIDDLES, Located, Material, Mesh, shape_functions, solve
+from fe import (
+    CORNERS,
+    MIDDLES,
+    Located,
+    Ludwik,
+    Material,
+    Mesh,
+    shape_functions,
+    solve,
+)
 from mesh import Cut, Sheet, mesh
 from noise import subset_weights
-from specimen import SHAPES, grid, grid_of, width_at
+from specimen import SHAPES, grid, grid_of, material_of, width_at
 
 needs_ccx = pytest.mark.skipif(
     not (os.environ.get("CCX") or shutil.which("ccx")),
@@ -120,7 +133,6 @@ def test_uniaxial_tension(tmp_path, element):
         material.e * strain,
         (material.y0 + material.h * strain) / (1 + material.h / material.e),
     )
-    # CalculiX hardens in Kirchhoff stress, which is up to 0.06% larger here.
     assert np.allclose(results.stress[:, 0, :, 1], stress[:, None], rtol=1e-3)
     across = np.exp(
         -(material.nu * stress / material.e + 0.5 * (strain - stress / material.e))
@@ -166,3 +178,130 @@ def test_clamped_ends_do_not_contract(tmp_path):
     for end in (model.bottom, model.top):
         assert np.allclose(clamped.displacement[0, end, 0], 0)
     assert clamped.force[0] > 1.001 * free.force[0]
+
+
+@pytest.mark.parametrize("n", [0.1, 0.3, 0.51, 0.9, 1.0])
+def test_ludwik_table_is_close_to_the_law(n):
+    material = Ludwik(n=n)
+    table = material.table()
+    stress, strain = table.T
+    assert np.array_equal(table[0], [material.y0, 0])
+    assert strain[-1] == material.LAST and (np.diff(strain) > 0).all()
+    assert material.table_error(table) <= material.TOLERANCE
+    assert len(table) < 1000
+    # As CalculiX sees it: between the points, and with the digits of the input file.
+    lines = material.cards().split("*PLASTIC\n")[1].splitlines()
+    assert max(len(v.strip()) for line in lines for v in line.split(",")) <= 20
+    stress, strain = np.array([line.split(",") for line in lines], float).T
+    p = np.r_[0, np.geomspace(1e-14, material.LAST, 200_000)]
+    below = material.yield_stress(p) - np.interp(p, strain, stress)
+    assert below.min() > -1e-6 and below.max() <= 1.001 * material.TOLERANCE
+    if n < 1:
+        # The bound is reached, so the table is no longer than it needs to be.
+        assert below.max() > 0.9 * material.table_error(table)
+
+
+def test_ludwik_with_exponent_1_is_linear():
+    curve = Ludwik(e=200500, y0=210, k=1600, n=1)
+    assert np.allclose(curve.table(), [[210, 0], [210 + 1600 * curve.LAST, curve.LAST]])
+    assert np.isclose(Material().h * 2.0 + Material().y0, curve.table()[-1, 0])
+
+
+def test_laws_take_their_own_parameters_only():
+    none = dict.fromkeys(["e", "nu", "y0", "h", "k", "n"])
+    assert material_of("linear", none) == Material(200500, 0.3, 210, 1600)
+    assert material_of("ludwik", none) == Ludwik(200000, 0.3, 174, 504, 0.51)
+    assert material_of("ludwik", none | {"n": 0.2, "e": 7e4}) == Ludwik(e=7e4, n=0.2)
+    with pytest.raises(ValueError, match="--h is not for ludwik"):
+        material_of("ludwik", none | {"h": 1600})
+    with pytest.raises(ValueError, match="--k, --n is not for linear"):
+        material_of("linear", none | {"k": 500, "n": 0.5})
+    with pytest.raises(ValueError, match="0 < n <= 1"):
+        material_of("ludwik", none | {"n": 1.2})
+
+
+@needs_ccx
+@pytest.mark.parametrize("material", [Ludwik(), Material(y0=1000)], ids=["ludwik", "J"])
+def test_hardening_is_in_cauchy_stress(tmp_path, material):
+    """At 1000 MPa, J - 1 is 0.2%, so hardening in Kirchhoff stress would show."""
+    yields_at = material.y0 / material.e
+    # Just after yield too, where the slope of the Ludwik table is 40 times E.
+    after = yields_at + np.array([5e-6, 1e-4, 1e-3, 0.02, 0.1])
+    strain = np.r_[0.5 * yields_at, after]
+    results = solve(
+        square().quadratic(),
+        "CPS8R",
+        1.5,
+        material,
+        np.expm1(strain),
+        tmp_path,
+        stress=True,
+        substeps=100,
+    )
+    found = results.stress[:, 0, :, 1].mean(1)
+    plastic = strain - found / material.e
+    if isinstance(material, Ludwik):
+        law = material.yield_stress(np.maximum(plastic, 0))
+    else:
+        law = material.y0 + material.h * plastic
+    expected = np.where(strain < yields_at, material.e * strain, law)
+    error = abs(found / expected - 1)
+    assert error[:5].max() < 2e-4
+    # CalculiX overstates plastic strain a little, the more the larger its increments.
+    assert error[5] < 1e-3
+    # The stress printed is force over deformed section.
+    across = 1 + results.displacement[:, 1, 0]
+    assert np.allclose(results.force, 1.5 * across**2 * found, rtol=1e-5)
+
+
+@needs_ccx
+@pytest.mark.parametrize("law", ["linear", "ludwik"])
+def test_the_law_is_recorded(tmp_path, law):
+    script = Path(__file__).parent / "specimen.py"
+    command = [
+        sys.executable,
+        script,
+        "--width",
+        "4",
+        "--height",
+        "6",
+        "--cut",
+        "0,0,1",
+    ]
+    command += [
+        "--size",
+        "1.5",
+        "--size-at-cuts",
+        "0.8",
+        "--roi",
+        "4",
+        "--pitch",
+        "0.5",
+    ]
+    command += ["--steps", "2", "--pull", "0.02", "--threads", "1"]
+    command += ["--output", tmp_path / "out", "--exact", tmp_path / "exact"]
+    if law == "ludwik":
+        command += ["--hardening", "ludwik", "--n", "0.4"]
+    subprocess.run(command, check=True)
+    for folder in ("out", "exact"):
+        found = json.loads((tmp_path / folder / "model.json").read_text())["material"]
+        assert (
+            found
+            == {
+                "linear": {
+                    "hardening": law,
+                    "e": 200500,
+                    "nu": 0.3,
+                    "y0": 210,
+                    "h": 1600,
+                },
+                "ludwik": {
+                    "hardening": law,
+                    "e": 2e5,
+                    "nu": 0.3,
+                    "y0": 174,
+                    "k": 504,
+                    "n": 0.4,
+                },
+            }[law]
+        )
