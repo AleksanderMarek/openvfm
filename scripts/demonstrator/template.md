@@ -72,7 +72,7 @@ Six shapes were compared by FE strain alone, on coarse meshes at a pull of 0.9 t
 
 - The first one was chosen because smoothing changes its strain least: the notch radii are 8 to 9 mm at the root, 20 times the smoothing width of 0.43 mm. The pull was then set to {{settings.specimen.pull:g}} mm, for strains of about 10% at most.
 - **A weakness**: the stress states are not very different. The ratio of principal strains is {{ratio_low:.2f}} to {{ratio_high:.2f}}, from uniaxial tension (-0.5) about half way to plane strain (0). For von Mises that is enough, for an anisotropic material it would not be.
-- The shape was not changed afterwards. **One setting was**: the first full run stopped in DIC with 4 points not found, before any fit. The lower end of the sheet moves by 39 pixels and the images had a margin of 40, so the likely reason is that points at that edge left the view. With the present margin of {{settings.images.margin}} pixels all are found. A small run (`--quick`) with the old margin had been fitted before that, so the change was made with its results known; the tolerances and the shape stayed as they were. The change does not flatter the result: with the small run, a margin of 40 gives 1.1% (uniform, noise) and one of 60 gives 1.4%.
+- The shape was not changed afterwards. **One setting was**: the first full run stopped in DIC with 4 points not found, before any fit. The lower end of the sheet moves by 39 pixels and the images had a margin of 40, so the likely reason is that points at that edge left the view. With the present margin of {{settings.images.margin}} pixels all are found. A small run (`--quick`) with the old margin had been fitted before that, so the change was made with its results known; the tolerances and the shape stayed as they were. The change does not flatter the result: with the small run, a margin of 40 gives 1.1% (uniform, noise) and one of 60 gives 1.6%.
 
 ## 2 Images
 
@@ -192,7 +192,7 @@ A program which always answers 174, 504 and 0.51 would pass everything above. So
 
 ## 9 Try to break it
 
-`--set` changes any setting. The result goes to `data/demonstrator_changed/report/demonstrator.md` (with `--quick`: `data/demonstrator_quick_changed/`) and leaves this page alone. All rows below were tried on 2026-12-23 with `--quick`, whose mesh is coarse and whose tolerances are wider. For comparison, unchanged settings give there 1.4% (uniform) and 0.8% (total) with noise, and 0.2% with exact F. Errors are of the flow curve.
+`--set` changes any setting. The result goes to `data/demonstrator_changed/report/demonstrator.md` (with `--quick`: `data/demonstrator_quick_changed/`) and leaves this page alone. All rows below were tried on 2026-12-23 with `--quick`, whose mesh is coarse and whose tolerances are wider. For comparison, unchanged settings give there 1.6% (uniform) and 0.8% (total) with noise, and 0.2% with exact F. Errors are of the flow curve.
 
 | Try | What should happen | What happened |
 |---|---|---|
