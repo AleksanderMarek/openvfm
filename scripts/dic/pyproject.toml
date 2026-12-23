@@ -10,4 +10,9 @@ dependencies = [
     "opencv-python",
     "pyvale==2026.11.2",
     "scipy",
+    "speckle",
 ]
+
+# Speckle patterns, without Blender. A commit of the branch agentic-refresh.
+[tool.uv.sources]
+speckle = { git = "https://github.com/AleksanderMarek/speckle", rev = "d102cf812de355b66cfc53b96f8f87fb2a88479f" }
