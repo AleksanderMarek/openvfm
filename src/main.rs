@@ -3,19 +3,23 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use vfm_rust::constitutive::hardening::{
+    Hardening, LinearHardening, LudwikHardening, SwiftHardening,
+};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{
     DATASETS, DISPLACEMENT_DATASETS, Dataset, DisplacementDataset, DisplacementTest, Formulation,
-    stress_errors,
+    LUDWIK_DATASETS, LUDWIK_DISPLACEMENT_DATASETS, Truth, stress_errors,
 };
 use vfm_rust::displacement::{
     DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
     specimen_fields,
 };
 use vfm_rust::fast::{
-    Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
-    SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, Unloading,
-    UnloadingCount, UpdateRule,
+    Bounds, Elasticity, FastError, FastModel, Fit, LinearHardeningParams, LmOptions, LudwikParams,
+    PackedStrain, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
+    StressHistory, SwiftParams, Unloading, UnloadingCount, UpdateRule, identify_tests,
+    identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics;
 use vfm_rust::loaders::LoadError;
@@ -27,7 +31,8 @@ use vfm_rust::vfs::create_uniform_c22_virtual_field;
 use vfm_rust::{Force, GradientSeries, StrainInput, TimeSeries, VirtualGradient};
 
 const USAGE: &str = "\
-Identify Y0 and H of a von Mises material with linear hardening.
+Identify Y0 and H of a von Mises material with linear hardening, or the parameters
+of Ludwik or Swift hardening.
 
 Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
 
@@ -37,8 +42,18 @@ and Uy/ (one <step>.csv per load step, from 0) and FGlob.csv (force in N).
 Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 --youngs-modulus and --poisson-ratio, and has no errors against truth.
 
-  --start Y0,H    starting point in MPa; repeat for several
-                  [default: 210,1600  120,500  350,4000]
+  --hardening LAW linear, Y = Y0 + H p; ludwik, Y = Y0 + K p^n; or swift,
+                  Y = K (e0 + p)^n, with p the equivalent plastic strain. If the
+                  dataset was made with another law, there are no errors against
+                  truth [default: linear, whatever the dataset]
+  --start Y0,H    starting point, stresses in MPa; repeat for several. Y0,K,n for
+                  ludwik and K,e0,n for swift [default: 210,1600  120,500
+                  350,4000 for linear; 300,1000,0.6  100,200,0.2  210,1600,1 for
+                  ludwik; 500,0.01,0.2  1500,0.1,0.5  200,0.001,0.05 for swift]
+  --lower Y0,H, --upper Y0,H
+                  bounds, with the parameters in the same order; what ends on one is
+                  marked [default: none for linear; 10,10,0.05 and 2000,10000,1 for
+                  ludwik; 10,1e-6,0.01 and 10000,1,1 for swift]
   --formulation F small (strain) or large (deformation gradient)
                   [default: large for displacements and datasets with F,
                   else small]
@@ -103,13 +118,149 @@ Sensitivity-based virtual fields only:
 const LINEAR_SIGMA: f64 = 2.65;
 const GAUSSIAN_SIGMA: f64 = 2.0;
 
-const DEFAULT_STARTS: [(f64, f64); 3] = [(210.0, 1600.0), (120.0, 500.0), (350.0, 4000.0)];
+/// A hardening law on the command line.
+trait Law: Parameters {
+    const TITLE: &'static str;
+    const STARTS: &'static [Self];
+    const BOUNDS: Option<Bounds<Self>>;
+    /// Width and decimals of each parameter in the table.
+    const COLUMNS: &'static [(usize, usize)];
+    /// What a starting point must satisfy.
+    const RULE: &'static str;
+
+    fn initial_yield_stress(&self) -> f64;
+    /// For the scalar reference.
+    fn scalar(&self) -> Box<dyn Hardening>;
+    /// If the dataset was made with this law.
+    fn from_truth(truth: Truth) -> Option<Self>;
+}
+
+impl Law for LinearHardeningParams {
+    const TITLE: &'static str = "linear";
+    const STARTS: &'static [Self] = &[
+        Self {
+            y0: 210.0,
+            h: 1600.0,
+        },
+        Self {
+            y0: 120.0,
+            h: 500.0,
+        },
+        Self {
+            y0: 350.0,
+            h: 4000.0,
+        },
+    ];
+    const BOUNDS: Option<Bounds<Self>> = None;
+    const COLUMNS: &'static [(usize, usize)] = &[(10, 4), (11, 3)];
+    const RULE: &'static str = "Y0 > 0 and H >= 0";
+
+    fn initial_yield_stress(&self) -> f64 {
+        self.y0
+    }
+
+    fn scalar(&self) -> Box<dyn Hardening> {
+        Box::new(LinearHardening {
+            yield_stress_0: self.y0,
+            hardening_modulus: self.h,
+        })
+    }
+
+    fn from_truth(truth: Truth) -> Option<Self> {
+        match truth {
+            Truth::Linear(params) => Some(params),
+            Truth::Ludwik(_) => None,
+        }
+    }
+}
+
+const fn ludwik(y0: f64, k: f64, n: f64) -> LudwikParams {
+    LudwikParams { y0, k, n }
+}
+
+impl Law for LudwikParams {
+    const TITLE: &'static str = "Ludwik";
+    const STARTS: &'static [Self] = &[
+        ludwik(300.0, 1000.0, 0.6),
+        ludwik(100.0, 200.0, 0.2),
+        ludwik(210.0, 1600.0, 1.0),
+    ];
+    const BOUNDS: Option<Bounds<Self>> = Some(Bounds {
+        lower: ludwik(10.0, 10.0, 0.05),
+        upper: ludwik(2000.0, 10_000.0, 1.0),
+    });
+    const COLUMNS: &'static [(usize, usize)] = &[(10, 4), (11, 3), (9, 5)];
+    const RULE: &'static str = "Y0 > 0, K > 0 and 0 < n <= 1";
+
+    fn initial_yield_stress(&self) -> f64 {
+        self.y0
+    }
+
+    fn scalar(&self) -> Box<dyn Hardening> {
+        Box::new(LudwikHardening {
+            yield_stress_0: self.y0,
+            hardening_modulus: self.k,
+            n: self.n,
+        })
+    }
+
+    fn from_truth(truth: Truth) -> Option<Self> {
+        match truth {
+            Truth::Ludwik(params) => Some(params),
+            Truth::Linear(_) => None,
+        }
+    }
+}
+
+const fn swift(k: f64, epsilon_0: f64, n: f64) -> SwiftParams {
+    SwiftParams { k, epsilon_0, n }
+}
+
+impl Law for SwiftParams {
+    const TITLE: &'static str = "Swift";
+    const STARTS: &'static [Self] = &[
+        swift(500.0, 0.01, 0.2),
+        swift(1500.0, 0.1, 0.5),
+        swift(200.0, 0.001, 0.05),
+    ];
+    const BOUNDS: Option<Bounds<Self>> = Some(Bounds {
+        lower: swift(10.0, 1e-6, 0.01),
+        upper: swift(10_000.0, 1.0, 1.0),
+    });
+    const COLUMNS: &'static [(usize, usize)] = &[(11, 3), (11, 7), (9, 5)];
+    const RULE: &'static str = "K > 0, e0 > 0 and 0 < n <= 1";
+
+    fn initial_yield_stress(&self) -> f64 {
+        self.k * self.epsilon_0.powf(self.n)
+    }
+
+    fn scalar(&self) -> Box<dyn Hardening> {
+        Box::new(SwiftHardening {
+            k: self.k,
+            epsilon_0: self.epsilon_0,
+            n: self.n,
+        })
+    }
+
+    fn from_truth(_: Truth) -> Option<Self> {
+        None
+    }
+}
+
+/// The choice of `--hardening`.
+#[derive(Clone, Copy, Default)]
+enum LawName {
+    #[default]
+    Linear,
+    Ludwik,
+    Swift,
+}
 
 /// What to identify from, with everything needed to read it.
 enum Source {
     /// Strain or deformation gradient and areas, prepared earlier.
-    Prepared(Dataset),
-    Displacements(Raw),
+    Prepared(Dataset<Truth>),
+    Displacements(Box<Raw>),
 }
 
 struct Raw {
@@ -117,10 +268,10 @@ struct Raw {
     name: String,
     description: Option<&'static str>,
     /// `None` for a folder given on the command line.
-    dataset: Option<&'static DisplacementDataset>,
+    dataset: Option<DisplacementDataset<Truth>>,
     folder: PathBuf,
     elasticity: Elasticity,
-    truth: Option<LinearHardeningParams>,
+    truth: Option<Truth>,
     thickness: f64,
     method: Method,
     /// `None` if not asked for.
@@ -156,7 +307,7 @@ impl Source {
         }
     }
 
-    fn truth(&self) -> Option<LinearHardeningParams> {
+    fn truth(&self) -> Option<Truth> {
         match self {
             Self::Prepared(d) => Some(d.truth),
             Self::Displacements(raw) => raw.truth,
@@ -174,7 +325,11 @@ struct Options {
     sensitivity: SensitivityOptions,
     update: UpdateRule,
     unloading: Unloading,
-    starts: Vec<LinearHardeningParams>,
+    law: LawName,
+    /// As written, because what they mean depends on the law. None for its defaults.
+    starts: Vec<String>,
+    lower: Option<String>,
+    upper: Option<String>,
     /// 0 lets rayon choose.
     threads: usize,
     repeats: usize,
@@ -200,7 +355,7 @@ struct DataArgs {
 impl DataArgs {
     fn source(self) -> Result<Source, String> {
         let name = self.name.as_deref().unwrap_or(DATASETS[0].name);
-        if let Some(dataset) = Dataset::find(name) {
+        if let Some(mut dataset) = Dataset::find_any(name) {
             let displacement_options = [
                 ("--thickness", self.thickness.is_some()),
                 ("--smoothing", self.sigma.is_some()),
@@ -213,14 +368,13 @@ impl DataArgs {
             if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
                 return Err(format!("{option} is for displacements, not '{name}'"));
             }
-            let mut dataset = *dataset;
             let elasticity = &mut dataset.elasticity;
             elasticity.youngs_modulus = self.youngs_modulus.unwrap_or(elasticity.youngs_modulus);
             elasticity.poisson_ratio = self.poisson_ratio.unwrap_or(elasticity.poisson_ratio);
             return Ok(Source::Prepared(dataset));
         }
 
-        let dataset = DisplacementDataset::find(name);
+        let dataset = DisplacementDataset::find_any(name);
         if dataset.is_none() && !Path::new(name).is_dir() {
             return Err(format!(
                 "unknown dataset or folder '{name}'\n{}",
@@ -235,30 +389,31 @@ impl DataArgs {
         let elasticity = Elasticity {
             youngs_modulus: required(
                 self.youngs_modulus,
-                dataset.map(|d| d.elasticity.youngs_modulus),
+                dataset.as_ref().map(|d| d.elasticity.youngs_modulus),
                 "--youngs-modulus",
             )?,
             poisson_ratio: required(
                 self.poisson_ratio,
-                dataset.map(|d| d.elasticity.poisson_ratio),
+                dataset.as_ref().map(|d| d.elasticity.poisson_ratio),
                 "--poisson-ratio",
             )?,
         };
-        let thickness = required(self.thickness, dataset.map(|d| d.thickness), "--thickness")?;
+        let configured = dataset.as_ref().map(|d| d.thickness);
+        let thickness = required(self.thickness, configured, "--thickness")?;
         let method = self.method()?;
-        Ok(Source::Displacements(Raw {
+        Ok(Source::Displacements(Box::new(Raw {
             name: name.to_string(),
-            description: dataset.map(|d| d.description),
-            dataset,
-            folder: dataset.map_or_else(|| PathBuf::from(name), DisplacementDataset::path),
+            description: dataset.as_ref().map(|d| d.description),
+            folder: (dataset.as_ref()).map_or_else(|| PathBuf::from(name), |d| d.path()),
             elasticity,
-            truth: dataset.map(|d| d.truth),
+            truth: dataset.as_ref().map(|d| d.truth),
             thickness,
             method,
             modes: self.modes,
-            trim: self.trim.unwrap_or_else(|| dataset.map(|d| d.trim.clone())),
+            trim: (self.trim).unwrap_or_else(|| dataset.as_ref().map(|d| d.trim.clone())),
+            dataset,
             unloaded: self.unloaded,
-        }))
+        })))
     }
 
     fn method(&self) -> Result<Method, String> {
@@ -296,10 +451,11 @@ impl DataArgs {
 
 fn dataset_list() -> String {
     let line = |name: &str, description: &str| format!("  {name:<22}  {description}\n");
-    let prepared = DATASETS.map(|d| line(d.name, d.description));
-    let raw = DISPLACEMENT_DATASETS
-        .each_ref()
-        .map(|d| line(d.name, d.description));
+    let mut prepared = DATASETS.map(|d| line(d.name, d.description)).to_vec();
+    prepared.extend(LUDWIK_DATASETS.map(|d| line(d.name, d.description)));
+    let raw = DISPLACEMENT_DATASETS.iter();
+    let mut raw: Vec<_> = raw.map(|d| line(d.name, d.description)).collect();
+    raw.extend(LUDWIK_DISPLACEMENT_DATASETS.map(|d| line(d.name, d.description)));
     format!(
         "Datasets (default {}):\n{}Raw displacements:\n{}",
         DATASETS[0].name,
@@ -318,7 +474,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
     let mut unloading = Unloading::default();
     // A setting of the sensitivity-based fields which was given.
     let mut sensitivity_setting = None;
-    let mut starts = Vec::new();
+    let mut law = LawName::default();
+    let (mut starts, mut lower, mut upper) = (Vec::new(), None, None);
     let (mut threads, mut repeats, mut scalar) = (0, 20, false);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
@@ -343,7 +500,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--scale-fraction" => sensitivity.scaling_fraction = parse_number(&value()?)?,
             "--update" => update = parse_update(&value()?)?,
             "--unloading" => unloading = parse_unloading(&value()?)?,
-            "--start" => starts.push(parse_start(&value()?)?),
+            "--hardening" => law = parse_law(&value()?)?,
+            "--start" => starts.push(value()?),
+            "--lower" => lower = Some(value()?),
+            "--upper" => upper = Some(value()?),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
                 if let Some(first) = data.name.replace(name.to_string()) {
@@ -358,10 +518,11 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
     if let (Some(setting), None) = (&sensitivity_setting, kind) {
         return Err(format!("{setting} needs --fields total or incremental"));
     }
-    if starts.is_empty() {
-        starts = DEFAULT_STARTS
-            .map(|(y0, h)| LinearHardeningParams { y0, h })
-            .to_vec();
+    // The fit parses them again, for its own law.
+    match law {
+        LawName::Linear => check_points::<LinearHardeningParams>(&starts, &lower, &upper)?,
+        LawName::Ludwik => check_points::<LudwikParams>(&starts, &lower, &upper)?,
+        LawName::Swift => check_points::<SwiftParams>(&starts, &lower, &upper)?,
     }
     Ok(Some(Options {
         source: data.source()?,
@@ -370,7 +531,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
         sensitivity,
         update,
         unloading,
+        law,
         starts,
+        lower,
+        upper,
         threads,
         repeats,
         scalar,
@@ -533,18 +697,82 @@ fn parse_count(text: &str) -> Result<usize, String> {
     }
 }
 
-fn parse_start(text: &str) -> Result<LinearHardeningParams, String> {
-    let parsed = text
-        .split_once(',')
-        .and_then(|(y0, h)| Some((y0.trim().parse().ok()?, h.trim().parse().ok()?)));
-    match parsed {
-        Some((y0, h)) if y0 > 0.0 && h >= 0.0 && f64::is_finite(y0 + h) => {
-            Ok(LinearHardeningParams { y0, h })
-        }
+fn parse_law(text: &str) -> Result<LawName, String> {
+    match text {
+        "linear" => Ok(LawName::Linear),
+        "ludwik" => Ok(LawName::Ludwik),
+        "swift" => Ok(LawName::Swift),
         _ => Err(format!(
-            "'{text}' is not a start point Y0,H with Y0 > 0 and H >= 0"
+            "unknown hardening law '{text}': use linear, ludwik or swift"
         )),
     }
+}
+
+/// `what` names it in the message.
+fn parse_point<M: Law>(text: &str, what: &str) -> Result<M, String> {
+    let error = || {
+        format!(
+            "'{text}' is not {what} {} with {}",
+            M::NAMES.join(","),
+            M::RULE
+        )
+    };
+    let parts: Option<Vec<f64>> = text.split(',').map(|v| v.trim().parse().ok()).collect();
+    let parts = parts
+        .filter(|p| p.len() == M::NAMES.len())
+        .ok_or_else(error)?;
+    // Any valid point has a place for every value.
+    let mut values = M::STARTS[0].values();
+    values.as_mut().copy_from_slice(&parts);
+    let point = M::from_values(values);
+    if point.is_admissible() {
+        Ok(point)
+    } else {
+        Err(error())
+    }
+}
+
+type Points<M> = (Vec<M>, Option<Bounds<M>>);
+
+/// Starting points and bounds, the defaults of the law where none are given.
+fn points<M: Law>(
+    starts: &[String],
+    lower: &Option<String>,
+    upper: &Option<String>,
+) -> Result<Points<M>, String> {
+    let starts = match starts {
+        [] => M::STARTS.to_vec(),
+        given => (given.iter())
+            .map(|text| parse_point(text, "a start point"))
+            .collect::<Result<_, _>>()?,
+    };
+    let bounds = match (lower, upper, M::BOUNDS) {
+        (None, None, default) => default,
+        (lower, upper, default) => {
+            let side = |text: &Option<String>, name: &str, default: Option<M>| match text {
+                Some(text) => parse_point(text, &format!("a bound {name}")),
+                None => default.ok_or(format!("{} hardening needs {name} too", M::TITLE)),
+            };
+            let bounds = Bounds {
+                lower: side(lower, "--lower", default.map(|b| b.lower))?,
+                upper: side(upper, "--upper", default.map(|b| b.upper))?,
+            };
+            let (low, high) = (bounds.lower.values(), bounds.upper.values());
+            if (low.as_ref().iter().zip(high.as_ref())).any(|(l, u)| l > u) {
+                return Err("--lower must not be above --upper".to_string());
+            }
+            Some(bounds)
+        }
+    };
+    Ok((starts, bounds))
+}
+
+fn check_points<M: Law>(
+    starts: &[String],
+    lower: &Option<String>,
+    upper: &Option<String>,
+) -> Result<(), String> {
+    points::<M>(starts, lower, upper).map(|_| ())
 }
 
 /// Minimum and median wall time in ms, and the last result.
@@ -600,7 +828,7 @@ impl Input {
     }
 }
 
-fn load(dataset: &Dataset, formulation: Formulation) -> Result<Input, LoadError> {
+fn load(dataset: &Dataset<Truth>, formulation: Formulation) -> Result<Input, LoadError> {
     let data = dataset.load()?;
     let kinematics = match formulation {
         Formulation::SmallStrain => Kinematics::SmallStrain(data.strain),
@@ -674,7 +902,7 @@ fn fields(
 }
 
 fn load_displacements(raw: &Raw) -> Result<DisplacementTest, Box<dyn Error>> {
-    let mut test = match raw.dataset {
+    let mut test = match &raw.dataset {
         Some(dataset) => dataset.load(),
         None => DisplacementTest::from_folder(&raw.folder),
     }?;
@@ -733,40 +961,106 @@ fn prepare(elasticity: Elasticity, input: &Input) -> Result<Problem, FastError> 
     }
 }
 
-fn print_header(truth: Option<LinearHardeningParams>) {
+/// Width of the first column.
+fn start_width<M: Law>() -> usize {
+    if M::NAMES.len() > 2 { 22 } else { 18 }
+}
+
+fn print_header<M: Law>(truth: Option<M>) {
     let error = if truth.is_some() { "error" } else { "" };
     let width = if truth.is_some() { 9 } else { 0 };
+    let first = start_width::<M>();
+    print!("\n{:<first$}", format!("start ({})", M::NAMES.join(", ")));
+    for (name, (column, _)) in M::NAMES.iter().zip(M::COLUMNS) {
+        print!("{name:>column$}{error:>width$}");
+    }
     println!(
-        "\n{:<18}{:>10}{error:>width$}{:>11}{error:>width$}{:>13}{:>7}{:>9}{:>11}{:>11}",
-        "start (Y0, H)", "Y0", "H", "SSR", "evals", "updates", "min ms", "median ms"
+        "{:>13}{:>7}{:>9}{:>11}{:>11}",
+        "SSR", "evals", "updates", "min ms", "median ms"
     );
 }
 
-fn print_row(
-    start: LinearHardeningParams,
-    fit: &Fit,
-    truth: Option<LinearHardeningParams>,
+fn print_row<M: Law>(
+    start: M,
+    fit: &Fit<M>,
+    truth: Option<M>,
+    bounds: Option<&Bounds<M>>,
     (min, median): (f64, f64),
 ) {
-    let percent = |value: f64, truth: Option<f64>| {
-        truth.map_or_else(String::new, |truth| {
-            format!("{:>9}", format!("{:+.2}%", (value / truth - 1.0) * 100.0))
-        })
-    };
+    let start: Vec<String> = (start.values().as_ref().iter().map(f64::to_string)).collect();
+    let first = start_width::<M>();
+    print!("{:<first$}", start.join(", "));
+    let (found, truth) = (fit.params.values(), truth.map(|t| t.values()));
+    for (i, (column, decimals)) in M::COLUMNS.iter().enumerate() {
+        print!("{:>column$.decimals$}", found[i]);
+        if let Some(truth) = &truth {
+            let error = format!("{:+.2}%", (found[i] / truth[i] - 1.0) * 100.0);
+            print!("{error:>9}");
+        }
+    }
+    let active = bounds.map_or_else(Vec::new, |b| b.active(&fit.params));
     println!(
-        "{:<18}{:>10.4}{}{:>11.3}{}{:>13.6}{:>7}{:>9}{:>11.3}{:>11.3}{}",
-        format!("{}, {}", start.y0, start.h),
-        fit.params.y0,
-        percent(fit.params.y0, truth.map(|t| t.y0)),
-        fit.params.h,
-        percent(fit.params.h, truth.map(|t| t.h)),
+        "{:>13.6}{:>7}{:>9}{:>11.3}{:>11.3}{}{}",
         fit.ssr,
         fit.evaluations,
         fit.field_updates,
         min,
         median,
-        if fit.converged { "" } else { "  NOT CONVERGED" }
+        if fit.converged { "" } else { "  NOT CONVERGED" },
+        if active.is_empty() {
+            String::new()
+        } else {
+            format!("  ON A BOUND: {}", active.join(", "))
+        }
     );
+}
+
+/// `Y0 = 210, H = 1600`
+fn listed<M: Parameters>(params: M) -> String {
+    let values = params.values();
+    let pairs = M::NAMES.iter().zip(values.as_ref());
+    let pairs: Vec<String> = pairs.map(|(name, v)| format!("{name} = {v}")).collect();
+    pairs.join(", ")
+}
+
+fn print_truth<M: Law>(truth: Truth) {
+    let (law, values) = match truth {
+        Truth::Linear(params) => (LinearHardeningParams::TITLE, listed(params)),
+        Truth::Ludwik(params) => (LudwikParams::TITLE, listed(params)),
+    };
+    println!("truth: {values} MPa");
+    if M::from_truth(truth).is_none() {
+        println!(
+            "NOTE: the data were made with {law} hardening, and the fit is with {}: its \
+             parameters have no true values here, so no errors are given",
+            M::TITLE
+        );
+    }
+}
+
+/// At the true parameters, with the law which made the data.
+fn stress_at(
+    truth: Truth,
+    elasticity: Elasticity,
+    unloading: Unloading,
+    strain: &PackedStrain,
+) -> Result<TimeSeries, FastError> {
+    fn stress<M: Parameters>(
+        params: M,
+        elasticity: Elasticity,
+        unloading: Unloading,
+        strain: &PackedStrain,
+    ) -> Result<TimeSeries, FastError> {
+        let mut history = StressHistory::for_strain(strain);
+        FastModel::new(elasticity, params)?
+            .with_unloading(unloading)
+            .stress_into(strain, &mut history)?;
+        Ok(history.to_time_series(strain))
+    }
+    match truth {
+        Truth::Linear(params) => stress(params, elasticity, unloading, strain),
+        Truth::Ludwik(params) => stress(params, elasticity, unloading, strain),
+    }
 }
 
 fn print_source(raw: &Raw) {
@@ -869,9 +1163,19 @@ fn print_unloading(count: UnloadingCount) {
 }
 
 fn run(options: &Options) -> Result<(), Box<dyn Error>> {
+    match options.law {
+        LawName::Linear => run_law::<LinearHardeningParams>(options),
+        LawName::Ludwik => run_law::<LudwikParams>(options),
+        LawName::Swift => run_law::<SwiftParams>(options),
+    }
+}
+
+fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
     let repeats = options.repeats;
     let source = &options.source;
-    let (elasticity, truth) = (source.elasticity(), source.truth());
+    let elasticity = source.elasticity();
+    let truth = source.truth().and_then(M::from_truth);
+    let (starts, bounds) = points::<M>(&options.starts, &options.lower, &options.upper)?;
 
     let formulation = options.formulation.unwrap_or_else(|| match source {
         Source::Prepared(dataset) => dataset.default_formulation(),
@@ -913,8 +1217,8 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
             Formulation::LargeDeformation => "large deformation",
         }
     );
-    if let Some(truth) = truth {
-        println!("truth: Y0 = {}, H = {} MPa", truth.y0, truth.h);
+    if let Some(truth) = source.truth() {
+        print_truth::<M>(truth);
     }
     println!(
         "{} threads, {repeats} repeats",
@@ -930,7 +1234,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
                 ..options.sensitivity
             };
             let mesh = time(repeats, || {
-                SensitivityFields::new(&problem, &input.coords, settings)
+                SensitivityFields::<M>::for_model(&problem, &input.coords, settings)
             })?;
             mesh_time = Some((mesh.min, mesh.median));
             println!(
@@ -940,7 +1244,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
             );
             println!("SSR is scaled, so it has no unit");
             let problem = prepare(elasticity, input)?.with_unloading(options.unloading);
-            Some((problem, mesh.result))
+            Some([(problem, mesh.result)])
         }
         None => {
             println!("virtual fields: uniform; SSR in N^2");
@@ -954,15 +1258,19 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
 
     print_header(truth);
     let mut found = None;
-    for &start in &options.starts {
+    let limits = bounds.as_ref();
+    for &start in &starts {
         let lm = LmOptions::default();
         let fit = match &mut sensitivity {
-            Some((problem, fields)) => time(repeats, || {
-                problem.identify_with_sensitivity(fields, start, &lm, options.update)
+            Some(tests) => time(repeats, || {
+                identify_tests_with_sensitivity(tests, start, limits, &lm, options.update)
             })?,
-            None => time(repeats, || problem.identify(start, &lm))?,
+            None => {
+                let tests = std::slice::from_ref(&problem);
+                time(repeats, || identify_tests(tests, start, limits, &lm))?
+            }
         };
-        print_row(start, &fit.result, truth, (fit.min, fit.median));
+        print_row(start, &fit.result, truth, limits, (fit.min, fit.median));
         if fit.result.converged {
             found = found.or(Some(fit.result.params));
         }
@@ -973,7 +1281,8 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     if let (Source::Displacements(raw), Some((fields, _))) = (source, &loaded.fields)
         && let Some(modes) = &fields.modes
     {
-        print_noise(raw, modes, found.map(|p| p.y0), elasticity);
+        let y0 = found.map(|p: M| p.initial_yield_stress());
+        print_noise(raw, modes, y0, elasticity);
     }
     println!("\n{:<18}{:>11}{:>11}", "", "min ms", "median ms");
     println!(
@@ -996,11 +1305,13 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         && let Source::Prepared(dataset) = source
         && let Some(expected) = dataset.load_fe_stress()?
     {
-        let mut history = StressHistory::for_strain(problem.strain());
-        FastVonMises::new(elasticity, dataset.truth)?
-            .with_unloading(options.unloading)
-            .stress_into(problem.strain(), &mut history)?;
-        let errors = stress_errors(&history.to_time_series(problem.strain()), &expected)?;
+        let found = stress_at(
+            dataset.truth,
+            elasticity,
+            options.unloading,
+            problem.strain(),
+        )?;
+        let errors = stress_errors(&found, &expected)?;
         println!("\nstress at the true parameters against FE, MPa");
         println!("{:<18}{:>11}{:>11}", "", "RMS", "max");
         for (name, e) in ["s11", "s22", "s12"].into_iter().zip(errors) {
@@ -1009,14 +1320,19 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     }
 
     if options.scalar {
-        run_scalar(options, input)?;
+        run_scalar(options, &starts, input)?;
     }
     Ok(())
 }
 
 /// Single runs: each takes seconds.
-fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
-    let (elasticity, truth) = (options.source.elasticity(), options.source.truth());
+fn run_scalar<M: Law>(
+    options: &Options,
+    starts: &[M],
+    input: &Input,
+) -> Result<(), Box<dyn Error>> {
+    let elasticity = options.source.elasticity();
+    let truth = options.source.truth().and_then(M::from_truth);
     let coords = &input.coords;
     // The reference sums over the whole grid, where its stress is zero outside the
     // specimen, so the area there, NaN from displacements, must be a number.
@@ -1045,30 +1361,33 @@ fn run_scalar(options: &Options, input: &Input) -> Result<(), Box<dyn Error>> {
         volume_change: matches!(input.kinematics, Kinematics::LargeDeformation(_)),
         ..Default::default()
     };
-    println!("\nscalar reference, 1 thread, single run");
+    let unbounded = if M::BOUNDS.is_some() || options.lower.is_some() {
+        ", without bounds"
+    } else {
+        ""
+    };
+    println!("\nscalar reference, 1 thread, single run{unbounded}");
     print_header(truth);
-    for &start in &options.starts {
-        let mut model = VMPlasticity::with_linear_hardening(
+    for &start in starts {
+        let mut model = VMPlasticity::new(
             elasticity.youngs_modulus,
             elasticity.poisson_ratio,
-            start.y0,
-            start.h,
+            start.scalar(),
         )
         .with_unloading(options.unloading);
         let fit = time(1, || {
             optimizer.optimize(&mut model, &strain, &fields, coords, &input.force)
         })?;
+        let mut values = start.values();
+        values.as_mut().copy_from_slice(&fit.result.parameters);
         let result = Fit {
-            params: LinearHardeningParams {
-                y0: fit.result.parameters[0],
-                h: fit.result.parameters[1],
-            },
+            params: M::from_values(values),
             ssr: fit.result.cost,
             evaluations: fit.result.stress_evaluations,
             field_updates: 0,
             converged: fit.result.converged,
         };
-        print_row(start, &result, truth, (fit.min, fit.median));
+        print_row(start, &result, truth, None, (fit.min, fit.median));
     }
     Ok(())
 }

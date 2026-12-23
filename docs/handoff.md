@@ -14,6 +14,7 @@ Everything is merged and pushed. Added on 2026-12-23, each with a section in the
 - `docs/literature`, with a first note on FEMU against VFM.
 - `docs/conventions.md`, pinned by `tests/conventions.rs` (issue 23), and setup instructions with a CalculiX installer in the README.
 - Stereo DIC by pyvale, from images to Y0 and H (part of issue 29).
+- Von Mises with Ludwik or Swift hardening in the solver and on the command line, Ludwik in the FE scripts (part of issue 29).
 
 Known weak spots:
 
@@ -36,7 +37,7 @@ Known weak spots:
 
 ## Next, in suggested order
 
-1. Demonstrator, issue 29. Ludwik hardening in the FE scripts and the solver is being built on 2026-12-23; then the new specimen, the runner and the document.
+1. Demonstrator, issue 29. The parts are there: Ludwik hardening, stereo DIC. Left: the new specimen, the runner and the document, being built on 2026-12-23.
 2. Tests on a fresh clone (33), CI (34), update of Rust to 1.100 (35).
 3. Python bindings (32), which the studies below can use.
 4. How to choose smoothing (27), then the width rule (18) and a kernel which adapts to the field (30).

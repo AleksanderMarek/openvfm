@@ -15,7 +15,7 @@
 //!
 //! make both diagonal at once: `q² = y1² + y2² + y3²` and `y_i = y_tr,i q / (q + w_i x)`.
 //! Shear does not couple. For isotropic parameters `T = I` and `w = (k1, k2, k2)`,
-//! the von Mises kernel. The state is kept in `y`, so `T` only acts on strain
+//! the von Mises kernels. The state is kept in `y`, so `T` only acts on strain
 //! increments and virtual-field weights.
 //!
 //! # Newton iteration
@@ -230,9 +230,23 @@ pub struct HillDerivative<S> {
     p: S,
 }
 
-impl<S: Simd, L: Law> HillVectors<S, L> {
-    /// Newton step along `v` from a point on the law, `(h - 1)` times a positive
-    /// factor, and the change of the `L_i` per unit of `v`, of the fastest one.
+impl<S: Simd, L: Law> Criterion<S> for HillVectors<S, L> {
+    type Squares = [S; NC];
+
+    #[inline(always)]
+    fn start_rate(&self, y2: &[S; NC], Path { dx, dq, .. }: &Path<S>) -> S {
+        let w = &self.rates;
+        y2[0].mul_add(
+            w[0].mul_add(*dx, *dq),
+            y2[1].mul_add(w[1].mul_add(*dx, *dq), y2[2] * w[2].mul_add(*dx, *dq)),
+        )
+    }
+
+    #[inline(always)]
+    fn inv_slowest(&self) -> S {
+        self.inv_slowest
+    }
+
     #[inline(always)]
     fn newton(&self, y2: &[S; NC], path: &Path<S>) -> (S, S, S) {
         let w = &self.rates;
@@ -254,94 +268,111 @@ impl<S: Simd, L: Law> HillVectors<S, L> {
         let step = n * excess * den.recip_estimate();
         (step, excess, self.fastest.mul_add(dx, dq))
     }
+}
 
-    /// Point on the law where a plastic step from `st` with trial stress squares `y2`
-    /// (sum `q2`) ends.
-    #[inline(always)]
-    fn solve(&self, y2: [S; NC], q2: S, st: &HillState<S>, plastic: S::Mask) -> End<S> {
-        let zero = S::splat(0.0);
-        let half = S::splat(0.5);
-        let power = <L::Vectors<S> as LawVectors<S>>::POWER;
-        let bracket = <L::Vectors<S> as LawVectors<S>>::BRACKET;
-        let near = S::splat(<L::Vectors<S> as LawVectors<S>>::NEAR);
-        let tolerance = S::splat(STEP_TOL);
+/// A quadratic yield criterion in variables which the return mapping scales one by one,
+/// `y_i = y_tr,i q / L_i` with `L_i = q + w_i x`.
+pub(super) trait Criterion<S: Simd>: Copy {
+    /// Squares of the trial stress `y_tr`, which belong to different `w`.
+    type Squares: Copy;
 
-        // At the start all L are equal to the yield stress, which simplifies Newton.
-        let w = &self.rates;
-        let mut base = self.law.start(st.p, st.q);
-        let Path { dx, dq, .. } = self.law.path(&base, zero, st.p);
-        let rate = y2[0].mul_add(
-            w[0].mul_add(dx, dq),
-            y2[1].mul_add(w[1].mul_add(dx, dq), y2[2] * w[2].mul_add(dx, dq)),
-        );
-        let excess = q2.sqrt_estimate() - st.q;
-        let mut d = q2 * excess * rate.recip_estimate();
+    /// `Σ y_tr,i² dL_i/dv` where all `L_i` are equal, at the start of the step.
+    fn start_rate(&self, y2: &Self::Squares, path: &Path<S>) -> S;
+    /// Newton step along `v` from a point on the law, `(h - 1)` times a positive
+    /// factor, and the change of the `L_i` per unit of `v`, of the fastest one.
+    fn newton(&self, y2: &Self::Squares, path: &Path<S>) -> (S, S, S);
+    /// At least the inverse of the smallest `w`.
+    fn inv_slowest(&self) -> S;
+}
 
-        if !power {
-            for _ in 0..MAX_ITER {
-                let path = self.law.path(&base, d, st.p);
-                let (step, _, rate) = self.newton(&y2, &path);
-                d = d + step;
-                let large = (step.abs() * rate).gt(tolerance * path.q);
-                if !S::any(S::and(plastic, large)) {
-                    break;
-                }
-            }
-            return self.law.end(&base, d, st.p);
-        }
+/// Point on the law where a plastic step ends which starts from plastic strain `p` and
+/// yield stress `q`, with trial stress squares `y2` of sum `q2`.
+#[inline(always)]
+pub(super) fn solve<S: Simd, V: LawVectors<S>, C: Criterion<S>>(
+    criterion: &C,
+    law: &V,
+    y2: C::Squares,
+    q2: S,
+    (p, q): (S, S),
+    plastic: S::Mask,
+) -> End<S> {
+    let zero = S::splat(0.0);
+    let half = S::splat(0.5);
+    let power = V::POWER;
+    let bracket = V::BRACKET;
+    let near = S::splat(V::NEAR);
+    let tolerance = S::splat(STEP_TOL);
 
-        let start = base.v;
-        // Improve the prediction where the series can. It ends at half the base.
-        let far = (d * base.inverse).gt(half);
-        for _ in 0..2 {
-            let (step, _, _) = self.newton(&y2, &self.law.path(&base, d, st.p));
-            let next = d + step;
-            let usable = S::and(
-                half.gt((next * base.inverse).abs()),
-                half.gt(d * base.inverse),
-            );
-            d = S::select(usable, next, d);
-        }
-        let mut v = start + d;
-        let (mut low, mut high) = (start, S::splat(f64::INFINITY));
-        if bracket && S::any(S::and(plastic, S::or(far, zero.gt(start - S::splat(TINY))))) {
-            // The return would be longest with the slowest rate and no hardening.
-            let longest = self
-                .inv_slowest
-                .mul_add(excess + S::splat(1e-3) * st.q, st.p);
-            high = self.law.variable(longest);
-            v = S::select(v.gt(high), high, v);
-        }
+    // At the start all L are equal to the yield stress, which simplifies Newton.
+    let mut base = law.start(p, q);
+    let rate = criterion.start_rate(&y2, &law.path(&base, zero, p));
+    let excess = q2.sqrt_estimate() - q;
+    let mut d = q2 * excess * rate.recip_estimate();
+
+    if !power {
         for _ in 0..MAX_ITER {
-            // One step from the base, where the law is exact, and one on the series.
-            base = self.law.base(v, st.p);
-            let path = self.law.path(&base, zero, st.p);
-            let (first, excess, _) = self.newton(&y2, &path);
-            if bracket {
-                let left = excess.gt(zero);
-                low = S::select(left, v, low);
-                high = S::select(left, high, v);
-            }
-            let close = half.gt((first * base.inverse).abs());
-            let path = self.law.path(&base, first, st.p);
-            let (second, _, rate) = self.newton(&y2, &path);
-            d = S::select(close, first + second, first);
-            let far = S::or(
-                (d * base.inverse).abs().gt(near),
-                (second.abs() * rate).gt(tolerance * path.q),
-            );
-            v = base.v + d;
-            if !S::any(S::and(plastic, far)) {
+            let path = law.path(&base, d, p);
+            let (step, _, rate) = criterion.newton(&y2, &path);
+            d = d + step;
+            let large = (step.abs() * rate).gt(tolerance * path.q);
+            if !S::any(S::and(plastic, large)) {
                 break;
             }
-            if bracket {
-                let middle = half * (low + high);
-                let outside = S::or(v.gt(high), low.gt(v));
-                v = S::select(S::and(far, outside), middle, v);
-            }
         }
-        self.law.end(&base, d, st.p)
+        return law.end(&base, d, p);
     }
+
+    let start = base.v;
+    // Improve the prediction where the series can. It ends at half the base.
+    let far = (d * base.inverse).gt(half);
+    for _ in 0..2 {
+        let (step, _, _) = criterion.newton(&y2, &law.path(&base, d, p));
+        let next = d + step;
+        let usable = S::and(
+            half.gt((next * base.inverse).abs()),
+            half.gt(d * base.inverse),
+        );
+        d = S::select(usable, next, d);
+    }
+    let mut v = start + d;
+    let (mut low, mut high) = (start, S::splat(f64::INFINITY));
+    if bracket && S::any(S::and(plastic, S::or(far, zero.gt(start - S::splat(TINY))))) {
+        // The return would be longest with the slowest rate and no hardening.
+        let longest = criterion
+            .inv_slowest()
+            .mul_add(excess + S::splat(1e-3) * q, p);
+        high = law.variable(longest);
+        v = S::select(v.gt(high), high, v);
+    }
+    for _ in 0..MAX_ITER {
+        // One step from the base, where the law is exact, and one on the series.
+        base = law.base(v, p);
+        let path = law.path(&base, zero, p);
+        let (first, excess, _) = criterion.newton(&y2, &path);
+        if bracket {
+            let left = excess.gt(zero);
+            low = S::select(left, v, low);
+            high = S::select(left, high, v);
+        }
+        let close = half.gt((first * base.inverse).abs());
+        let path = law.path(&base, first, p);
+        let (second, _, rate) = criterion.newton(&y2, &path);
+        d = S::select(close, first + second, first);
+        let far = S::or(
+            (d * base.inverse).abs().gt(near),
+            (second.abs() * rate).gt(tolerance * path.q),
+        );
+        v = base.v + d;
+        if !S::any(S::and(plastic, far)) {
+            break;
+        }
+        if bracket {
+            let middle = half * (low + high);
+            let outside = S::or(v.gt(high), low.gt(v));
+            v = S::select(S::and(far, outside), middle, v);
+        }
+    }
+    law.end(&base, d, p)
 }
 
 impl<S: Simd, L: Law> MaterialVectors<S> for HillVectors<S, L> {
@@ -382,7 +413,7 @@ impl<S: Simd, L: Law> MaterialVectors<S> for HillVectors<S, L> {
             st.y = y;
             return;
         }
-        let end = self.solve(y2, q2, st, plastic);
+        let end = solve(self, &self.law, y2, q2, (st.p, st.q), plastic);
 
         // Return to the yield surface: y = r y_tr.
         let w = self.rates;

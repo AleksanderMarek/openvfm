@@ -6,13 +6,15 @@ use std::ops::IndexMut;
 use super::hardening::{LinearVectors, LudwikVectors, MAX_LAW, SwiftVectors};
 use super::hill::{HillConstants, Law};
 use super::kernel::{Constants, Material};
+use super::mises::MisesConstants;
 use super::simd::Simd;
 use super::{Elasticity, FastError};
 use crate::constitutive::hill_plasticity::{HillCoefficients, HillError, YieldStresses};
 
 /// A parameter set, which also names the material model it belongs to:
 ///
-/// - [`LinearHardeningParams`]: von Mises with linear hardening;
+/// - [`LinearHardeningParams`], [`SwiftParams`] or [`LudwikParams`]: von Mises with that
+///   hardening law;
 /// - [`HillParams`] of [`LinearHardeningParams`], [`SwiftParams`] or [`LudwikParams`]:
 ///   Hill48 with that hardening law.
 ///
@@ -144,7 +146,45 @@ impl Parameters for LinearHardeningParams {
     }
 }
 
-/// A hardening law for [`HillParams`].
+/// Von Mises with a hardening law in the general kernel. The parameters are those of the
+/// law alone, so the kernel gives their derivatives directly.
+macro_rules! von_mises {
+    ($law:ident, [$($field:ident),+], $names:expr) => {
+        impl Parameters for $law {
+            type Values = [f64; 3];
+            type Material = MisesConstants<Self>;
+
+            const NAMES: &'static [&'static str] = &$names;
+
+            fn values(&self) -> [f64; 3] {
+                [$(self.$field),+]
+            }
+
+            fn from_values([$($field),+]: [f64; 3]) -> Self {
+                Self { $($field),+ }
+            }
+
+            fn material(&self, elasticity: Elasticity) -> Result<MisesConstants<Self>, FastError> {
+                self.check()?;
+                Ok(MisesConstants::new(elasticity, *self))
+            }
+
+            fn chain(&self, _derivatives: &mut [f64; 3]) {}
+
+            fn may_vanish(index: usize) -> bool {
+                <Self as HardeningParameters>::may_vanish(index)
+            }
+
+            fn repaired(self) -> Self {
+                HardeningParameters::repaired(self)
+            }
+        }
+    };
+}
+von_mises!(SwiftParams, [k, epsilon_0, n], ["K", "e0", "n"]);
+von_mises!(LudwikParams, [y0, k, n], ["Y0", "K", "n"]);
+
+/// A hardening law, on its own for von Mises or in [`HillParams`].
 pub trait HardeningParameters: Law + Debug + PartialEq + 'static {
     /// Its parameters and three yield stresses.
     #[doc(hidden)]
