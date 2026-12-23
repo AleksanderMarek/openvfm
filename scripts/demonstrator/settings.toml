@@ -18,7 +18,7 @@ height = 36.0           # mm, between the grips
 thickness = 1.5         # mm
 cuts = ["-12,2.5,5.5,7", "12,-2.5,4.5,6"]   # ellipses x,y,rx,ry in mm
 roi = 18.0              # height of the region which is measured, mm
-pull = 0.8              # last displacement of the upper grip, mm
+pull = 0.8              # last displacement of the moving grip, mm
 
 [fe]
 steps = 28
@@ -30,6 +30,7 @@ coarse_size = 1.2       # of the second mesh
 coarse_size_at_cuts = 0.6
 
 [images]
+margin = 60             # pixels around the region at the start; the sheet moves by up to 39
 shift = 0.1             # along z at the last step, mm
 tilt = [0.2, 0.3]       # about x and y at the last step, degrees
 poses = 24              # of the calibration plate
