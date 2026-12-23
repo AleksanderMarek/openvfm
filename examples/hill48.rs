@@ -4,7 +4,11 @@
 //! cargo run --release --example hill48 -- bench
 //! cargo run --release --example hill48 -- study [starts] [noise draws]
 //! cargo run --release --example hill48 -- real [starts]
+//! cargo run --release --example hill48 -- unloading [starts]
 //! ```
+//!
+//! `unloading` fits the real test with Ludwik hardening and total fields, once for each
+//! treatment of elastic steps of yielding points.
 //!
 //! # Synthetic tests
 //! The strain is that of `full_data`, a von Mises specimen, for every material angle.
@@ -31,7 +35,7 @@ use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, HillParams, LinearHardeningParams, LmOptions,
     LudwikParams, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
-    StressHistory, SwiftParams, UpdateRule, YieldStresses, identify_tests,
+    StressHistory, SwiftParams, Unloading, UpdateRule, YieldStresses, identify_tests,
     identify_tests_with_sensitivity,
 };
 use vfm_rust::{Force, GradientSeries, TimeSeries};
@@ -344,13 +348,24 @@ fn study(starts: usize, draws: usize) -> Result<(), Failure> {
 struct Real {
     data: Measurements,
     deformation: GradientSeries,
+    unloading: Unloading,
 }
 
 impl Real {
+    fn load() -> Result<Self, Failure> {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/dn45");
+        Ok(Self {
+            data: Measurements::from_folder(&folder)?,
+            deformation: GradientSeries::from_folder(&folder.join("F"))?,
+            unloading: Unloading::Elastic,
+        })
+    }
+
     fn problem(&self) -> Result<Problem, FastError> {
         let fields = [self.data.uniform_gradient()];
         let (area, force) = (&self.data.coords.area, &self.data.force);
         Problem::large_deformation(ELASTICITY, &self.deformation, &fields, area, force)?
+            .with_unloading(self.unloading)
             .with_material_angle(45.0)
     }
 
@@ -467,12 +482,56 @@ fn isotropic(y0: f64, k: f64, n: f64) -> LudwikHill {
     }
 }
 
+fn ludwik_bounds() -> Bounds<LudwikHill> {
+    Bounds {
+        lower: LudwikHill::from_values([80.0, 100.0, 0.1, 80.0, 80.0, 45.0]),
+        upper: LudwikHill::from_values([300.0, 1500.0, 0.9, 300.0, 300.0, 180.0]),
+    }
+}
+
+fn unloading(starts: usize) -> Result<(), Failure> {
+    let mut real = Real::load()?;
+    let bounds = ludwik_bounds();
+    println!(
+        "| Unloading | {} | RMS, N | Starts within 0.1% | After plastic, % | After yield, % |",
+        LudwikHill::NAMES.join(" | ")
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    for unloading in [
+        Unloading::Elastic,
+        Unloading::Hold,
+        Unloading::Extrapolate,
+        Unloading::HoldUntilYield,
+    ] {
+        real.unloading = unloading;
+        let kind = Some(SensitivityKind::Total);
+        let mut tests = Tests::new(vec![real.problem()?], &real.data.coords, kind)?;
+        let mut random = Random(3);
+        let mut fits = (0..starts)
+            .map(|_| tests.identify(random.start(&bounds), &bounds))
+            .collect::<Result<Vec<_>, _>>()?;
+        fits.sort_by(|a, b| a.ssr.total_cmp(&b.ssr));
+        let best = fits[0].params;
+        let same = |fit: &&Fit<LudwikHill>| {
+            let pairs = fit.params.values().into_iter().zip(best.values());
+            fit.converged && pairs.into_iter().all(|(a, b)| (a / b - 1.0).abs() < 1e-3)
+        };
+        let count = real.problem()?.count_unloading(best)?;
+        let part = |n: usize| 100.0 * n as f64 / count.plastic as f64;
+        println!(
+            "| {unloading:?} | {} | {:.1} | {} / {starts} | {:.1} | {:.1} |",
+            best.values().map(|v| format!("{v:.3}")).join(" | "),
+            real.force_error(best)?.0,
+            fits.iter().filter(same).count(),
+            part(count.unloading),
+            part(count.elastic_after_yield)
+        );
+    }
+    Ok(())
+}
+
 fn real(starts: usize) -> Result<(), Failure> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/dn45");
-    let real = Real {
-        data: Measurements::from_folder(&folder)?,
-        deformation: GradientSeries::from_folder(&folder.join("F"))?,
-    };
+    let real = Real::load()?;
     let problem = real.problem()?;
     println!(
         "{} points x {} steps",
@@ -509,10 +568,7 @@ fn real(starts: usize) -> Result<(), Failure> {
         (best.ssr / real.data.force.len() as f64).sqrt()
     );
 
-    let ludwik = Bounds {
-        lower: LudwikHill::from_values([80.0, 100.0, 0.1, 80.0, 80.0, 45.0]),
-        upper: LudwikHill::from_values([300.0, 1500.0, 0.9, 300.0, 300.0, 180.0]),
-    };
+    let ludwik = ludwik_bounds();
     real.fits("Ludwik hardening", &ludwik, starts)?;
     real.settings(&ludwik)?;
     let swift = Bounds {
@@ -670,6 +726,7 @@ fn main() -> Result<(), Failure> {
         Some("bench") => bench(),
         Some("study") => study(number(1, 20)?, number(2, 20)?),
         Some("real") => real(number(1, 12)?),
-        _ => Err("use bench, study or real; see the top of examples/hill48.rs".into()),
+        Some("unloading") => unloading(number(1, 8)?),
+        _ => Err("use bench, study, real or unloading; see the top of examples/hill48.rs".into()),
     }
 }
