@@ -9,7 +9,7 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - `known_displacements.py`: error of renderer and DIC, apart, for shifts and stretches.
 - `stereo_images.py`, `stereo_correlate.py`, `known_motions.py`: the same with two cameras, see below. `stereo.py` has the parts.
 - `render.py`, `camera.py`, `dic.py`: the parts, to use from Python.
-- `test_images.py`: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 25 s, also runs `test_stereo.py`.
+- `test_images.py`: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 20 s, also runs `test_stereo.py`.
 
 `docs/perf-log.md` has the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
 
@@ -53,4 +53,6 @@ uv run --project scripts/dic scripts/dic/known_motions.py --output data/known_mo
 - **Calibration** by pyvale from 24 poses of a plate of 12 x 9 dots, 1.6 mm apart, turned by up to 25 degrees. `--calibration exact` takes the true parameters instead. The dots are larger than on common plates, because pyvale wants every dot, also the white centres of the three rings, to cover 500 to 10000 pixels.
 - **Axes**: pyvale gives points in the frame of the first camera. The plane through the undeformed sheet gives z, and two marks, points whose place is known on the specimen and in the first image, give the origin and the x axis. A real test needs such marks. **The undeformed sheet must be flat.**
 - **Output**: x to the right and y down as in the 2D images, and `Uz/` positive towards the cameras. The Rust code reads `Ux/` and `Uy/` and ignores `Uz/`. The values are interpolated from the points of pyvale to the grid of the 2D images.
-- **Errors**: `known_motions.py` measures them, with the results in `docs/perf-log.md`. In the plane they are like those of 2D DIC, but motion out of plane adds none. W scatters about 6 times as much as U and V.
+- **The axes tilt with the sheet**, unless `--keep-tilt` is given. On a tilted sheet the slope of the thinning surface looks like strain in a plane F: a tilt of 0.4 degrees moves H by 60 MPa with the uniform field, even with exact displacements. `exact/` keeps the tilt, `exact_level/` does not; identify from the latter.
+- **Edges**: pyvale correlates the whole square subset, with the background in it; its option for partial subsets and the mask only select points. The nearest points to an edge are off by up to 0.07 pixels, so those with less than 0.6 of their subset on the specimen are left out and the grid is extrapolated there. A background as bright as the specimen (`--background 120`) lowers the errors at straight edges by about a third.
+- **Errors**: `known_motions.py` measures them, with the results in `docs/perf-log.md`. In the plane they are no larger than those of 2D DIC, and motion out of plane adds none. W scatters about 6 times as much as U and V.
