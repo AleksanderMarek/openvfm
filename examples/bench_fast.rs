@@ -35,9 +35,16 @@ fn pool(threads: usize) -> rayon::ThreadPool {
         .expect("thread pool")
 }
 
+/// With the E of the recorded timings, not that of the dataset.
+fn full_data() -> Result<Dataset, &'static str> {
+    let mut dataset = *Dataset::find("full_data").ok_or("unknown dataset")?;
+    dataset.elasticity.youngs_modulus = 205_000.0;
+    Ok(dataset)
+}
+
 /// Preparation, replacing virtual fields, and evaluation by kind of weights.
 fn bench_preparation(data: &Measurements) -> Result<(), Box<dyn std::error::Error>> {
-    let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
+    let dataset = full_data()?;
     let f = dataset.load_deformation(data)?;
     let (material, truth) = (dataset.elasticity, dataset.truth);
     let (area, force) = (&data.coords.area, &data.force);
@@ -90,7 +97,7 @@ fn bench_preparation(data: &Measurements) -> Result<(), Box<dyn std::error::Erro
 
 /// Building the virtual mesh, and one update of sensitivity-based virtual fields.
 fn bench_sensitivity(data: &Measurements) -> Result<(), Box<dyn std::error::Error>> {
-    let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
+    let dataset = full_data()?;
     let uniform = [data.uniform_gradient()];
     let (area, force) = (&data.coords.area, &data.force);
     let material = dataset.elasticity;

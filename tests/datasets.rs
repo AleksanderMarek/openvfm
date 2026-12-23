@@ -1,4 +1,5 @@
-//! Accuracy of the fast path on the benchmark datasets, with their own E and nu.
+//! Accuracy of the fast path on the benchmark datasets, with their own E and nu
+//! except where a recorded result was made with another.
 //!
 //! Expected values come from an independent Python implementation.
 
@@ -6,7 +7,7 @@ use std::sync::OnceLock;
 
 use vfm_rust::TimeSeries;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{Dataset, Measurements, stress_errors};
+use vfm_rust::datasets::{DATASETS, DISPLACEMENT_DATASETS, Dataset, Measurements, stress_errors};
 use vfm_rust::fast::{FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem, StressHistory};
 use vfm_rust::loaders::LoadError;
 
@@ -86,8 +87,10 @@ fn exact_data_give_the_true_parameters() {
 
 #[test]
 fn image_data_give_the_known_small_strain_result() {
-    let dataset = dataset("full_data");
-    let problem = problem(dataset, &dataset.load().unwrap());
+    // The E of the recorded numbers, not that of the dataset.
+    let mut dataset = *dataset("full_data");
+    dataset.elasticity.youngs_modulus = 205_000.0;
+    let problem = problem(&dataset, &dataset.load().unwrap());
     for fit in identify_from_all_starts(&problem) {
         assert!((fit.params.y0 - 210.6714).abs() < 0.05);
         assert!((fit.params.h - 1280.668).abs() < 1.0);
@@ -148,4 +151,20 @@ fn a_missing_dataset_says_how_to_create_it() {
     let error = missing.load().err().unwrap();
     assert!(matches!(error, LoadError::MissingDataset { .. }));
     assert!(error.to_string().contains("export_data.py"));
+}
+
+#[test]
+fn image_datasets_have_the_youngs_modulus_of_the_images() {
+    let prepared = DATASETS.map(|d| (d.name, d.elasticity.youngs_modulus));
+    let raw = DISPLACEMENT_DATASETS
+        .each_ref()
+        .map(|d| (d.name, d.elasticity.youngs_modulus));
+    for (name, e) in prepared.into_iter().chain(raw) {
+        let expected = if name == "exact_linear" {
+            205_000.0
+        } else {
+            200_500.0
+        };
+        assert_eq!(e, expected, "{name}");
+    }
 }

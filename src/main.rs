@@ -44,7 +44,8 @@ Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
   --fields F      virtual fields: uniform, or sensitivity-based from the total or
                   incremental stress sensitivity [default: uniform]
   --youngs-modulus E
-                  in MPa [default: that of the dataset]
+                  in MPa [default: that of the dataset: 205000 for
+                  exact_linear, 200500 for those from images or CalculiX]
   --poisson-ratio NU
                   between -1 and 0.5 [default: that of the dataset]
   --threads N     worker threads [default: all logical cores]
@@ -54,17 +55,18 @@ Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 
 Displacements only:
   --thickness T   of the specimen, in mm [default: that of the dataset]
-  --method M      from displacements to F: gaussian, smoothing and differences,
-                  or linear, planes fitted around each point, which are not
-                  biased at edges [default: gaussian]
+  --method M      from displacements to F: linear, planes fitted around each point,
+                  which are not biased at edges, or gaussian, smoothing and
+                  differences [default: linear; gaussian with --window or
+                  --smoothing none]
   --smoothing S   standard deviation of the Gaussian weights of either method, in
-                  grid points; none for differences alone [default: 2]
+                  grid points; none, gaussian only, for differences alone
+                  [default: 2.65 for linear, 2 for gaussian]
   --window W      smoothing window of the gaussian method: centred, 2 ceil(3 S) + 1
                   points, or matlab, the even window of floor(6 S) points and the
                   grid spacing of the MATLAB original [default: centred]
-  --modes N       modes in time to keep: auto, those which stand out from noise, a
-                  number, or all [default: all for gaussian; auto for linear, or
-                  all with fewer than 20 load steps]
+  --modes N       modes in time to keep: auto, those which stand out from noise (at
+                  least 20 load steps), a number, or all [default: all]
   --unloaded DIR  Ux/ and Uy/, X.csv and Y.csv of images taken before loading, with
                   the same points and reference image; their mean is subtracted
   --trim R0:R1,C0:C1
@@ -89,6 +91,10 @@ Sensitivity-based virtual fields only:
                   [default: selective:0.1,3.1]
 ";
 
+/// Default widths of the two methods, in grid points.
+const LINEAR_SIGMA: f64 = 2.65;
+const GAUSSIAN_SIGMA: f64 = 2.0;
+
 const DEFAULT_STARTS: [(f64, f64); 3] = [(210.0, 1600.0), (120.0, 500.0), (350.0, 4000.0)];
 
 /// What to identify from, with everything needed to read it.
@@ -109,7 +115,7 @@ struct Raw {
     truth: Option<LinearHardeningParams>,
     thickness: f64,
     method: Method,
-    /// `None` for the default of the method.
+    /// `None` if not asked for.
     modes: Option<Modes>,
     trim: Option<Trim>,
     unloaded: Option<PathBuf>,
@@ -125,18 +131,6 @@ enum Method {
     Linear {
         sigma: f64,
     },
-}
-
-impl Raw {
-    /// `None` if they are not needed at all.
-    fn modes(&self, ntime: usize) -> Option<Modes> {
-        match (self.modes, self.method) {
-            (Some(modes), _) => Some(modes),
-            (None, Method::Gaussian { .. }) => None,
-            (None, Method::Linear { .. }) if ntime < MIN_STEPS => Some(Modes::All),
-            (None, Method::Linear { .. }) => Some(Modes::Automatic),
-        }
-    }
 }
 
 impl Source {
@@ -259,14 +253,19 @@ impl DataArgs {
     }
 
     fn method(&self) -> Result<Method, String> {
-        let sigma = self.sigma.unwrap_or(Some(2.0));
-        if self.linear == Some(true) {
+        // Without --method, the options which only the Gaussian has choose it.
+        let linear = self
+            .linear
+            .unwrap_or(self.matlab_window.is_none() && self.sigma != Some(None));
+        if linear {
             if self.matlab_window.is_some() {
                 return Err("--window is for --method gaussian".to_string());
             }
+            let sigma = self.sigma.unwrap_or(Some(LINEAR_SIGMA));
             let sigma = sigma.ok_or("--method linear needs a --smoothing width")?;
             return Ok(Method::Linear { sigma });
         }
+        let sigma = self.sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
         let matlab = self.matlab_window.unwrap_or(false);
         if matlab && sigma.is_none() {
             return Err("--window needs smoothing".to_string());
@@ -606,7 +605,6 @@ fn fields(
     formulation: Formulation,
 ) -> Result<(Input, FieldsFound), DisplacementError> {
     let measured = &test.measured;
-    let modes = raw.modes(measured.steps.len());
     let (specimen, modes): (SpecimenFields, _) = match raw.method {
         Method::Gaussian { smoothing, spacing } => {
             let options = GradientOptions {
@@ -615,7 +613,8 @@ fn fields(
                 trim: raw.trim.clone(),
             };
             let mut specimen = specimen_fields(measured, raw.thickness, &options)?;
-            let modes = modes
+            let modes = raw
+                .modes
                 .map(|modes| keep_modes(&mut specimen.deformation, modes))
                 .transpose()?;
             (specimen, modes)
@@ -623,7 +622,7 @@ fn fields(
         Method::Linear { sigma } => {
             let options = FitOptions {
                 fit: LocalFit::linear(sigma),
-                modes: modes.unwrap_or(Modes::All),
+                modes: raw.modes.unwrap_or(Modes::All),
                 trim: raw.trim.clone(),
             };
             let (specimen, modes) = fitted_fields(measured, raw.thickness, &options)?;

@@ -262,9 +262,12 @@ fn bad_input_is_an_error_without_a_panic() {
 }
 
 /// Values of `examples/dic_study.rs` and `tests/displacement.rs`, in
-/// `docs/perf-log.md`. Without the data there is nothing to check.
+/// `docs/perf-log.md`, with the E and method they were made with. Without the data
+/// there is nothing to check.
 #[test]
 fn named_displacements_give_the_documented_parameters() {
+    const OLD_E: [&str; 2] = ["--youngs-modulus", "205000"];
+    const GAUSSIAN: [&str; 2] = ["--method", "gaussian"];
     let cases: [(&[&str], f64, f64); 8] = [
         (
             &["full_data_displacement", "--window", "matlab"],
@@ -282,6 +285,8 @@ fn named_displacements_give_the_documented_parameters() {
                 "linear",
                 "--smoothing",
                 "2.7",
+                "--modes",
+                "auto",
                 "--youngs-modulus",
                 "200500",
             ],
@@ -302,17 +307,99 @@ fn named_displacements_give_the_documented_parameters() {
         ),
     ];
     for (args, y0, h) in cases {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("data")
-            .join(args[0]);
-        if !data.is_dir() {
-            eprintln!("skipped: no data/{}", args[0]);
+        if !has_data(args[0]) {
             continue;
         }
-        let found = fit(args);
+        let mut args = args.to_vec();
+        // `--window` implies the Gaussian already.
+        if !args.contains(&"--method") && !args.contains(&"--window") {
+            args.extend(GAUSSIAN);
+        }
+        if !args.contains(&"--youngs-modulus") {
+            args.extend(OLD_E);
+        }
+        let found = fit(&args);
         assert!(
             (found.0 - y0).abs() < 0.05 && (found.1 - h).abs() < 0.5,
             "{args:?}: {found:?}"
+        );
+    }
+}
+
+fn has_data(name: &str) -> bool {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("data")
+        .join(name);
+    if !data.is_dir() {
+        eprintln!("skipped: no data/{name}");
+    }
+    data.is_dir()
+}
+
+#[test]
+fn the_default_method_is_the_linear_fit_with_all_modes() {
+    let folder = Folder::new("defaults");
+    let printed = |extra: &[&str]| {
+        let mut args = vec![folder.path()];
+        args.extend(MATERIAL);
+        args.extend(extra);
+        output(&args)
+    };
+    let text = printed(&[]);
+    assert!(text.contains("local linear fit, sigma 2.65"), "{text}");
+    assert!(text.contains("modes in time kept: 6 of 6"), "{text}");
+
+    // The options of the Gaussian alone choose it, without modes in time.
+    for (extra, expected) in [
+        (
+            &["--method", "gaussian"][..],
+            "centred window of 13 points, sigma 2;",
+        ),
+        (
+            &["--window", "centred"],
+            "centred window of 13 points, sigma 2;",
+        ),
+        (
+            &["--window", "matlab"],
+            "MATLAB window of 12 points, sigma 2;",
+        ),
+        (&["--smoothing", "none"], "smoothing: none;"),
+    ] {
+        let text = printed(extra);
+        assert!(text.contains(expected), "{extra:?}: {text}");
+        assert!(!text.contains("modes in time"), "{extra:?}: {text}");
+    }
+    // A width alone does not.
+    let text = printed(&["--smoothing", "3"]);
+    assert!(text.contains("local linear fit, sigma 3"), "{text}");
+}
+
+/// The "New defaults" table of `docs/perf-log.md`. Fifty load steps, so that all
+/// modes differs from the automatic choice.
+#[test]
+fn image_data_use_the_new_defaults() {
+    if has_data("image_clean") {
+        let text = output(&["image_clean", "--start", "210,1600"]);
+        for expected in [
+            "E = 200500, nu = 0.3",
+            "local linear fit, sigma 2.65",
+            "modes in time kept: 50 of 50",
+            "suggested --smoothing",
+        ] {
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
+    }
+    for (name, y0, h) in [
+        ("image_clean", 209.55, 1584.0),
+        ("full_data", 211.30, 1491.6),
+    ] {
+        if !has_data(name) {
+            continue;
+        }
+        let found = fit(&[name]);
+        assert!(
+            (found.0 - y0).abs() < 0.05 && (found.1 - h).abs() < 0.5,
+            "{name}: {found:?}"
         );
     }
 }
