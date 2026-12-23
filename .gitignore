@@ -5,3 +5,5 @@
 __pycache__/
 .~lock.*#
 .claude/worktrees/
+# Elsevier user licence, not for redistribution
+/reference/papers/zhang-2023-*.pdf
