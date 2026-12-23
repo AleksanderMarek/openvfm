@@ -221,8 +221,11 @@ fn compare<L: Scalar, const A: usize>(
 }
 
 /// Largest differences over laws, exponents, formulations, angles and sets.
-fn compare_all(data: &Data, angles: &[f64]) -> Worst {
-    let mut worst = Worst::default();
+/// The limit for the last set, whose yield surface has sharp corners, is wider because of
+/// the strain increments stored as f32: the largest error on the whole dataset is 1.01e-4
+/// MPa, and 2.3e-5 with f64. Tighter tolerances of the kernel do not change it.
+fn compare_all(data: &Data, angles: &[f64]) {
+    let mut worst = [Worst::default(); 3];
     let large = log_strain(&data.deformation).unwrap().compute_increments();
     for (name, increments) in [
         ("small", data.strain.compute_increments()),
@@ -233,7 +236,8 @@ fn compare_all(data: &Data, angles: &[f64]) -> Worst {
                 .unwrap()
                 .with_material_angle(angle)
                 .unwrap();
-            for alphas in SETS {
+            for ((alphas, worst), limit) in SETS.into_iter().zip(&mut worst).zip([5e-5, 5e-5, 2e-4])
+            {
                 let found = [
                     compare::<_, 6>(yld(LINEAR, alphas), &increments, &packed),
                     compare::<_, 6>(yld(SWIFT, alphas), &increments, &packed),
@@ -243,25 +247,23 @@ fn compare_all(data: &Data, angles: &[f64]) -> Worst {
                     compare::<_, 8>(yld(LUDWIK, alphas), &increments, &packed),
                 ];
                 println!("{name} {angle} {alphas:?}: {found:?}");
-                worst = found.into_iter().fold(worst, Worst::max);
+                *worst = found.into_iter().fold(*worst, Worst::max);
+                assert!(worst.stress < limit && worst.peeq < 1e-8, "{worst:?}");
             }
         }
     }
-    println!("largest: {worst:?}");
-    worst
+    println!("largest for each set: {worst:?}");
 }
 
 #[test]
 fn stress_and_plastic_strain_match_the_scalar_reference() {
-    let worst = compare_all(&load(8), &[30.0]);
-    assert!(worst.stress < 1e-4 && worst.peeq < 1e-8, "{worst:?}");
+    compare_all(&load(8), &[30.0]);
 }
 
 #[test]
 #[ignore = "the same on every point and at four angles, minutes"]
 fn stress_matches_the_scalar_reference_on_the_whole_dataset() {
-    let worst = compare_all(&load(1), &[0.0, 30.0, 45.0, 90.0]);
-    assert!(worst.stress < 1e-4 && worst.peeq < 1e-8, "{worst:?}");
+    compare_all(&load(1), &[0.0, 30.0, 45.0, 90.0]);
 }
 
 /// Random strain paths with steps from 1e-7 to 0.1, and random parameters. Hard for
