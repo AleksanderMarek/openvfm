@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use ndarray::Array2;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::datasets::DisplacementTest;
 use vfm_rust::displacement::Displacements;
@@ -35,7 +36,7 @@ use vfm_rust::fast::{
     identify_tests_with_sensitivity,
 };
 use vfm_rust::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient};
 use vfm_rust::modes::Modes;
 use vfm_rust::{Coords, Force, GradientSeries, VirtualGradient};
 
@@ -205,8 +206,44 @@ fn read_raw(folder: &Path, column: usize) -> Result<(Coords, Force, GradientSeri
         modes: Modes::All,
         trim: None,
     };
-    let (fields, _) = fitted_fields(&measured, THICKNESS, &options)?;
-    Ok((fields.coords, Force::from_vec(force), fields.deformation))
+    let (field, _) = fitted_gradient(&measured, &options)?;
+    let area = cell_areas(&field.x, &field.y);
+    let coords = Coords {
+        x: field.x,
+        y: field.y,
+        area,
+    };
+    Ok((coords, Force::from_vec(force), field.deformation))
+}
+
+/// Area of the parallelogram between the neighbours of each point, times thickness.
+///
+/// The grid of these stereo tests is curved: a row leaves its straight line by up to
+/// 0.09 mm, more than `vfm_rust::displacement::cell_areas` accepts. The local fits use
+/// the coordinates of each point, so they need no straight grid.
+fn cell_areas(x: &Array2<f64>, y: &Array2<f64>) -> Array2<f64> {
+    let (rows, cols) = x.dim();
+    // Mean step of a coordinate from one column, or row, to the next.
+    let step = |of: &Array2<f64>, (row, col): (usize, usize), along_row: bool| {
+        let (at, end) = if along_row { (col, cols) } else { (row, rows) };
+        let value = |k: usize| of[if along_row { [row, k] } else { [k, col] }];
+        let low = if at > 0 { value(at - 1) } else { f64::NAN };
+        let high = if at + 1 < end {
+            value(at + 1)
+        } else {
+            f64::NAN
+        };
+        match (low.is_finite(), high.is_finite()) {
+            (true, true) => 0.5 * (high - low),
+            (true, false) => value(at) - low,
+            _ => high - value(at),
+        }
+    };
+    Array2::from_shape_fn((rows, cols), |point| {
+        let [a, b] =
+            [true, false].map(|along_row| (step(x, point, along_row), step(y, point, along_row)));
+        THICKNESS * (a.0 * b.1 - a.1 * b.0).abs()
+    })
 }
 
 impl Test {
@@ -843,7 +880,7 @@ fn export() -> Result<(), Failure> {
         read_2d_array_from_csv(&folder.join("X.csv"))?,
         read_2d_array_from_csv(&folder.join("Y.csv"))?,
     );
-    let worst = |a: &ndarray::Array2<f64>, b: &ndarray::Array2<f64>| {
+    let worst = |a: &Array2<f64>, b: &Array2<f64>| {
         let pairs = a
             .iter()
             .zip(b)
