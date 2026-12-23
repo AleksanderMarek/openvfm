@@ -126,6 +126,34 @@ pub fn log_strain(deformation: &GradientSeries) -> Result<TimeSeries, Kinematics
     Ok(out)
 }
 
+/// `ln V = R ln U R^T`, the strain in the fixed frame, at every point and step. NaN
+/// outside the specimen and where `det F` is not positive.
+pub fn spatial_log_strain(deformation: &GradientSeries) -> TimeSeries {
+    let (ny, nx) = deformation.shape;
+    let mut out = TimeSeries::new(ny, nx, deformation.ntime());
+    for (f, e) in deformation.time_steps.iter().zip(&mut out.time_steps) {
+        for (y, x) in grid_points(deformation.shape) {
+            let (e11, e22, e12) = match Polar::new(f.at_point(y, x)) {
+                Some(Polar {
+                    cos,
+                    sin,
+                    log_stretch: (u11, u22, u12),
+                }) => {
+                    let (c2, s2, cs) = (cos * cos, sin * sin, cos * sin);
+                    (
+                        c2 * u11 + s2 * u22 - 2.0 * cs * u12,
+                        s2 * u11 + c2 * u22 + 2.0 * cs * u12,
+                        cs * (u11 - u22) + (c2 - s2) * u12,
+                    )
+                }
+                None => (f64::NAN, f64::NAN, f64::NAN),
+            };
+            e.set_point(y, x, e11, e22, e12);
+        }
+    }
+    out
+}
+
 /// Virtual strain `W = sym(R^T G F^-1 R)`. Zero outside the specimen.
 ///
 /// The result varies in time even when `G` does not.
@@ -227,6 +255,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn spatial_strain_is_that_of_the_left_stretch() {
+        // F = V R with known principal axes of V.
+        let (q, l1, l2) = (rotation(0.4), 1.05_f64, 0.97_f64);
+        let v = q * Matrix2::new(l1, 0.0, 0.0, l2) * q.transpose();
+        let expected = q * Matrix2::new(l1.ln(), 0.0, 0.0, l2.ln()) * q.transpose();
+        let series = |f| GradientSeries {
+            time_steps: vec![Gradient2D::uniform(1, 1, f)],
+            shape: (1, 1),
+        };
+        let strain = spatial_log_strain(&series(components(v * rotation(0.7))));
+        let (e11, e22, e12) = strain.time_steps[0].at_point(0, 0);
+        assert!((e11 - expected[(0, 0)]).abs() < 1e-15);
+        assert!((e22 - expected[(1, 1)]).abs() < 1e-15);
+        assert!((e12 - expected[(0, 1)]).abs() < 1e-15);
+        let strain = spatial_log_strain(&series([f64::NAN; 4]));
+        assert!(strain.time_steps[0].is_nan_at(0, 0));
     }
 
     #[test]

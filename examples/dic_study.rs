@@ -27,7 +27,7 @@ use vfm_rust::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
 use vfm_rust::fast::{PackedStrain, Problem, SensitivityKind};
-use vfm_rust::kinematics::Polar;
+use vfm_rust::kinematics::spatial_log_strain;
 use vfm_rust::models::Coords;
 use vfm_rust::{Force, GradientSeries, TimeSeries, VirtualGradient};
 
@@ -36,33 +36,6 @@ use study::{fit, mean_plastic_strain};
 
 const THICKNESS: f64 = 1.5;
 const DX: f64 = 0.15;
-
-/// `ln V = R ln U R^T`.
-fn spatial_log_strain(deformation: &GradientSeries) -> TimeSeries {
-    let (ny, nx) = deformation.shape;
-    let mut out = TimeSeries::new(ny, nx, deformation.ntime());
-    for (f, e) in deformation.time_steps.iter().zip(&mut out.time_steps) {
-        for (y, x) in (0..ny).flat_map(|y| (0..nx).map(move |x| (y, x))) {
-            let (e11, e22, e12) = match Polar::new(f.at_point(y, x)) {
-                Some(Polar {
-                    cos,
-                    sin,
-                    log_stretch: (u11, u22, u12),
-                }) => {
-                    let (c2, s2, cs) = (cos * cos, sin * sin, cos * sin);
-                    (
-                        c2 * u11 + s2 * u22 - 2.0 * cs * u12,
-                        s2 * u11 + c2 * u22 + 2.0 * cs * u12,
-                        cs * (u11 - u22) + (c2 - s2) * u12,
-                    )
-                }
-                None => (f64::NAN, f64::NAN, f64::NAN),
-            };
-            e.set_point(y, x, e11, e22, e12);
-        }
-    }
-    out
-}
 
 struct Test {
     name: String,
@@ -100,7 +73,8 @@ fn prepare(
             cols: 1..206,
         }),
     };
-    let (coords, deformation) = specimen_fields(&test.measured, THICKNESS, &options)?;
+    let fields = specimen_fields(&test.measured, THICKNESS, &options)?;
+    let (coords, deformation) = (fields.coords, fields.deformation);
     let strain = spatial_log_strain(&deformation);
     Ok(Prepared {
         coords,

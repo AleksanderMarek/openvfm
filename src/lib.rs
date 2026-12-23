@@ -9,6 +9,7 @@ pub mod cost_func;
 pub mod datasets;
 pub mod displacement;
 pub mod fast;
+mod filter;
 pub mod kinematics;
 pub mod loaders;
 pub mod local_fit;

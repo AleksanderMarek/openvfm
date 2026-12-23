@@ -9,15 +9,18 @@ use vfm_rust::datasets::{
     stress_errors,
 };
 use vfm_rust::displacement::{
-    DisplacementError, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
+    DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
+    specimen_fields,
 };
 use vfm_rust::fast::{
     Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
 };
-use vfm_rust::kinematics::{self, Polar};
+use vfm_rust::kinematics;
 use vfm_rust::loaders::LoadError;
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, suggested_width};
 use vfm_rust::models::Coords;
+use vfm_rust::modes::{MIN_STEPS, Modes, ModesFound, keep_modes};
 use vfm_rust::optimization::LevenbergMarquardtOptimizer;
 use vfm_rust::vfs::create_uniform_c22_virtual_field;
 use vfm_rust::{Force, GradientSeries, StrainInput, TimeSeries, VirtualGradient};
@@ -51,15 +54,26 @@ Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 
 Displacements only:
   --thickness T   of the specimen, in mm [default: that of the dataset]
-  --smoothing S   standard deviation of the Gaussian smoothing of Ux and Uy, in
-                  grid points, or none [default: 2]
-  --window W      smoothing window: centred, 2 ceil(3 S) + 1 points, or matlab,
-                  the even window of floor(6 S) points and the grid spacing of
-                  the MATLAB original [default: centred]
+  --method M      from displacements to F: gaussian, smoothing and differences,
+                  or linear, planes fitted around each point, which are not
+                  biased at edges [default: gaussian]
+  --smoothing S   standard deviation of the Gaussian weights of either method, in
+                  grid points; none for differences alone [default: 2]
+  --window W      smoothing window of the gaussian method: centred, 2 ceil(3 S) + 1
+                  points, or matlab, the even window of floor(6 S) points and the
+                  grid spacing of the MATLAB original [default: centred]
+  --modes N       modes in time to keep: auto, those which stand out from noise, a
+                  number, or all [default: all for gaussian; auto for linear, or
+                  all with fewer than 20 load steps]
+  --unloaded DIR  Ux/ and Uy/, X.csv and Y.csv of images taken before loading, with
+                  the same points and reference image; their mean is subtracted
   --trim R0:R1,C0:C1
                   rows and columns to identify from, 0-based, without R1 and C1;
                   derivatives use the whole grid. none keeps everything
                   [default: that of the dataset; none for a FOLDER]
+Points of a ragged outline without a neighbour along an axis are dropped.
+With --method linear or --modes, the noise of F which changes between load steps
+is reported, and for linear the width which suits it.
 
 Small strain from displacements is ln V, with work over the undeformed specimen.
 
@@ -94,7 +108,35 @@ struct Raw {
     elasticity: Elasticity,
     truth: Option<LinearHardeningParams>,
     thickness: f64,
-    gradient: GradientOptions,
+    method: Method,
+    /// `None` for the default of the method.
+    modes: Option<Modes>,
+    trim: Option<Trim>,
+    unloaded: Option<PathBuf>,
+}
+
+/// From displacements to the deformation gradient.
+#[derive(Clone, Copy)]
+enum Method {
+    Gaussian {
+        smoothing: Option<Smoothing>,
+        spacing: Spacing,
+    },
+    Linear {
+        sigma: f64,
+    },
+}
+
+impl Raw {
+    /// `None` if they are not needed at all.
+    fn modes(&self, ntime: usize) -> Option<Modes> {
+        match (self.modes, self.method) {
+            (Some(modes), _) => Some(modes),
+            (None, Method::Gaussian { .. }) => None,
+            (None, Method::Linear { .. }) if ntime < MIN_STEPS => Some(Modes::All),
+            (None, Method::Linear { .. }) => Some(Modes::Automatic),
+        }
+    }
 }
 
 impl Source {
@@ -146,6 +188,9 @@ struct DataArgs {
     /// The outer `None`, here and below, is for an option which was not given.
     sigma: Option<Option<f64>>,
     matlab_window: Option<bool>,
+    linear: Option<bool>,
+    modes: Option<Modes>,
+    unloaded: Option<PathBuf>,
     trim: Option<Option<Trim>>,
 }
 
@@ -157,6 +202,9 @@ impl DataArgs {
                 ("--thickness", self.thickness.is_some()),
                 ("--smoothing", self.sigma.is_some()),
                 ("--window", self.matlab_window.is_some()),
+                ("--method", self.linear.is_some()),
+                ("--modes", self.modes.is_some()),
+                ("--unloaded", self.unloaded.is_some()),
                 ("--trim", self.trim.is_some()),
             ];
             if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
@@ -194,17 +242,7 @@ impl DataArgs {
             )?,
         };
         let thickness = required(self.thickness, dataset.map(|d| d.thickness), "--thickness")?;
-        let matlab = self.matlab_window.unwrap_or(false);
-        let smoothing = self.sigma.unwrap_or(Some(2.0)).map(|sigma| {
-            if matlab {
-                Smoothing::matlab(sigma)
-            } else {
-                Smoothing::centred(sigma)
-            }
-        });
-        if matlab && smoothing.is_none() {
-            return Err("--window needs smoothing".to_string());
-        }
+        let method = self.method()?;
         Ok(Source::Displacements(Raw {
             name: name.to_string(),
             description: dataset.map(|d| d.description),
@@ -213,16 +251,38 @@ impl DataArgs {
             elasticity,
             truth: dataset.map(|d| d.truth),
             thickness,
-            gradient: GradientOptions {
-                smoothing,
-                spacing: if matlab {
-                    Spacing::Mean
-                } else {
-                    Spacing::PerAxis
-                },
-                trim: self.trim.unwrap_or_else(|| dataset.map(|d| d.trim.clone())),
-            },
+            method,
+            modes: self.modes,
+            trim: self.trim.unwrap_or_else(|| dataset.map(|d| d.trim.clone())),
+            unloaded: self.unloaded,
         }))
+    }
+
+    fn method(&self) -> Result<Method, String> {
+        let sigma = self.sigma.unwrap_or(Some(2.0));
+        if self.linear == Some(true) {
+            if self.matlab_window.is_some() {
+                return Err("--window is for --method gaussian".to_string());
+            }
+            let sigma = sigma.ok_or("--method linear needs a --smoothing width")?;
+            return Ok(Method::Linear { sigma });
+        }
+        let matlab = self.matlab_window.unwrap_or(false);
+        if matlab && sigma.is_none() {
+            return Err("--window needs smoothing".to_string());
+        }
+        Ok(Method::Gaussian {
+            smoothing: sigma.map(if matlab {
+                Smoothing::matlab
+            } else {
+                Smoothing::centred
+            }),
+            spacing: if matlab {
+                Spacing::Mean
+            } else {
+                Spacing::PerAxis
+            },
+        })
     }
 }
 
@@ -264,6 +324,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--thickness" => data.thickness = Some(parse_thickness(&value()?)?),
             "--smoothing" => data.sigma = Some(parse_sigma(&value()?)?),
             "--window" => data.matlab_window = Some(parse_window(&value()?)?),
+            "--method" => data.linear = Some(parse_method(&value()?)?),
+            "--modes" => data.modes = Some(parse_modes(&value()?)?),
+            "--unloaded" => data.unloaded = Some(value()?.into()),
             "--trim" => data.trim = Some(parse_trim(&value()?)?),
             "--fields" => kind = parse_fields(&value()?)?,
             "--mesh" => sensitivity.elements = parse_mesh(&value()?)?,
@@ -338,6 +401,25 @@ fn parse_window(text: &str) -> Result<bool, String> {
         "centred" => Ok(false),
         "matlab" => Ok(true),
         _ => Err(format!("unknown window '{text}': use centred or matlab")),
+    }
+}
+
+/// `true` for local linear fits.
+fn parse_method(text: &str) -> Result<bool, String> {
+    match text {
+        "gaussian" => Ok(false),
+        "linear" => Ok(true),
+        _ => Err(format!("unknown method '{text}': use gaussian or linear")),
+    }
+}
+
+fn parse_modes(text: &str) -> Result<Modes, String> {
+    match text {
+        "auto" => Ok(Modes::Automatic),
+        "all" => Ok(Modes::All),
+        count => parse_count(count)
+            .map(Modes::Count)
+            .map_err(|_| format!("modes must be auto, all or a positive number, not '{text}'")),
     }
 }
 
@@ -509,31 +591,12 @@ fn load(dataset: &Dataset, formulation: Formulation) -> Result<Input, LoadError>
     })
 }
 
-/// `ln V = R ln U R^T`, the strain of the small-strain form. NaN outside.
-fn spatial_log_strain(deformation: &GradientSeries) -> TimeSeries {
-    let (ny, nx) = deformation.shape;
-    let mut out = TimeSeries::new(ny, nx, deformation.ntime());
-    for (f, e) in deformation.time_steps.iter().zip(&mut out.time_steps) {
-        for (y, x) in (0..ny).flat_map(|y| (0..nx).map(move |x| (y, x))) {
-            let (e11, e22, e12) = match Polar::new(f.at_point(y, x)) {
-                Some(Polar {
-                    cos,
-                    sin,
-                    log_stretch: (u11, u22, u12),
-                }) => {
-                    let (c2, s2, cs) = (cos * cos, sin * sin, cos * sin);
-                    (
-                        c2 * u11 + s2 * u22 - 2.0 * cs * u12,
-                        s2 * u11 + c2 * u22 + 2.0 * cs * u12,
-                        cs * (u11 - u22) + (c2 - s2) * u12,
-                    )
-                }
-                None => (f64::NAN, f64::NAN, f64::NAN),
-            };
-            e.set_point(y, x, e11, e22, e12);
-        }
-    }
-    out
+/// What the way from displacements to the input showed.
+struct FieldsFound {
+    dropped: Vec<(usize, usize)>,
+    /// Area times thickness of the dropped points, in mm³, and as a part of the whole.
+    dropped_area: (f64, f64),
+    modes: Option<ModesFound>,
 }
 
 /// Deformation gradient, areas and, for small strain, the strain.
@@ -541,17 +604,62 @@ fn fields(
     raw: &Raw,
     test: &DisplacementTest,
     formulation: Formulation,
-) -> Result<Input, DisplacementError> {
-    let (coords, deformation) = specimen_fields(&test.measured, raw.thickness, &raw.gradient)?;
-    let kinematics = match formulation {
-        Formulation::SmallStrain => Kinematics::SmallStrain(spatial_log_strain(&deformation)),
-        Formulation::LargeDeformation => Kinematics::LargeDeformation(deformation),
+) -> Result<(Input, FieldsFound), DisplacementError> {
+    let measured = &test.measured;
+    let modes = raw.modes(measured.steps.len());
+    let (specimen, modes): (SpecimenFields, _) = match raw.method {
+        Method::Gaussian { smoothing, spacing } => {
+            let options = GradientOptions {
+                smoothing,
+                spacing,
+                trim: raw.trim.clone(),
+            };
+            let mut specimen = specimen_fields(measured, raw.thickness, &options)?;
+            let modes = modes
+                .map(|modes| keep_modes(&mut specimen.deformation, modes))
+                .transpose()?;
+            (specimen, modes)
+        }
+        Method::Linear { sigma } => {
+            let options = FitOptions {
+                fit: LocalFit::linear(sigma),
+                modes: modes.unwrap_or(Modes::All),
+                trim: raw.trim.clone(),
+            };
+            let (specimen, modes) = fitted_fields(measured, raw.thickness, &options)?;
+            (specimen, Some(modes))
+        }
     };
-    Ok(Input {
-        coords,
+    let found = FieldsFound {
+        dropped_area: specimen.dropped_area(),
+        dropped: specimen.dropped,
+        modes,
+    };
+    let kinematics = match formulation {
+        Formulation::SmallStrain => {
+            Kinematics::SmallStrain(kinematics::spatial_log_strain(&specimen.deformation))
+        }
+        Formulation::LargeDeformation => Kinematics::LargeDeformation(specimen.deformation),
+    };
+    let input = Input {
+        coords: specimen.coords,
         force: Force::from_vec(test.force.values.clone()),
         kinematics,
-    })
+    };
+    Ok((input, found))
+}
+
+fn load_displacements(raw: &Raw) -> Result<DisplacementTest, Box<dyn Error>> {
+    let mut test = match raw.dataset {
+        Some(dataset) => dataset.load(),
+        None => DisplacementTest::from_folder(&raw.folder),
+    }?;
+    if let Some(folder) = &raw.unloaded {
+        let unloaded = Displacements::from_folder(folder)?;
+        let subtracted = test.measured.subtract_unloaded(&unloaded);
+        subtracted.map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    Ok(test)
 }
 
 /// The input of the solver, and the times to get it.
@@ -559,7 +667,7 @@ struct Loaded {
     input: Input,
     load: (f64, f64),
     /// Only for displacements.
-    fields: Option<(f64, f64)>,
+    fields: Option<(FieldsFound, (f64, f64))>,
 }
 
 fn read(
@@ -577,15 +685,14 @@ fn read(
             })
         }
         Source::Displacements(raw) => {
-            let test = time(repeats, || match raw.dataset {
-                Some(dataset) => dataset.load(),
-                None => DisplacementTest::from_folder(&raw.folder),
-            })?;
+            let test = time(repeats, || load_displacements(raw))?;
             let input = time(repeats, || fields(raw, &test.result, formulation))?;
+            let (min, median) = (input.min, input.median);
+            let (input, found) = input.result;
             Ok(Loaded {
-                input: input.result,
+                input,
                 load: (test.min, test.median),
-                fields: Some((input.min, input.median)),
+                fields: Some((found, (min, median))),
             })
         }
     }
@@ -639,13 +746,13 @@ fn print_row(
 }
 
 fn print_source(raw: &Raw) {
-    let GradientOptions {
-        smoothing, trim, ..
-    } = &raw.gradient;
-    let smoothing = match smoothing {
-        Some(s) => format!(
+    let smoothing = match raw.method {
+        Method::Gaussian {
+            smoothing: Some(s),
+            spacing,
+        } => format!(
             "{} window of {} points, sigma {}",
-            if raw.gradient.spacing == Spacing::Mean {
+            if spacing == Spacing::Mean {
                 "MATLAB"
             } else {
                 "centred"
@@ -653,9 +760,12 @@ fn print_source(raw: &Raw) {
             s.window,
             s.sigma
         ),
-        None => "none".to_string(),
+        Method::Gaussian {
+            smoothing: None, ..
+        } => "none".to_string(),
+        Method::Linear { sigma } => format!("local linear fit, sigma {sigma}"),
     };
-    let trim = trim.as_ref().map_or_else(
+    let trim = raw.trim.as_ref().map_or_else(
         || "none".to_string(),
         |t| format!("rows {:?}, columns {:?}", t.rows, t.cols),
     );
@@ -663,6 +773,61 @@ fn print_source(raw: &Raw) {
         "thickness {} mm, smoothing: {smoothing}; trim: {trim}",
         raw.thickness
     );
+    if let Some(folder) = &raw.unloaded {
+        println!("mean of the images in {} subtracted", folder.display());
+    }
+}
+
+fn print_dropped(found: &FieldsFound) {
+    /// Positions to print.
+    const MOST: usize = 20;
+    let count = found.dropped.len();
+    if count == 0 {
+        return;
+    }
+    let positions: Vec<String> = found.dropped[..count.min(MOST)]
+        .iter()
+        .map(|(row, col)| format!("({row}, {col})"))
+        .collect();
+    let more = count.saturating_sub(MOST);
+    let more = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    println!(
+        "dropped {count} point{} without a neighbour along an axis, {:.3} mm^3 or {:.3}% of the \
+         specimen, at (row, column) {}{more}",
+        if count == 1 { "" } else { "s" },
+        found.dropped_area.0,
+        100.0 * found.dropped_area.1,
+        positions.join(", ")
+    );
+}
+
+/// The noise in `F` and, for local fits, the width which suits it at the yield stress
+/// `y0` which was found.
+fn print_noise(raw: &Raw, modes: &ModesFound, y0: Option<f64>, elasticity: Elasticity) {
+    println!(
+        "\nmodes in time kept: {} of {}",
+        modes.kept,
+        modes.singular_values.len()
+    );
+    let Some(noise) = modes.noise else {
+        println!("noise of F: not known from fewer than {MIN_STEPS} load steps");
+        return;
+    };
+    println!(
+        "noise of F which changes between steps, before that: {:.1}e-6 RMS",
+        1e6 * noise
+    );
+    if let (Method::Linear { sigma }, Some(y0)) = (raw.method, y0) {
+        let width = suggested_width(sigma, noise, y0 / elasticity.youngs_modulus);
+        println!(
+            "suggested --smoothing {width:.1} for Y0 = {y0:.1} (used: {sigma}); wider if the \
+             reference image is noisy, which this does not see"
+        );
+    }
 }
 
 fn run(options: &Options) -> Result<(), Box<dyn Error>> {
@@ -699,6 +864,9 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     );
     if let Source::Displacements(raw) = source {
         print_source(raw);
+    }
+    if let Some((found, _)) = &loaded.fields {
+        print_dropped(found);
     }
     println!(
         "formulation: {}",
@@ -742,6 +910,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
     };
 
     print_header(truth);
+    let mut found_y0 = None;
     for &start in &options.starts {
         let lm = LmOptions::default();
         let fit = match &mut sensitivity {
@@ -751,13 +920,21 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
             None => time(repeats, || problem.identify(start, &lm))?,
         };
         print_row(start, &fit.result, truth, (fit.min, fit.median));
+        if fit.result.converged {
+            found_y0 = found_y0.or(Some(fit.result.params.y0));
+        }
+    }
+    if let (Source::Displacements(raw), Some((found, _))) = (source, &loaded.fields)
+        && let Some(modes) = &found.modes
+    {
+        print_noise(raw, modes, found_y0, elasticity);
     }
     println!("\n{:<18}{:>11}{:>11}", "", "min ms", "median ms");
     println!(
         "{:<18}{:>11.3}{:>11.3}",
         "load", loaded.load.0, loaded.load.1
     );
-    if let Some((min, median)) = loaded.fields {
+    if let Some((_, (min, median))) = loaded.fields {
         println!("{:<18}{min:>11.3}{median:>11.3}", "F and areas");
     }
     println!(

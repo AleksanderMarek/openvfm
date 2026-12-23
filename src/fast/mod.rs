@@ -72,7 +72,7 @@ pub mod layout;
 mod parameters;
 mod prepare;
 mod sensitivity;
-mod simd;
+pub(crate) mod simd;
 
 pub use crate::constitutive::hill_plasticity::YieldStresses;
 pub use identify::{Evaluation, Fit, LmOptions, Problem, identify_tests};

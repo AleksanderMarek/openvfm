@@ -63,6 +63,22 @@ impl Folder {
         Self(dir)
     }
 
+    /// Leave only one point of the first row, which then has no neighbour along it.
+    fn make_ragged(&self) {
+        let mut files = vec![self.0.join("X.csv"), self.0.join("Y.csv")];
+        for sub in ["Ux", "Uy"] {
+            let entries = fs::read_dir(self.0.join(sub)).unwrap();
+            files.extend(entries.map(|e| e.unwrap().path()));
+        }
+        for file in files {
+            let text = fs::read_to_string(&file).unwrap();
+            let (first, rest) = text.split_once('\n').unwrap();
+            let cells = first.split(',').enumerate();
+            let cells: Vec<&str> = cells.map(|(i, v)| if i == 4 { v } else { "" }).collect();
+            fs::write(&file, format!("{}\n{rest}", cells.join(","))).unwrap();
+        }
+    }
+
     fn path(&self) -> &str {
         self.0.to_str().unwrap()
     }
@@ -123,6 +139,49 @@ fn a_folder_gives_the_parameters_which_made_it() {
 }
 
 #[test]
+fn both_methods_drop_points_of_a_ragged_outline() {
+    let folder = Folder::new("ragged");
+    folder.make_ragged();
+    for method in [&["--smoothing", "none"][..], &["--method", "linear"]] {
+        let mut args = vec![folder.path()];
+        args.extend(MATERIAL);
+        args.extend(method);
+        // Area and height leave out the same row, so the work balance still holds.
+        let (y0, h) = fit(&args);
+        assert!((y0 - Y0).abs() < 0.01, "Y0 {y0}");
+        assert!((h - H).abs() < 1.0, "H {h}");
+        let text = output(&args);
+        assert!(text.contains("dropped 1 point without"), "{text}");
+        assert!(text.contains("(0, 4)") && text.contains("ROI height 7.00 mm"));
+    }
+}
+
+#[test]
+fn the_linear_method_reports_modes_and_subtracts_unloaded_images() {
+    let folder = Folder::new("linear");
+    let mut args = vec![folder.path(), "--method", "linear", "--smoothing", "1.5"];
+    args.extend(MATERIAL);
+    let text = output(&args);
+    assert!(text.contains("local linear fit, sigma 1.5"));
+    // Six load steps are too few to tell noise from deformation.
+    assert!(text.contains("modes in time kept: 6 of 6") && text.contains("not known"));
+    args.extend(["--modes", "2"]);
+    let (y0, h) = fit(&args);
+    assert!((y0 - Y0).abs() < 0.01 && (h - H).abs() < 1.0, "{y0}, {h}");
+    assert!(output(&args).contains("modes in time kept: 2 of 6"));
+
+    // The displacements of the loaded steps as if taken before loading.
+    args.extend(["--unloaded", folder.path()]);
+    let text = output(&args);
+    assert!(text.contains("subtracted"));
+    let row = |text: &str| -> String {
+        let row = text.lines().find(|l| l.starts_with("210, 1600"));
+        row.unwrap().split_whitespace().nth(2).unwrap().to_string()
+    };
+    assert_ne!(row(&text), format!("{Y0:.4}"));
+}
+
+#[test]
 fn bad_input_is_an_error_without_a_panic() {
     let folder = Folder::new("bad");
     let fails = |args: &[&str], expected: &str| {
@@ -161,6 +220,11 @@ fn bad_input_is_an_error_without_a_panic() {
         (["--trim", "0:99,0:4"], "trim ranges"),
         (["--thickness", "-1"], "thickness must be positive"),
         (["--poisson-ratio", "0.5"], "Poisson's ratio"),
+        (["--method", "cubic"], "unknown method"),
+        (["--modes", "0"], "modes must be"),
+        (["--modes", "7"], "number of modes"),
+        (["--modes", "auto"], "at least 20 load steps"),
+        (["--unloaded", "no_such_folder"], "no_such_folder"),
     ] {
         fails(&with(&args), expected);
     }
@@ -168,6 +232,15 @@ fn bad_input_is_an_error_without_a_panic() {
         &with(&["--window", "matlab", "--smoothing", "none"]),
         "needs smoothing",
     );
+    fails(
+        &with(&["--method", "linear", "--window", "centred"]),
+        "for --method gaussian",
+    );
+    fails(
+        &with(&["--method", "linear", "--smoothing", "none"]),
+        "needs a --smoothing width",
+    );
+    fails(&["full_data", "--method", "linear"], "is for displacements");
 
     let file = |name: &str| folder.0.join(name);
     let break_file = |name: &str, content: &str, expected: &str| {
@@ -192,7 +265,7 @@ fn bad_input_is_an_error_without_a_panic() {
 /// `docs/perf-log.md`. Without the data there is nothing to check.
 #[test]
 fn named_displacements_give_the_documented_parameters() {
-    let cases: [(&[&str], f64, f64); 6] = [
+    let cases: [(&[&str], f64, f64); 8] = [
         (
             &["full_data_displacement", "--window", "matlab"],
             210.53,
@@ -201,6 +274,20 @@ fn named_displacements_give_the_documented_parameters() {
         (&["image_clean", "--window", "matlab"], 210.68, 1522.0),
         (&["image_clean"], 210.73, 1518.4),
         (&["image_noise1pc"], 211.38, 1512.8),
+        (&["image_clean", "--trim", "none"], 214.21, 1416.6),
+        (
+            &[
+                "image_clean",
+                "--method",
+                "linear",
+                "--smoothing",
+                "2.7",
+                "--youngs-modulus",
+                "200500",
+            ],
+            209.47,
+            1585.2,
+        ),
         (&["image_clean", "--formulation", "small"], 210.80, 1274.3),
         (
             &[

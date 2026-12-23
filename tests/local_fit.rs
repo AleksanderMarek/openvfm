@@ -6,7 +6,7 @@ use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
 use vfm_rust::displacement::{DisplacementError, Displacements, Trim};
 use vfm_rust::fast::{Elasticity, Problem};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_gradient};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_gradient, suggested_width};
 use vfm_rust::modes::{Modes, keep_modes};
 use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
 
@@ -227,7 +227,8 @@ fn trimming_keeps_the_values_of_the_full_grid() {
         ..full.clone()
     };
     let (full, _) = fitted_gradient(&data, &full).unwrap();
-    let (coords, deformation, _) = fitted_fields(&data, 1.5, &trimmed).unwrap();
+    let (fields, _) = fitted_fields(&data, 1.5, &trimmed).unwrap();
+    let (coords, deformation) = (fields.coords, fields.deformation);
     assert_eq!(deformation.shape, (29, 37));
     assert_eq!(coords.shape(), (29, 37));
     for (a, b) in deformation
@@ -278,18 +279,67 @@ fn bad_input_is_an_error() {
             col: 4
         })
     );
+}
 
-    // A row of points out of reach of the others has no derivative across it.
-    let mut lone = data.clone();
-    for ((row, _), x) in lone.x.indexed_iter_mut() {
-        if row != 4 && row < 20 {
+#[test]
+fn points_without_neighbours_along_an_axis_are_dropped() {
+    let linear = |_, x: f64, y: f64| (0.02 * x - 0.01 * y, 0.03 * x + 0.04 * y);
+    let expected = [1.02, -0.01, 0.03, 1.04];
+    for spacing in [Spacing::Uniform, Spacing::Varying] {
+        // Above row 20 only row 4 is left, out of reach of the others, and a corner of
+        // three points, enough for a plane at the one with neighbours along both axes.
+        let mut data = displacements(spacing, 1, linear);
+        let corner = [(12, 30), (12, 31), (13, 30)];
+        for (at, x) in data.x.indexed_iter_mut() {
+            if at.0 != 4 && at.0 < 20 && !corner.contains(&at) {
+                *x = f64::NAN;
+            }
+        }
+        for order in [1, 2] {
+            let (fields, _) = fitted_fields(&data, 1.5, &options(order, 1.0, 1.0)).unwrap();
+            let row = (0..SHAPE.1).map(|col| (4, col));
+            let dropped: Vec<_> = row.chain(corner[1..].iter().copied()).collect();
+            assert_eq!(fields.dropped, dropped, "order {order}");
+            let f = &fields.deformation.time_steps[0];
+            for (at, x) in data.x.indexed_iter() {
+                let found = f.at_point(at.0, at.1);
+                if x.is_nan() || dropped.contains(&at) {
+                    assert!(found.iter().all(|v| v.is_nan()));
+                    assert!(fields.coords.area[at].is_nan() && fields.coords.y[at].is_nan());
+                } else {
+                    for (a, b) in found.into_iter().zip(expected) {
+                        assert!((a - b).abs() < 1e-10, "{at:?}: {a} not {b}");
+                    }
+                }
+            }
+        }
+    }
+
+    // Two crossed lines of points have neighbours along both axes only where they meet.
+    let mut cross = displacements(Spacing::Uniform, 1, linear);
+    for ((row, col), x) in cross.x.indexed_iter_mut() {
+        if row != 30 && col != 5 {
             *x = f64::NAN;
         }
     }
-    assert!(matches!(
-        run(&lone, &options(1, 2.0, 1.0)),
-        Some(DisplacementError::Isolated { row: 4, .. })
-    ));
+    let (fields, _) = fitted_fields(&cross, 1.5, &options(1, 2.0, 1.0)).unwrap();
+    let kept = fields
+        .coords
+        .x
+        .indexed_iter()
+        .filter(|(_, x)| x.is_finite());
+    assert_eq!(kept.map(|(at, _)| at).collect::<Vec<_>>(), [(30, 5)]);
+}
+
+#[test]
+fn the_suggested_width_follows_the_noise() {
+    let yield_strain = 210.0 / 200_500.0;
+    // The example in `docs/perf-log.md`.
+    assert!((suggested_width(2.0, 125e-6, yield_strain) - 2.7).abs() < 0.05);
+    // Noise falls as 1 / sigma^2, so another trial gives the same answer.
+    let again = suggested_width(3.0, 125e-6 * 4.0 / 9.0, yield_strain);
+    assert!((again - suggested_width(2.0, 125e-6, yield_strain)).abs() < 1e-12);
+    assert_eq!(suggested_width(2.0, 1e-6, yield_strain), 2.0);
 }
 
 /// `F = I + sum of history * map`, for three histories.
@@ -420,7 +470,8 @@ fn image_displacements_give_the_documented_parameters() {
                 cols: 1..206,
             }),
         };
-        let (coords, deformation, _) = fitted_fields(&measured, 1.5, &options).unwrap();
+        let (fields, _) = fitted_fields(&measured, 1.5, &options).unwrap();
+        let (coords, deformation) = (fields.coords, fields.deformation);
         let field = VirtualGradient::uniform_tension(
             deformation.shape,
             deformation.ntime(),

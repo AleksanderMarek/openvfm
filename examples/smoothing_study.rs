@@ -102,7 +102,8 @@ impl Method {
                     modes: self.modes,
                     trim,
                 };
-                fitted_fields(measured, THICKNESS, &options)?
+                let (fields, modes) = fitted_fields(measured, THICKNESS, &options)?;
+                (fields.coords, fields.deformation, modes)
             }
             Space::Gauss(sigma) => {
                 let options = GradientOptions {
@@ -110,9 +111,9 @@ impl Method {
                     spacing: Spacing::PerAxis,
                     trim,
                 };
-                let (coords, mut deformation) = specimen_fields(measured, THICKNESS, &options)?;
-                let modes = keep_modes(&mut deformation, self.modes)?;
-                (coords, deformation, modes)
+                let mut fields = specimen_fields(measured, THICKNESS, &options)?;
+                let modes = keep_modes(&mut fields.deformation, self.modes)?;
+                (fields.coords, fields.deformation, modes)
             }
         })
     }

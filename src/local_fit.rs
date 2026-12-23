@@ -20,16 +20,27 @@
 //! `n` which [`fitted_fields`] reports for a width `sigma`, and use
 //! `sigma sqrt(n / (0.065 Y0 / E))`, but at least 2 points.
 //!
+//! [`suggested_width`] is this rule.
+//!
 //! After the fit, [`crate::modes`] removes the noise which changes between steps.
+//!
+//! **Dropped points** are those of [`crate::displacement`]. A fit could give them a
+//! gradient, but they have no size, and both methods then use the same points. A point
+//! with neighbours along both axes always has enough of them for a plane.
+//!
+//! **Speed.** A plane on a grid with straight columns and rows needs sums of the
+//! displacements over separable weights only, at edges too, see `src/filter.rs`. Other
+//! fits solve a least squares problem at every point near an edge.
 
-use ndarray::{Array2, Axis, s};
+use ndarray::{Array2, ArrayView1, Axis};
 use rayon::prelude::*;
 
 use crate::displacement::{
-    DeformationField, DisplacementError, Displacements, Trim, cell_areas, kept_ranges,
-    measured_points,
+    DeformationField, DisplacementError, Displacements, Kept, SpecimenFields, Trim, cell_areas,
+    check_shapes, kept_ranges, measured_points, weighted_step, with_coordinates,
 };
-use crate::models::{Coords, Gradient2D, GradientSeries};
+use crate::filter::{Grid as Field, PlaneFit};
+use crate::models::Gradient2D;
 use crate::modes::{Modes, ModesFound, keep_modes};
 
 /// A polynomial in X and Y fitted around each point.
@@ -78,6 +89,17 @@ impl LocalFit {
     }
 }
 
+/// The part of the yield strain which noise of the gradient may reach.
+const NOISE_LIMIT: f64 = 0.065;
+
+/// The width by the rule in the module documentation, from the noise
+/// ([`ModesFound::noise`]) found with the width `sigma`, in grid points.
+///
+/// Noise which is the same in all images is not seen, so the width is too small for it.
+pub fn suggested_width(sigma: f64, noise: f64, yield_strain: f64) -> f64 {
+    (sigma * (noise / (NOISE_LIMIT * yield_strain)).sqrt()).max(2.0)
+}
+
 #[derive(Clone, Debug)]
 pub struct FitOptions {
     pub fit: LocalFit,
@@ -97,12 +119,15 @@ struct Grid<'a> {
     pitch: [f64; 2],
     /// Whether every distance is the typical one, on a grid aligned with the axes.
     uniform: bool,
+    /// X of every column and Y of every row, if they are straight lines. NaN for lines
+    /// without points.
+    lines: Option<[Vec<f64>; 2]>,
 }
 
 impl<'a> Grid<'a> {
     fn new(measured: &'a Displacements, edge_weight: f64) -> Result<Self, DisplacementError> {
-        let valid = measured_points(measured)?;
         let (x, y) = (&measured.x, &measured.y);
+        let valid = with_coordinates(x, y);
         let gaps = |of: &Array2<f64>, axis: Axis| -> Vec<f64> {
             let n = of.len_of(axis);
             let (low, high) = (
@@ -129,14 +154,28 @@ impl<'a> Grid<'a> {
             let across = gaps(other, Axis(1 - i));
             uniform &= across.iter().all(|gap| gap.abs() <= small);
         }
-        let trust = Array2::from_shape_fn(x.dim(), |(row, col)| {
-            let near = |centre: usize| centre.saturating_sub(1)..centre + 2;
-            if !valid[[row, col]] {
-                0.0
-            } else if row > 0
+        let straight = |of: &Array2<f64>, axis: Axis, pitch: f64| -> Option<Vec<f64>> {
+            let position = |line: ArrayView1<f64>| {
+                let first = line.iter().copied().find(|v| v.is_finite());
+                let first = first.unwrap_or(f64::NAN);
+                let differs = |v: &f64| (v - first).abs() > 1e-9 * pitch.abs();
+                (!line.iter().any(differs)).then_some(first)
+            };
+            of.axis_iter(axis).map(position).collect()
+        };
+        let lines = straight(x, Axis(1), pitch[0])
+            .zip(straight(y, Axis(0), pitch[1]))
+            .map(|(x, y)| [x, y]);
+        let near = |centre: usize| centre.saturating_sub(1)..centre + 2;
+        let surrounded = |row: usize, col: usize| {
+            row > 0
                 && col > 0
                 && near(row).all(|r| near(col).all(|c| valid.get((r, c)) == Some(&true)))
-            {
+        };
+        let trust = Array2::from_shape_fn(x.dim(), |(row, col)| {
+            if !valid[[row, col]] {
+                0.0
+            } else if edge_weight == 1.0 || surrounded(row, col) {
                 1.0
             } else {
                 edge_weight
@@ -149,6 +188,7 @@ impl<'a> Grid<'a> {
             trust,
             pitch,
             uniform,
+            lines,
         })
     }
 }
@@ -321,14 +361,14 @@ fn complete_windows(grid: &Grid, fit: &LocalFit) -> Array2<bool> {
 
 /// Derivatives of `channels` values per grid point, at the points of `trim`, as
 /// `[row][d/dX of every channel, then d/dY of every channel][column]`. NaN outside
-/// the specimen.
+/// the specimen, and where the points do not determine both derivatives.
 fn derivatives(
     grid: &Grid,
     fit: &LocalFit,
     values: &[f64],
     channels: usize,
     trim: &Trim,
-) -> Result<Vec<f64>, DisplacementError> {
+) -> Vec<f64> {
     let ncols = grid.x.ncols();
     let separable = (grid.uniform && fit.order <= 2).then(|| Separable::new(fit, grid.pitch));
     let complete = complete_windows(grid, fit);
@@ -339,7 +379,7 @@ fn derivatives(
     let mut out = vec![f64::NAN; trim.rows.len() * row_length];
     out.par_chunks_mut(row_length)
         .zip(trim.rows.clone())
-        .try_for_each_init(Vec::new, |line, (transposed, row)| {
+        .for_each_init(Vec::new, |line, (transposed, row)| {
             line.clear();
             line.resize(row_length, f64::NAN);
             let shared = separable
@@ -371,8 +411,10 @@ fn derivatives(
                     }
                     continue;
                 }
-                let window = Window::new(fit, grid, (row, col))
-                    .ok_or(DisplacementError::Isolated { row, col })?;
+                let Some(window) = Window::new(fit, grid, (row, col)) else {
+                    out.fill(f64::NAN);
+                    continue;
+                };
                 for (k, &weights) in window.weights.iter().enumerate() {
                     if weights != [0.0; 2] {
                         let values = at(
@@ -388,22 +430,67 @@ fn derivatives(
                     *out = point[channel];
                 }
             }
-            Ok(())
-        })?;
-    Ok(out)
+        });
+    out
 }
 
-/// `F = I + du/dX` from local fits at every load step, then reduced to its modes in
-/// time. NaN where `X` or `Y` is NaN.
-pub fn fitted_gradient(
+/// `F` by planes on a grid with straight lines, and the points without a result.
+fn plane_gradient(
     measured: &Displacements,
-    options: &FitOptions,
-) -> Result<(DeformationField, ModesFound), DisplacementError> {
-    options.fit.check()?;
-    let grid = Grid::new(measured, options.fit.edge_weight)?;
-    let (rows, cols) = kept_ranges(options.trim.as_ref(), grid.x.dim())?;
+    grid: &Grid,
+    lines: &[Vec<f64>; 2],
+    fit: &LocalFit,
+    trim: &Trim,
+) -> Result<DeformationField, DisplacementError> {
+    let (rows, cols) = (&trim.rows, &trim.cols);
     let shape = (rows.len(), cols.len());
-    let kept = s![rows.clone(), cols.clone()];
+    let [x, y] = lines;
+    let plane = PlaneFit::new(
+        [x, y],
+        grid.pitch.map(|pitch| pitch.abs() * fit.sigma),
+        fit.reach(),
+        &grid.trust,
+        INDEPENDENT,
+    );
+    let determined = |point| plane.is_determined(point);
+    let kept = Kept::new(measured, &grid.valid, trim.clone(), determined)?;
+
+    let fields = || [0; 2].map(|_| Field::zeros(grid.x.dim()));
+    let time_steps = (0..measured.steps.len())
+        .into_par_iter()
+        .map_init(fields, |fields, step| {
+            weighted_step(measured, &grid.valid, plane.trust(), step, fields)?;
+            let mut f = [0; 4].map(|_| Vec::with_capacity(shape.0 * shape.1));
+            plane.derivatives(fields, rows.clone(), |line| {
+                for (values, line) in f.iter_mut().zip(line.iter().flatten()) {
+                    values.extend_from_slice(&line[cols.clone()]);
+                }
+            });
+            let [c11, c12, c21, c22] = f.map(|values| Array2::from_shape_vec(shape, values));
+            let wrong = |_| DisplacementError::Shape("derivatives");
+            Ok(Gradient2D {
+                c11: c11.map_err(wrong)?,
+                c12: c12.map_err(wrong)?,
+                c21: c21.map_err(wrong)?,
+                c22: c22.map_err(wrong)?,
+            })
+        })
+        // The first load step with an error reports it.
+        .collect::<Vec<_>>()
+        .into_iter()
+        .collect::<Result<_, _>>()?;
+    Ok(kept.field(time_steps))
+}
+
+/// `F` by a fit of any order on any grid, and the points without a result.
+fn polynomial_gradient(
+    measured: &Displacements,
+    grid: &Grid,
+    fit: &LocalFit,
+    trim: &Trim,
+) -> Result<DeformationField, DisplacementError> {
+    measured_points(measured)?;
+    let shape = (trim.rows.len(), trim.cols.len());
     let ncols = grid.x.ncols();
 
     // Both components at every step, side by side for each point.
@@ -421,15 +508,19 @@ pub fn fitted_gradient(
                 }
             }
         });
-    let trim = Trim { rows, cols };
-    let found = derivatives(&grid, &options.fit, &values, channels, &trim)?;
+    let found = derivatives(grid, fit, &values, channels, trim);
 
+    let row_length = 2 * channels * shape.1;
+    let determined = |(row, col): (usize, usize)| {
+        !found[(row - trim.rows.start) * row_length + col - trim.cols.start].is_nan()
+    };
+    let kept = Kept::new(measured, &grid.valid, trim.clone(), determined)?;
     let time_steps = (0..ntime)
         .into_par_iter()
         .map(|t| {
             // d/dX of ux and uy, then d/dY.
             let component = |i: usize, identity: f64| {
-                let rows = found.chunks_exact(2 * channels * shape.1);
+                let rows = found.chunks_exact(row_length);
                 let values = rows
                     .flat_map(|row| &row[(i * ntime + t) * shape.1..][..shape.1])
                     .map(|d| identity + d)
@@ -445,13 +536,26 @@ pub fn fitted_gradient(
             })
         })
         .collect::<Result<_, DisplacementError>>()?;
-    let mut deformation = GradientSeries { time_steps, shape };
-    let modes = keep_modes(&mut deformation, options.modes)?;
-    let field = DeformationField {
-        x: grid.x.slice(kept).to_owned(),
-        y: grid.y.slice(kept).to_owned(),
-        deformation,
+    Ok(kept.field(time_steps))
+}
+
+/// `F = I + du/dX` from local fits at every load step, then reduced to its modes in
+/// time. NaN where `X` or `Y` is NaN, and at points which are dropped.
+pub fn fitted_gradient(
+    measured: &Displacements,
+    options: &FitOptions,
+) -> Result<(DeformationField, ModesFound), DisplacementError> {
+    let fit = &options.fit;
+    fit.check()?;
+    check_shapes(measured)?;
+    let grid = Grid::new(measured, fit.edge_weight)?;
+    let (rows, cols) = kept_ranges(options.trim.as_ref(), grid.x.dim())?;
+    let trim = Trim { rows, cols };
+    let mut field = match &grid.lines {
+        Some(lines) if fit.order == 1 => plane_gradient(measured, &grid, lines, fit, &trim)?,
+        _ => polynomial_gradient(measured, &grid, fit, &trim)?,
     };
+    let modes = keep_modes(&mut field.deformation, options.modes)?;
     Ok((field, modes))
 }
 
@@ -461,9 +565,8 @@ pub fn fitted_fields(
     measured: &Displacements,
     thickness: f64,
     options: &FitOptions,
-) -> Result<(Coords, GradientSeries, ModesFound), DisplacementError> {
+) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
     let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
     let (field, modes) = fitted_gradient(measured, options)?;
-    let coords = Coords::from_arrays(field.x, field.y, area);
-    Ok((coords, field.deformation, modes))
+    Ok((field.with_areas(area), modes))
 }
