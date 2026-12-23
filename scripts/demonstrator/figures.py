@@ -299,7 +299,9 @@ def images(d: dict, path: Path) -> None:
         for camera in (0, 1):
             grey = read_image(folder / f"cam{camera}_{step:02d}.tiff") / 256
             random = np.random.default_rng([noise["seeds"][0], camera, 0, step])
-            image = record(grey, (noise["a"], noise["b"]), random)
+            image = record(
+                grey, (noise["a"], noise["b"]), random, noise.get("vibration", 0.0)
+            )
             recorded[camera, step] = image
             axes = figure.add_subplot(grid[row, camera])
             axes.imshow(
@@ -586,6 +588,59 @@ def wrong(d: dict, path: Path) -> None:
     for axis in axes:
         axis.legend(fontsize=8)
     save(figure, path)
+
+
+# --- 10. Realistic images ---------------------------------------------------------------------
+
+
+def realistic(folders: dict[str, Path], real: dict, path: Path) -> None:
+    """Close-ups and grey levels of the images in `folders`, by name, and real ones."""
+    from camera import record
+
+    with plt.rc_context(STYLE):
+        figure = plt.figure(figsize=(WIDTH, 5.6))
+        grid = figure.add_gridspec(2, 6, height_ratios=[1.15, 1])
+        levels = figure.add_subplot(grid[1, :3])
+        real_levels = np.array(real["histogram"])
+        width = 256 / len(real_levels)
+        at = (np.arange(len(real_levels)) + 0.5) * width
+        for i, ((name, (folder, noise)), colour) in enumerate(
+            zip(folders.items(), (GREY, ORANGE))
+        ):
+            grey = read_image(folder / "cam0_00.tiff") / 256
+            random = np.random.default_rng([noise["seeds"][0], 0, 0, 0])
+            image = record(
+                grey, (noise["a"], noise["b"]), random, noise.get("vibration", 0.0)
+            )
+            row, column = np.array(image.shape) // 2
+            axes = figure.add_subplot(grid[0, 3 * i : 3 * i + 3])
+            axes.imshow(
+                image[row - 45 : row + 45, column - 75 : column + 75],
+                cmap="gray", vmin=0, vmax=255, interpolation="nearest",
+            )  # fmt: skip
+            axes.set_title(f"{name}, 150 x 90 pixels")
+            axes.set_axis_off()
+            mask = read_image(folder / "mask.png") > 127
+            share = np.histogram(image[mask], len(at), (0, 256))[0] / mask.sum()
+            levels.plot(at, 100 * share / width, color=colour, lw=1.6, label=name)
+        levels.plot(at, real_levels / width, color=BLUE, lw=1.6, label="Real, 2018")
+        lines(levels, "grey level", "pixels per level, %", "Grey levels")
+        levels.set_xlim(0, 255)
+        levels.set_ylim(0, 4)
+        levels.legend(fontsize=8)
+        axes = figure.add_subplot(grid[1, 3:])
+        for noise, colour in zip((n for _, n in folders.values()), (GREY, ORANGE)):
+            line = noise["a"] + noise["b"] * at + 1 / 12
+            axes.plot(at, line, color=colour, lw=1.6)
+        for camera, marker in zip(real["noise"], "os"):
+            axes.plot(
+                camera["grey"], camera["variance"], marker, color=BLUE, ms=4,
+                mfc="none" if marker == "s" else BLUE,
+            )  # fmt: skip
+        lines(axes, "grey level", "variance", "Camera noise; dots: two real cameras")
+        axes.set_xlim(0, 255)
+        axes.set_ylim(0)
+        save(figure, path, few_colours=True)
 
 
 def draw_all(d: dict, folder: Path) -> None:

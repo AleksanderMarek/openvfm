@@ -1475,7 +1475,7 @@ Deep-notched tests at 30, 45 and 60 degrees to the rolling direction (issue 39),
 | Paper | 174.3 | 504.4 | 0.51 | 176.7 | 190.5 | 106.3 | |
 
 - The two exports have the same grid and forces but differ in F by up to 4.6e-3. `data/dn45` was smoothed with a Gaussian window of 12 points, which shifts F by half a grid point, the new file with the centred window of 13. Recomputing both from the raw displacements shows it. DN-45-1, DN-45-2 and DN-30-2 have the shifted window too.
-- **The material angle is not confirmed by the fits.** DN-30-1, DN-45-3 and DN-60-1 together have the *largest* SSR with the right angles (60, 45, 30): 5.5e-2, against 3.1e-2 for (30, 45, 60). But the SSR of total fields cannot rank them, since exchanging rolling and transverse direction gives the same material and still moves it by 16 to 27%. With the same fixed fields for all cases (`lean`), all eight choices of sign lie within 6%. Alone, DN-60 prefers the right sign (SSR 20 to 31% lower), DN-30 the wrong one (6 to 12% lower). The material is nearly the same along and across the rolling direction, so the data hardly tell. The angles rest on the author's files, scripts and numbering.
+- **The material angle is not confirmed by the fits.** DN-30-1, DN-45-3 and DN-60-1 together have the *largest* SSR with the right angles (60, 45, 30): 5.5e-2, against 3.1e-2 for (30, 45, 60). But the SSR of total fields cannot rank them, since exchanging rolling and transverse direction gives the same material and still moves it by 16 to 27%. With the same fixed fields for all cases (`lean`), all eight choices of sign lie within 6%. Alone, DN-60 prefers the right sign (SSR 20 to 31% lower), DN-30 the wrong one (6 to 12% lower). The material is nearly the same along and across the rolling direction, so the data hardly tell. The size of the angles is settled otherwise: the author's prepared file of each test stores it (`dataInfo.angle`: 60, 45, 30 for DN-30, 45, 60), in the convention used here. Its sign, which way the rolling direction leans in the images, rests on the author's setup.
 - Force and displacement are synchronous in all ten tests. For DN-30-3 the file starts at image 20, where Table 7 says 11.
 
 ### Fits
@@ -1600,4 +1600,224 @@ cargo run --release --example dc04 -- fit prepared manual DN-45-1 DN-45-3 DN-45-
 cargo run --release --example dc04 -- fit raw total
 cargo run --release --example dc04 -- fit table7 total DN-45-1 DN-45-3 DN-45-4
 cargo run --release --example dc04 -- report prepared         # also raw, table7: all tables
+
+## Realistic images
+
+2026-12-23, issue 38, `scripts/dic`: `look.py`, `image_statistics.py`, `static_noise.py`.
+
+### Plan of the comparison, committed before DIC was run on any static image
+
+- **Real**: 10 images of a deep-notched DC04 specimen at rest, 1 s apart, 25 June 2018, for each of the two cameras. **Virtual**: 10 images of a sheet of about the same outline (`static_noise.py --draw`).
+- 2D DIC by pyvale: subset 21, points 8 pixels apart, the project's prefilter and settings, images 1 to 9 against image 0. Every displacement field loses its shift and rotation. The RMS of the rest, over all points whose subset lies on the specimen, is compared for U and for V.
+- **Tolerance: realistic images give the real RMS within 20%**, in U and in V. Judged three times: a virtual set with blur, brightness and noise of camera 0, one with those of camera 1, and one with `--realistic` as it is, against the mean of both cameras.
+- Reported besides, not judged: the same without the affine part, near and away from the outline, and the old images (ideal look, Manta noise 0.504, 0.0155).
+- The look was matched to grey levels, gradients and spectrum of the images, and the noise to their differences. If it is changed after this comparison, this section says so and why.
+
+### Result: DIC noise of real and virtual images
+
+About 54500 points, 9 images each, none lost. RMS in pixels, without shift and rotation:
+
+| | U | V | Virtual / real: U | V | Tolerance 0.8 to 1.2 |
+|---|---|---|---|---|---|
+| Real, camera 0 | 0.0175 | 0.0164 | | | |
+| Real, camera 1 | 0.0163 | 0.0156 | | | |
+| Virtual, as camera 0 | 0.0151 | 0.0149 | 0.86 | 0.91 | met |
+| Virtual, as camera 1 | 0.0136 | 0.0135 | 0.83 | 0.87 | met |
+| `--realistic` as it is, against the mean of both | 0.0143 | 0.0142 | 0.85 | 0.89 | met |
+| **Ideal images, Manta noise**, against the mean | 0.0075 | 0.0075 | **0.44** | **0.47** | not judged |
+
+- **The images used so far have less than half the real noise.** Realistic ones have 83 to 91% of it. All ratios are below 1, so this is a bias and not scatter. The look was not changed afterwards.
+- **What is missing**, for camera 0. In real images the points move together over long distances: the part smoother than 48 pixels is 0.0045 pixels after removing the affine part, against 0.0011 in virtual ones. Warm air is a likely cause, not proven. The rest is 0.0156 against 0.0149.
+- Without the affine part the ratios of all points are 0.88 and 0.94 (camera 0), 0.87 and 0.94 (camera 1). U scatters more than V in both cameras, by 7%, and not in virtual images.
+- **Near edges virtual images are too good**: 14 to 40 pixels from the outline the ratios are 0.77 and 0.81 (camera 0), 0.68 and 0.72 (camera 1). There, real specimens get darker (grey level 61 against 69 inside) and lose gradient, and scatter grows to 0.0199. The virtual light is a plane and does not do that. This matters for issue 37.
+
+### The real images in numbers
+
+`image_statistics.py`. Virtual: `static_noise.py --draw`. The second notched specimen was not used for matching:
+
+| | Static, camera 0 | camera 1 | `--realistic` | Ideal | Second notched, 2018 |
+|---|---|---|---|---|---|
+| Mean grey level | 68 | 73 | 71 | 123 | 57 |
+| 5, 50, 95% / mean | 0.26, 0.84, 2.24 | 0.22, 0.82, 2.32 | 0.24, 0.83, 2.26 | 0.32, 1.07, 1.64 | 0.29, 0.87, 2.14 |
+| In the middle half of the range | 41% | 39% | 41% | 19% | 43% |
+| Gradient, grey levels per pixel | 18.6 | 22.5 | 20.6 | 34.7 | 14.3 |
+| Gradient / mean | 0.273 | 0.310 | 0.291 | 0.283 | 0.252 |
+| Correlation 0.5 at, pixels | 2.68 | 2.47 | 2.51 | 2.20 | 2.84 |
+| Speckle, pixels | 4.89 | 4.89 | 4.87 | 5.00 | 4.77 |
+| Light: right, down | -0.06, -0.27 | -0.05, -0.26 | -0.05, -0.26 | 0, 0 | +0.08, +0.20 |
+| Fine detail / mean | 0.066 | 0.105 | 0.081 | 0.098 | 0.042 |
+
+- **Matched** by least squares to 33 numbers of each camera (grey levels, gradients, heights of the local extremes, spectrum), blur apart for each. Grey levels agree within 0.05 of the mean. **Second specimen**: the distribution of grey levels fits, but its gradient is 14% lower and fine detail half: it is less sharp, and darker. Light falls from another side.
+- **The contrast is not what was wrong.** Relative to the mean, ideal and real gradients are the same. Real images are darker, 70 against 123, and their noise is higher. The histogram without two humps comes from blur, ragged edges and uneven paint together.
+- **Look at the images too.** A first model matched grey levels, gradient and spectrum with less blur and smooth edges, and looked nothing like the photographs. It was replaced before any DIC. What still differs to the eye: real bright lines are more continuous.
+- **The light varies by 27% from the centre to the lower side**, not by 5 to 6%. The smaller number is what blobs of ink leave at a scale of 40 pixels.
+
+### Camera noise, without vibration
+
+Shift, rotation, stretch and brightness of every image are fitted and removed first:
+
+| | A | B | At 40 | 100 | 200 | Ratio steep / flat | Neighbours |
+|---|---|---|---|---|---|---|---|
+| Camera 0 | 0.405 | 0.0387 | 1.95 | 4.3 | 8.1 | 1.05 | -0.001 |
+| Camera 1 | 0.584 | 0.0382 | 2.1 | 4.4 | 8.2 | 1.10 | -0.009 |
+| Manta curve, + 1/12 | 0.587 | 0.0155 | 1.2 | 2.1 | 3.7 | | |
+
+- **Most of the bend, and all of the correlation of neighbours and of the difference between the cameras seen before, came from vibration.** What is left is a straight line within 5%, white, and the same for both cameras. So there is no option for a bend.
+- The variance is 1.6 times that of the Manta curve at a grey level of 40 and 2.2 times at 200. Vibration is 0.021 and 0.023 pixels RMS, turn and stretch 0.006 and 0.008 at the sides of the image, brightness 0.04%.
+- A includes 1/12 from rounding and what the fault of the frame grabber adds.
+- Motion is mostly common to both cameras (correlation 0.75 along x, 0.87 along y), so the specimen moves more than the cameras. Their relative motion along x is 0.014 pixels.
+
+### The demonstrator with realistic images
+
+`run.py --realistic`, 3 noise seeds, defaults. Errors of DIC at interior points, without the plane of every step, U / V / W in pixels; flow curve error in %, worst seed:
+
+| | Ideal | Realistic |
+|---|---|---|
+| DIC at rest, noise | 0.0048 / 0.0049 / 0.027 | 0.0093 / 0.0093 / 0.052 |
+| DIC under load, no noise | 0.0021 / 0.0021 / 0.0054 | 0.0032 / 0.0034 / 0.0085 |
+| DIC under load, noise | 0.0052 / 0.0053 / 0.027 | 0.0097 / 0.0099 / 0.053 |
+| Strain 22, last step, all points, 1e-6 | 716 | 720 |
+| Flow curve, uniform: no noise, noise, less unloaded | 1.53, 1.34, 1.50 | 1.60, **1.83**, 1.44 |
+| Flow curve, total: the same | 0.76, 0.73, 0.74 | 0.71, **0.77**, 0.66 |
+| Largest difference between seeds, uniform, total | 0.17, 0.07 | 0.78, 0.52 |
+| Residual of the uniform field, N RMS, seeds 1 to 3 | 4.3, 5.1, 4.7 | 28, 18, 18 |
+| Tolerances met, of 24 | 21 | 16 |
+
+- **Worse, but smoothing still dominates.** Twice the noise of DIC adds 0.5% to the worst error of the uniform field and nothing certain to that of total fields. The spread between seeds is 5 and 7 times as large.
+- New misses, with unchanged tolerances: U and V without noise 0.0034 (0.003), with noise 0.0207 (0.009) and W 0.100 (0.045), both with the vibration in them, and the spread of seeds 0.78 and 0.52% (0.5%).
+- **Vibration makes the residual, noise does not.** The same three seeds without vibration (`stereo_correlate.py` without `--vibration`): residual 6.4, 7.0, 6.9 N, flow curve 1.47, 1.55, 1.01% (uniform) and 0.86, 0.75, 0.59% (total). A relative motion of the two cameras of 0.03 pixels moves the sheet by 0.0016 mm along z for the software, an even strain of 5e-6 or about 25 N in the elastic range.
+- **`--vibration` overstates this**, since it shakes both cameras independently: 0.028 pixels between them along x against 0.014 measured. Left as it is, because the model was not to be changed after seeing results.
+- Time, 6 threads, another job running: FE 5.0 minutes, images 2.1, DIC 8.6, fits 1.1. DIC takes 4.4 to 4.9 s per pair.
+
+```sh
+uv run --project scripts/dic scripts/dic/static_noise.py --draw <folder> --realistic --noise 0.41 0.0385 1 --vibration 0.02
+uv run --project scripts/dic scripts/dic/static_noise.py <folder>/*.tiff --output virtual.json
+uv run --project scripts/dic scripts/dic/static_noise.py --compare real.json virtual.json
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic
+```
+
+## Free edges: from displacements to F
+
+2026-12-23, issue 37, `examples/edge_study.rs`.
+
+### Protocol, committed before the comparison
+
+- **Development specimen**: the demonstrator (two wide elliptical notches, Ludwik). Data: exact displacements; stereo DIC of realistic images without noise; the same with noise, seeds 1 to 3.
+- **Test specimen**, not used to choose or tune anything: hole and two tight notches. Data: exact displacements with linear hardening (`fe_hole_notches`) and with Ludwik (`fe_ludwik`, coarser mesh); new realistic 2D images of the first, without noise and with noise and vibration, seeds 1 to 3. One camera scatters more than two, so its noise is higher than that of the demonstrator.
+- **Raised edge noise**: every noisy set once more, with the part of its error which noise makes (noisy minus noise-free DIC, less a plane for each step) multiplied by 1.4 at points within 5 grid points (40 pixels) of a free edge.
+- **Measures**: largest relative error of the flow curve from a plastic strain of 0.001 to the 99% quantile at the last step, uniform and total fields, as in the demonstrator. RMS error of ln U at the last step by distance to the free edge. Incremental fields are reported, not judged.
+- **Candidates must** (1) have at most half the error of the default on exact displacements, in both fields; (2) have no larger error than the default on the worst seed, in both fields, with the noise as it is and raised; (3) have a spread of seeds at most 1.5 times that of the default.
+- **Choice**: of those, the smallest worst case over exact displacements, all seeds, both noises and both fields. Within 0.1% of the best, the simplest wins: an order or a width before a new term, few new constants before many.
+- **Test**: the one chosen method and the default on the test specimen, once. It is recommended as default only if it meets (1) with "smaller" instead of "half", and (2). Other methods may be shown there afterwards, marked as such, and do not change the choice.
+
+### Choice, committed before the test
+
+On the demonstrator, by the rule above: **a quadratic of width 2.65, with 1.5 times that width at points which lack a neighbour along an axis**. Worst case 0.76%, against 1.98% for the default. Widths of 3 to 4 at the edge, reached over 0 to 12 points, all give 0.8 to 1.0%, so this is the one with fewest constants and not a sharp optimum. The test specimen has not been looked at.
+
+### Result
+
+**On exact displacements the error falls by 87 / 70% on the demonstrator and by 39 / 37% on the test specimen (uniform / total), but by the rule above the new fit is not recommended as the default**: on the test specimen with realistic noise its worst error of total fields is 1.81 and 1.88%, against 1.78 and 1.71%. It is there as `--method quadratic`; the default is unchanged, bit for bit.
+
+Largest error of the flow curve in %, uniform / total. "Raised": noise near free edges times 1.4. The seeds are of realistic images.
+
+| Specimen | Data | Default (plane 2.65) | `--method quadratic` | Default, exact F within 8 points of free edges |
+|---|---|---|---|---|
+| Demonstrator (development) | exact displacements | 1.62 / 0.74 | **0.20 / 0.22** | 0.19 / 0.09 |
+| | no noise | 1.60 / 0.71 | 0.18 / 0.24 | 0.20 / 0.08 |
+| | seeds 1, 2, 3 | 1.14, 1.83, 1.06 / 0.62, 0.77, 0.57 | 0.59, 0.45, 0.48 / 0.19, 0.30, 0.24 | 0.17, 0.20, 0.46 / 0.16, 0.12, 0.26 |
+| | seeds, raised | 0.99, 1.98, 1.03 / 0.68, 0.76, 0.54 | 0.63, 0.76, 0.47 / 0.27, 0.33, 0.13 | 0.18, 0.20, 0.46 / 0.16, 0.12, 0.26 |
+| Hole and notches (test) | exact displacements | 2.98 / 2.84 | **1.82 / 1.80** | 1.11 / 0.50 |
+| | exact, Ludwik | 2.48 / 2.32 | 1.56 / 1.48 | 0.75 / 0.46 |
+| | no noise | 2.73 / 2.74 | 1.37 / 1.61 | 1.22 / 0.47 |
+| | seeds 1, 2, 3 | 2.50, 1.74, 2.25 / 1.69, 1.57, 1.78 | 1.66, 1.50, 1.86 / 1.76, 1.67, **1.81** | 1.88, 1.40, 2.25 / 0.38, 0.40, 0.33 |
+| | seeds, raised | 3.01, 1.82, 2.20 / 1.58, 1.46, 1.71 | 2.54, 1.85, 2.13 / 1.88, 1.70, 1.85 | 1.91, 1.41, 2.21 / 0.38, 0.41, 0.33 |
+
+Largest distance between the curves of the seeds, as they are, then raised: demonstrator 0.77 / 0.52 and 0.99 / 0.50 (default), 0.88 / 0.50 and 1.22 / 0.46 (quadratic); test 0.76 / 0.22 and 1.19 / 0.25, then 0.36 / 0.18 and 0.69 / 0.23.
+
+| Condition on the test specimen | Uniform | Total |
+|---|---|---|
+| Smaller error on exact displacements | met | met |
+| Not worse on the worst seed | met (1.86 against 2.50) | **missed** by 0.03 |
+| The same, raised | met (2.54 against 3.01) | **missed** by 0.17 |
+
+- **Why total fields do not gain there**: the noise of these images moves the default from -2.7 to about -1.7%, so two errors cancel. The quadratic starts at -1.6% and stays there. Which one is nearer to the truth then depends on the amount of noise.
+- **Incremental fields** gain on the demonstrator (-1.29 to -0.55% exact, worst seed 1.86 to 1.08%) and on exact displacements of the test specimen (-3.19 to -2.23%), and lose with its images: -3.25 to -2.92% without noise, but worst seed 3.49 to 3.87%, raised 3.65 to 4.90%.
+- One uniform fit of the test specimen (quadratic, seed 3) does not converge to 1e-6 with Y0 = 210, H = 1600 as start in the study, though the command line does from its three starts; the number above is from a tolerance of 1e-4.
+
+RMS error of ln U at the last step in 1e-6, by distance to the free edge in grid points (0.16 mm). The seeds, noise as it is, change these by less than 10%:
+
+| | Up to 1.5 | to 2.5 | to 4.5 | to 8.5 | more |
+|---|---|---|---|---|---|
+| Demonstrator, exact: default | 3035 | 2194 | 1269 | 483 | 139 |
+| quadratic | 1927 | 732 | 504 | 357 | 140 |
+| Test, exact: default | 6299 | 3895 | 2016 | 889 | 440 |
+| quadratic | **6724** | 2321 | 1280 | 881 | 440 |
+
+- **At the outermost points of tight notches the wide window is no better than the plane.** The gain comes from the next rows. A quadratic without the wider window has less error there, but noise then decides, see below.
+
+### More data, looked at after the test
+
+Signed largest error in %, uniform / total / incremental, command line:
+
+| Data | Default | `--method quadratic` |
+|---|---|---|
+| Demonstrator, ideal images: no noise | -1.53 / -0.76 / -1.35 | -0.06 / -0.29 / -0.47 |
+| seed 1 | -1.34 / -0.71 / -1.06 | +0.56 / -0.19 / -0.19 |
+| seed 2 | -1.19 / -0.73 / -1.11 | +0.43 / -0.29 / -0.28 |
+| seed 3 | -1.23 / -0.68 / -1.27 | +0.43 / -0.22 / -0.50 |
+| Realistic, less unloaded: seed 1 | -1.09 / -0.59 / -0.87 | +0.34 / +0.18 / -0.55 |
+| seed 2 | -1.35 / -0.58 / -1.10 | +0.12 / +0.17 / -0.39 |
+| seed 3 | -1.44 / -0.66 / -0.86 | -0.33 / -0.11 / -0.57 |
+| Test specimen, ideal images: no noise | -2.67 / -2.75 / -3.14 | -1.48 / -1.52 / -3.57 |
+| noise | -2.19 / -2.42 / -3.02 | -1.49 / -0.91 / -3.30 |
+| noise, less unloaded | -2.32 / -2.47 / -3.00 | -1.48 / -0.99 / -3.31 |
+
+In all ten, uniform and total fields are better with the quadratic. So it loses only where noise is strong and not reduced by unloaded images. That those would turn the result of the test specimen is likely, but was not run.
+
+### Other candidates
+
+Worst seed, uniform / total, on the demonstrator as they are and raised, then on the test specimen (shown after the choice, and no part of it):
+
+| Fit | Exact | Seeds | Raised | Test: exact | Seeds | Raised |
+|---|---|---|---|---|---|---|
+| Plane, 2.65 (default) | 1.62 / 0.74 | 1.83 / 0.77 | 1.98 / 0.76 | 2.98 / 2.84 | 2.50 / 1.78 | 3.01 / 1.71 |
+| Plane, 2 | 1.00 / 0.46 | 0.82 / 0.66 | 0.87 / 0.53 | 1.82 / 1.81 | 5.83 / 3.48 | 6.39 / 3.55 |
+| Plane, 1.5 at the edge to 2.65 at 8 points | 0.82 / 0.41 | 0.88 / 0.44 | 1.04 / 0.46 | 1.57 / 1.62 | 4.65 / 2.87 | 5.80 / 3.07 |
+| Quadratic, 2.65 | 0.21 / 0.18 | 1.13 / 0.32 | 1.21 / 0.28 | 1.44 / 1.45 | 3.93 / 2.57 | 4.95 / 2.70 |
+| **Quadratic, 2.65, outermost points 4** | 0.20 / 0.22 | 0.59 / 0.30 | 0.76 / 0.33 | 1.82 / 1.80 | 1.86 / 1.81 | 2.54 / 1.88 |
+| Quadratic, 3.5 at the edge to 2.65 at 3 points | 0.22 / 0.22 | 0.53 / 0.31 | 0.83 / 0.38 | 1.91 / 1.89 | 1.70 / 1.72 | 2.22 / 1.79 |
+| Quadratic, width for an even sum of weights | 0.22 / 0.27 | 0.87 / 0.42 | 0.76 / 0.45 | | | |
+| Quadratic, held back towards the plane (ridge 3) | 0.75 / 0.35 | 0.79 / 0.41 | 1.02 / 0.40 | 1.86 / 1.86 | 3.24 / 2.19 | 4.25 / 2.35 |
+| Quadratic minus plane in 4 modes in time | 0.21 / 0.17 | 0.75 / 0.27 | 0.91 / 0.32 | 1.42 / 1.42 | 2.12 / 1.34 | 2.89 / 1.45 |
+| Quadratic, no shear at the free edge | 0.19 / 0.17 | 1.16 / 0.32 | 1.22 / 0.27 | 1.05 / 1.20 | 3.90 / 2.33 | 4.80 / 2.41 |
+| Cubic, 5 | 0.59 / 0.23 | 0.84 / 0.36 | 0.97 / 0.36 | | | |
+
+- **A width which looks good on one specimen fails on the other**: width 2 halves the worst error of the default with uniform fields on the demonstrator and more than doubles it on the test specimen, whose noise is higher (one camera; F changes between steps by 63e-6 against 47e-6).
+- **The best on the test specimen for total fields keeps 4 modes in time of the correction only.** It missed the limit on the spread of seeds on the demonstrator (1.81 against 1.49% raised) and was not chosen. A combination with the wide window is worth a try on a third specimen; both have been seen now.
+- **The free surface** as "no shear along the edge", which holds for isotropic materials only, helps exact data and hardly the noise. The full condition (uniaxial stress) was not tried, nor were regularisation by equilibrium, correction of DIC at cut subsets, or other virtual fields.
+- **Why a quadratic**: this is known for local polynomials (Ruppert and Wand 1994, Annals of Statistics 22, 1346; cited from memory, the paper was not read again). For a first derivative an even order has the same order of bias at an edge as inside, an odd order loses one.
+
+### Limits
+
+- One test specimen, three seeds, one pattern of speckles. The differences which decide, 0.03 and 0.17%, are smaller than the spread of the seeds, so for total fields with strong noise the two fits are equal and not ranked.
+- Images of the demonstrator are stereo, those of the test specimen 2D. "Raised" scales the noise of points which DIC gives, and is no model of why real edges are worse.
+
+### Time
+
+F and areas, 4 threads, 30 runs, other jobs on the machine (load 11 on 8 threads). Minimum / median in ms:
+
+| | Default | `--method quadratic` |
+|---|---|---|
+| Demonstrator, 12540 points x 28 steps | 13 / 17 | 247 / 280 |
+| `image_clean`, 50 steps | 31 / 43 | 177 / 193 |
+
+A least squares problem is solved at every point whose window is cut. Not optimised.
+
+```sh
+uv run --project scripts/dic scripts/dic/images.py --realistic --calculix data/hole_notches_fe --roi 22 --output data/edge_test_images
+uv run --project scripts/dic scripts/dic/correlate.py --images data/edge_test_images --job data/edge_test_images --like data/edge_test_images/exact --output data/edge_test_clean
+uv run --project scripts/dic scripts/dic/correlate.py --images data/edge_test_images --job data/edge_test_images --like data/edge_test_images/exact --output data/edge_test_noise1 --noise 0.41 0.0385 1 --vibration 0.02    # and seeds 2, 3
+cargo run --release --example edge_study -- demonstrator --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
+cargo run --release --example edge_study -- hole --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
+cargo run --release --example edge_study -- hole-ludwik --method exact,p:1:2.65,edges:2.65,x:p:1:2.65
 ```
