@@ -1476,7 +1476,7 @@ About 54500 points, 9 images each, none lost. RMS in pixels, without shift and r
 | Real, camera 1 | 0.0163 | 0.0156 | | | |
 | Virtual, as camera 0 | 0.0151 | 0.0149 | 0.86 | 0.91 | met |
 | Virtual, as camera 1 | 0.0136 | 0.0135 | 0.83 | 0.87 | met |
-| `--realistic`, against the mean of both | 0.0143 | 0.0142 | 0.85 | 0.89 | met |
+| `--realistic` as it is, against the mean of both | 0.0143 | 0.0142 | 0.85 | 0.89 | met |
 | **Ideal images, Manta noise**, against the mean | 0.0075 | 0.0075 | **0.44** | **0.47** | not judged |
 
 - **The images used so far have less than half the real noise.** Realistic ones have 83 to 91% of it. All ratios are below 1, so this is a bias and not scatter. The look was not changed afterwards.
@@ -1518,3 +1518,33 @@ Shift, rotation, stretch and brightness of every image are fitted and removed fi
 - **Most of the bend, and all of the correlation of neighbours and of the difference between the cameras seen before, came from vibration.** What is left is a straight line within 5%, white, and the same for both cameras. So there is no option for a bend.
 - The variance is 1.6 times that of the Manta curve at a grey level of 40 and 2.2 times at 200. Vibration is 0.021 and 0.023 pixels RMS, turn and stretch 0.006 and 0.008 at the sides of the image, brightness 0.04%.
 - A includes 1/12 from rounding and what the fault of the frame grabber adds.
+- Motion is mostly common to both cameras (correlation 0.75 along x, 0.87 along y), so the specimen moves more than the cameras. Their relative motion along x is 0.014 pixels.
+
+### The demonstrator with realistic images
+
+`run.py --realistic`, 3 noise seeds, defaults. Errors of DIC at interior points, without the plane of every step, U / V / W in pixels; flow curve error in %, worst seed:
+
+| | Ideal | Realistic |
+|---|---|---|
+| DIC at rest, noise | 0.0048 / 0.0049 / 0.027 | 0.0093 / 0.0093 / 0.052 |
+| DIC under load, no noise | 0.0021 / 0.0021 / 0.0054 | 0.0032 / 0.0034 / 0.0085 |
+| DIC under load, noise | 0.0052 / 0.0053 / 0.027 | 0.0097 / 0.0099 / 0.053 |
+| Strain 22, last step, all points, 1e-6 | 716 | 720 |
+| Flow curve, uniform: no noise, noise, less unloaded | 1.53, 1.34, 1.50 | 1.60, **1.83**, 1.44 |
+| Flow curve, total: the same | 0.76, 0.73, 0.74 | 0.71, **0.77**, 0.66 |
+| Largest difference between seeds, uniform, total | 0.17, 0.07 | 0.78, 0.52 |
+| Residual of the uniform field, N RMS, seeds 1 to 3 | 4.3, 5.1, 4.7 | 28, 18, 18 |
+| Tolerances met, of 24 | 21 | 16 |
+
+- **Worse, but smoothing still dominates.** Twice the noise of DIC adds 0.5% to the worst error of the uniform field and nothing certain to that of total fields. The spread between seeds is 5 and 7 times as large.
+- New misses, with unchanged tolerances: U and V without noise 0.0034 (0.003), with noise 0.0207 (0.009) and W 0.100 (0.045), both with the vibration in them, and the spread of seeds 0.78 and 0.52% (0.5%).
+- **Vibration makes the residual, noise does not.** The same three seeds without vibration (`stereo_correlate.py` without `--vibration`): residual 6.4, 7.0, 6.9 N, flow curve 1.47, 1.55, 1.01% (uniform) and 0.86, 0.75, 0.59% (total). A relative motion of the two cameras of 0.03 pixels moves the sheet by 0.0016 mm along z for the software, an even strain of 5e-6 or about 25 N in the elastic range.
+- **`--vibration` overstates this**, since it shakes both cameras independently: 0.028 pixels between them along x against 0.014 measured. Left as it is, because the model was not to be changed after seeing results.
+- Time, 6 threads, another job running: FE 5.0 minutes, images 2.1, DIC 8.6, fits 1.1. DIC takes 4.4 to 4.9 s per pair.
+
+```sh
+uv run --project scripts/dic scripts/dic/static_noise.py --draw <folder> --realistic --noise 0.41 0.0385 1 --vibration 0.02
+uv run --project scripts/dic scripts/dic/static_noise.py <folder>/*.tiff --output virtual.json
+uv run --project scripts/dic scripts/dic/static_noise.py --compare real.json virtual.json
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic
+```

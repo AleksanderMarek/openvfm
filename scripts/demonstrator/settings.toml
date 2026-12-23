@@ -82,6 +82,17 @@ small_strain_margin = 1.5   # points of %
 linear_residual = [0.2, 1.5]    # %, RMS residual / largest force
 linear_ratio = 5.0      # RMS residual, at least so many times that of Ludwik hardening
 
+# `run.py --realistic`: the same test with images like real ones, output in
+# data/demonstrator_realistic. The look of the specimen is REALISTIC in scripts/dic/look.py,
+# matched to static images of 2018. The tolerances above stay as they are, so more of them
+# are missed.
+[realistic.images]
+look = "realistic"
+[realistic.noise]       # measured from the same images, less the 1/12 from rounding
+a = 0.41
+b = 0.0385
+vibration = 0.02        # pixels, random motion of every image along each axis
+
 # A smaller run of the same chain, for `run.py --quick`.
 [quick.specimen]
 roi = 14.0

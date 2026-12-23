@@ -64,6 +64,7 @@ uv run --project scripts/dic scripts/dic/stereo_correlate.py --images <images> -
 | `--vibration` | 0 | 0.02 | random motion of every image, pixels |
 
 - **The print is made in `look.py`, not by `speckle`**: `speckle` gives black and white only, and blobs and ragged edges must be added before that step. The method for the speckles is the same.
+- **`--vibration` shakes the two cameras independently.** In the photographs most of the motion is common to both, so the relative motion, which looks like a change of distance, is twice too large.
 - **Light belongs to the camera's view**, so the specimen moves through it. It also falls on the calibration plate.
 - **Check your own photographs** with `image_statistics.py` before you trust these values for another camera, paint or printer. The printed noise line includes the 1/12 from rounding, which `--noise` does not want.
 

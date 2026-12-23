@@ -6,6 +6,8 @@
 Everything it depends on is in `settings.toml`. Results go to `data/demonstrator`, and the
 document with its figures and numbers to `docs/`. With `--quick`, `--set` or `--output` the
 document goes to `<output>/report/` instead, so that `docs/` keeps the published run.
+`--realistic` takes the images of `[realistic]`: output in `data/demonstrator_realistic`, and
+its main results for section 10 of the document in `docs/demonstrator/`.
 
 A stage is skipped if its settings, its scripts and the stage before it are unchanged and
 its files are as it left them. The stages: fe, images, dic, vfm, report (always runs).
@@ -34,7 +36,7 @@ sys.path += [str(ROOT / "scripts/fe"), str(ROOT / "scripts/dic")]
 
 from checks import strip_check, strip_data  # noqa: E402
 from fe import find_ccx  # noqa: E402
-from report import make_report, record_repeat  # noqa: E402
+from report import make_report, record_realistic, record_repeat  # noqa: E402
 
 STAGES = "fe", "images", "dic", "vfm", "report"
 # Of the Rust code, which compiles to one program.
@@ -51,10 +53,15 @@ def merge(base: dict, changes: dict) -> dict:
     return out
 
 
-def read_settings(quick: bool = False, changes: list[str] = ()) -> dict:
-    """With the values of `[quick]` if asked for, then `changes` like `truth.n=0.3`."""
+def read_settings(
+    quick: bool = False, changes: list[str] = (), realistic: bool = False
+) -> dict:
+    """With the values of `[realistic]` and `[quick]` if asked for, then `changes` like
+    `truth.n=0.3`."""
     settings = tomllib.loads((HERE / "settings.toml").read_text())
-    smaller = settings.pop("quick")
+    smaller, real = settings.pop("quick"), settings.pop("realistic")
+    if realistic:
+        settings = merge(settings, real)
     if quick:
         settings = merge(settings, smaller)
     for change in changes:
@@ -170,6 +177,7 @@ def images(s: dict, out: Path) -> None:
                     "--poses", pictures["poses"],
                     "--seed", pictures["seed"],
                     "--threads", s["run"]["threads"],
+                    *([f"--{pictures['look']}"] if "look" in pictures else []),
                 ),
             )
         ],
@@ -196,6 +204,8 @@ def dic(s: dict, out: Path) -> None:
             "--noise", noise["a"], noise["b"], seed,
             "--unloaded", noise["unloaded"], out / f"dic/noise{seed}_unloaded",
         ]  # fmt: skip
+        if "vibration" in noise:
+            arguments += ["--vibration", noise["vibration"]]
         commands.append(
             Command(
                 f"dic_noise{seed}",
@@ -304,14 +314,23 @@ WORK = {
         ("images",),
         tuple(
             f"scripts/dic/{n}.py"
-            for n in ("stereo_images", "stereo", "images", "render", "fe_displacements")
+            for n in (
+                "stereo_images",
+                "stereo",
+                "images",
+                "render",
+                "look",
+                "fe_displacements",
+            )
         ),
         ("images",),
     ),
     "dic": Stage(
         dic,
         ("noise",),
-        tuple(f"scripts/dic/{n}.py" for n in ("stereo_correlate", "camera", "dic")),
+        tuple(
+            f"scripts/dic/{n}.py" for n in ("stereo_correlate", "camera", "look", "dic")
+        ),
         ("dic",),
     ),
     "vfm": Stage(vfm, ("predictions",), (), ("vfm",)),
@@ -387,6 +406,9 @@ def main() -> None:
         "--quick", action="store_true", help="a smaller run of the whole chain"
     )
     parser.add_argument(
+        "--realistic", action="store_true", help="images like those of a real test"
+    )
+    parser.add_argument(
         "--set",
         action="append",
         default=[],
@@ -407,15 +429,19 @@ def main() -> None:
         "results are from the published ones",
     )
     args = parser.parse_args()
-    if args.repeat and (args.quick or args.set or args.output):
+    if args.repeat and (args.quick or args.realistic or args.set or args.output):
         parser.error("--repeat repeats the published run, without other options")
     standard = ROOT / "data/demonstrator"
     suffix = (
-        "_repeat" * args.repeat + "_quick" * args.quick + "_changed" * bool(args.set)
+        "_repeat" * args.repeat
+        + "_realistic" * args.realistic
+        + "_quick" * args.quick
+        + "_changed" * bool(args.set)
     )
     out = (args.output or Path(f"{standard}{suffix}")).resolve()
-    published = out == standard and not (args.quick or args.set)
-    s = read_settings(args.quick, args.set)
+    whole = out == Path(f"{standard}{suffix}") and not (args.quick or args.set)
+    published = whole and not (args.realistic or args.repeat)
+    s = read_settings(args.quick, args.set, args.realistic)
     first = STAGES[0] if args.force or args.repeat else args.first
 
     start = time.monotonic()
@@ -423,6 +449,9 @@ def main() -> None:
     results = make_report(s, out, seconds, published, args.quick)
     print(f"report   {results['document']}")
     print(f"total    {(time.monotonic() - start) / 60:.1f} min")
+    if args.realistic and whole:
+        record_realistic(results, out, standard)
+        print("run without --realistic to put the results into the document")
     if args.repeat:
         record_repeat(s, results)
         if (standard / "stamps/vfm.json").exists():

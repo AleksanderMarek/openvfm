@@ -93,6 +93,14 @@ def rms(values) -> float:
     return float(np.sqrt(np.nanmean(values**2)))
 
 
+def without_motion(error: np.ndarray, x: np.ndarray, y: np.ndarray) -> list[float]:
+    """RMS of each component of errors (steps, components, points), after the best plane
+    of every step is taken out: vibration, tilt and even strain."""
+    columns = np.stack([np.ones_like(x), x - x.mean(), y - y.mean()], 1)
+    left = error - error @ np.linalg.pinv(columns).T @ columns.T
+    return [rms(left[:, i]) for i in range(error.shape[1])]
+
+
 # --- Everything --------------------------------------------------------------------------
 
 
@@ -177,6 +185,8 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
     d["grid"], d["level"] = grid, level
     names = ["clean", *(f"noise{seed}" for seed in seeds)]
     n["dic"], d["dic_steps"], rows = {}, {}, []
+    at = x[inside], y[inside]
+    n["scatter"] = {}
     for name in names:
         measured = read_series(out / "dic" / name, DISPLACEMENTS)
         error = (measured - level) / pixel
@@ -189,6 +199,7 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
             }
             for part, values in parts.items()
         }
+        n["scatter"][name] = without_motion(parts["interior"], *at)
         for i, axis in enumerate("UVW"):
             a, b = n["dic"][name]["interior"], n["dic"][name]["edge"]
             rows.append(
@@ -217,6 +228,7 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
     unloaded = read_series(out / f"dic/{first}_unloaded", DISPLACEMENTS) / pixel
     n["floor"] = [rms(unloaded[:, i][:, inside]) for i in range(3)]
     n["floor_shared"] = [rms(unloaded[:, i][:, inside].mean(0)) for i in range(3)]
+    n["scatter"]["rest"] = without_motion(unloaded[:, :, inside], *at)
     d["unloaded"] = unloaded
     # Where DIC has no point of its own, so that the value comes from its neighbours.
     mask = figures.read_image(out / "images/mask.png") > 127
@@ -591,6 +603,12 @@ def make_report(
     n["minutes"] = sum(seconds.values()) / 60
     n["times"] = ", ".join(f"{k} {v / 60:.1f}" for k, v in seconds.items())
     n["repeat_text"] = repeat_text(s, published)
+    n["table_realistic"] = realistic_text(s, n, published)
+    n["real"] = _json(ROOT / "docs/demonstrator/realistic.json")["summary"]
+    n["real"]["worst"] = {k: max(v) for k, v in n["real"]["curve"]["noise"].items()}
+    n["real"]["quiet"], n["real"]["loud"] = (
+        pick(n["real"]["residual"]) for pick in (min, max)
+    )
     n["note"] = (
         ""
         if published
@@ -613,20 +631,143 @@ def make_report(
         "parameters": {k: v["params"] for k, v in n["fits"].items()},
         "curve_error_percent": n["curve"],
     }
+    n["summary"] = summary(n)
     (pictures / "results.json").write_text(json.dumps(kept, indent=1) + "\n")
     if published:
         target = ROOT / "docs/demonstrator"
         target.mkdir(exist_ok=True)
         # Only what an earlier run wrote.
         for old in target.glob("*.png"):
-            old.unlink()
+            if old.name != "realistic.png":  # of `record_realistic`
+                old.unlink()
         for file in pictures.iterdir():
             shutil.copyfile(file, target / file.name)
         document = ROOT / "docs/demonstrator.md"
         text = fill(template, n)
         document.write_text(text)
     print(f"\n{n['table_tolerances']}\n\n{n['table_wrong']}\n")
-    return kept | {"document": document}
+    return kept | {"document": document, "summary": n["summary"]}
+
+
+REAL = HERE / "real_images.json"  # statistics of the photographs, not the photographs
+
+
+def summary(n: dict) -> dict:
+    """The results which section 10 compares. Lists are over the noise seeds."""
+    seeds = n["settings"]["noise"]["seeds"]
+    first = f"noise{seeds[0]}"
+    return {
+        "rest": n["scatter"]["rest"],
+        "clean": n["scatter"]["clean"],
+        "noise": [n["scatter"][f"noise{k}"] for k in seeds],
+        "with_motion": [n["dic"][f"noise{k}"]["interior"]["rms"] for k in seeds],
+        "noise_f": n["noise_f"],
+        "strain": n["strain"][first]["all"],
+        "strain_deep": n["strain"][first]["deep"],
+        "strain_clean": n["strain"]["clean"]["all"],
+        "curve": {
+            name: {
+                kind: [n["curve"][f"{prefix}{suffix}_{kind}"] for prefix in prefixes]
+                for kind in FIELDS
+            }
+            for name, prefixes, suffix in (
+                ("clean", ["clean"], ""),
+                ("noise", [f"noise{k}" for k in seeds], ""),
+                ("unloaded", [f"noise{k}" for k in seeds], "_unloaded"),
+            )
+        },
+        "fits": {
+            kind: [n["fits"][f"noise{k}_{kind}"]["params"] for k in seeds]
+            for kind in FIELDS
+        },
+        "spread": n["spread"],
+        "residual": [n["fits"][f"noise{k}_uniform"]["residual"] for k in seeds],
+        "suggested": {kind: n["curve"][f"noise_suggested_{kind}"] for kind in FIELDS},
+        "missed": n["missed"],
+        "met": n["met"],
+        "judged": n["judged"],
+        "warnings": n["starts_failed"],
+    }
+
+
+def record_realistic(results: dict, out: Path, standard: Path) -> None:
+    """Keep the results of the realistic run, and draw its figure, for the document."""
+    if not (standard / "images/cam0_00.tiff").exists():
+        print("no figure of realistic images: it needs the published run as well")
+        return
+    folder = ROOT / "docs/demonstrator"
+    published = json.loads((folder / "results.json").read_text())["settings"]
+    figures.realistic(
+        {
+            "Ideal": (standard / "images", published["noise"]),
+            "Realistic": (out / "images", results["settings"]["noise"]),
+        },
+        json.loads(REAL.read_text()),
+        folder / "realistic.png",
+    )
+    kept = {"settings": results["settings"], "summary": results["summary"]}
+    (folder / "realistic.json").write_text(json.dumps(kept, indent=1) + "\n")
+
+
+def realistic_text(s: dict, n: dict, published: bool) -> str:
+    """Table of ideal and realistic images."""
+    if not published:
+        return "The comparison is in the published document only."
+    found = _json(ROOT / "docs/demonstrator/realistic.json")
+    other = {k: v for k, v in found["settings"].items() if k not in ("images", "noise")}
+    if other != {k: v for k, v in s.items() if k not in ("images", "noise")}:
+        return "The recorded realistic run had another specimen or other fits."
+    both = summary(n), found["summary"]
+
+    def row(title: str, value, digits: int, unit: float = 1.0) -> list[str]:
+        return [title, *(f"{unit * value(v):.{digits}f}" for v in both)]
+
+    rows = [
+        row(f"DIC, {title}, {axis}, pixels RMS", lambda v, i=i, g=get: g(v, i), 4)
+        for title, get in (
+            ("at rest, noise", lambda v, i: v["rest"][i]),
+            ("under load, no noise", lambda v, i: v["clean"][i]),
+            (
+                "under load, noise, worst seed",
+                lambda v, i: max(k[i] for k in v["noise"]),
+            ),
+        )
+        for i, axis in enumerate("UVW")
+    ]
+    rows += [
+        row("Strain 22, all points, 1e-6 RMS", lambda v: v["strain"][1], 0, 1e6),
+        row(
+            f"Strain 22, {n['away']:.1f} mm from the outline, 1e-6 RMS",
+            lambda v: v["strain_deep"][1],
+            0,
+            1e6,
+        ),
+        row("Change of F between load steps by noise, 1e-6", lambda v: v["noise_f"], 0),
+    ]
+    for kind in FIELDS:
+        for name, title in (
+            ("clean", "no noise"),
+            ("noise", "noise, worst seed"),
+            ("unloaded", "noise, less unloaded, worst seed"),
+        ):
+            rows.append(
+                row(
+                    f"**Flow curve, {kind}, {title}, %**"
+                    if name == "noise"
+                    else f"Flow curve, {kind}, {title}, %",
+                    lambda v, k=kind, m=name: max(v["curve"][m][k]),
+                    2,
+                )
+            )
+        rows.append(
+            row(
+                f"Flow curves of different seeds, {kind}, %",
+                lambda v, k=kind: v["spread"][k],
+                2,
+            )
+        )
+    rows.append(["Tolerances met", *(f"{v['met']} of {v['judged']}" for v in both)])
+    return table(["", "Ideal images", "Realistic images"], rows)
 
 
 def record_repeat(s: dict, results: dict) -> None:
