@@ -147,6 +147,8 @@ ln U and ln V have the same principal values and differ by the rotation R. Incre
 
 **From the horizontal axis x to the rolling direction, positive towards y** (counter-clockwise if y points up). In degrees. The same as `ang` in MATLAB and the angle in the 2019 paper.
 
+**In data: `material_angle` in `dataset.toml`**, or `--material-angle` for one mechanical test, is this angle. It must be between -180 and 180. Hill48 and Yld2000-2D stop without it; it is never taken as 0. The program prints it with the angle of the pull.
+
 The pull is along y, so the angle between pull and rolling direction is **90 degrees minus the material angle**:
 
 | Material angle | Pull along | Yield stress of the example |
@@ -175,7 +177,7 @@ E and nu are never among the identified parameters. The order:
 | Von Mises | those of the hardening law |
 | Hill48 | those of the hardening law, then s22, s33, s12 |
 | Yld2000-2D, `Yld2000Params` | those of the law, then `alpha_1..alpha_8` |
-| Yld2000-2D, `Yld2000Rolling` | those of the law, then `alpha_2..alpha_8` |
+| Yld2000-2D, `Yld2000Rolling`, `--yield yld2000` | those of the law, then `alpha_2..alpha_8` |
 
 | Hardening | `Y(p)` | Order |
 |---|---|---|
