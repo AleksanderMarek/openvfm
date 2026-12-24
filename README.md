@@ -154,7 +154,7 @@ The commands below expect the datasets in `data/` (see above).
 cargo run --release -- exact_linear                             # exact FE strain, uniform field
 cargo run --release -- full_data_displacement --fields total    # DIC displacements, sensitivity-based fields
 cargo run --release -- fe_ludwik_exact --hardening ludwik       # Y0, K and n instead of Y0 and H
-cargo run --release -- fe_ludwik_exact --check-steps            # are there enough load steps?
+cargo run --release -- fe_ludwik_exact --hardening ludwik --check-steps  # are there enough load steps?
 cargo run --release -- --help                                   # all options and datasets
 ```
 
