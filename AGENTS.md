@@ -82,7 +82,12 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - **The scalar reference of Hill48** is `src/constitutive/hill_plasticity.rs`.
 - **Yld2000-2D in the fast path** is `Yld2000Params<L, A>` (law and `alpha_1..alpha_8`, `A` 6 or 8) and `Yld2000Rolling<L, A>` (law and `alpha_2..alpha_8`). A hardening law and all eight `alphas` are redundant by one: use `Yld2000Rolling`, whose law is the flow curve along the rolling direction, or hold the law with equal bounds. Written from the published equations; `reference/matlab/Yld2000_2D_Plasticity.m` is the user's, but based on a source by someone else with unknown licence, so do not copy from it.
 - **Judge Yld2000-2D by yield stress and r-value against angle, not by `alphas`**, some of which change together. A second set, `(2 a5, a6 / 2, a3 / 2, 2 a4)` in place of `(a3, a4, a5, a6)`, is exactly the same material. With exact data, total fields recover the material from one test at 45 degrees; the fit of `data/dn45` does not converge and is not established.
-- **One Hill48 test with the uniform field determines about three parameter combinations**, of five (linear) or six (Swift), and has several minima. Do not read a small residual as identified parameters; `tests/hill_plasticity.rs` has the numbers, and more in its ignored `study_*` tests.
+- **One Hill48 test with the uniform field determines about three parameter combinations**, of five (linear) or six (Swift), and has several minima. Do not read a small residual as identified parameters; `tests/published/hill.rs` has the numbers, and more in its ignored `study_*` tests.
+
+## Tests
+
+- **New tests need no `data/`**: use `common::Specimen` (`tests/common/mod.rs`), a notched specimen made from a formula, or a small fixture. All of `tests/fixtures` stays below 300 KB, and expected values come from an independent version, never from the Rust output.
+- **Checks of published numbers** go in `tests/published`, through its `checks!` table, which skips and counts those without data. `VFM_REQUIRE_DATA=1 cargo test --release` makes missing data an error: use it where the datasets exist, or a skip can pass for a success.
 
 ## Constraints
 

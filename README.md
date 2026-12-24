@@ -117,7 +117,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 - `noise_study` and `perturbation_study` need `exact_linear`; `paper_2017` also `paper_2017_linear`.
 - `--help` and `cargo doc` need no data.
 
-`cargo test --release` needs `exact_linear`, `full_data` and `full_data_displacement`. Without `data/`, the tests which use them **fail** (they are not skipped), about 70 of 190.
+`cargo test --release` uses a small specimen made in code; see [Tests](#tests) for the few tests which need datasets.
 
 ### A first result without the author's data
 
@@ -138,7 +138,7 @@ The quick run writes its own copy of the page to `data/demonstrator_quick/report
 |---|---|
 | `cargo --version` | 1.89 or newer |
 | `cargo run --release -- --help` | starts with `Identify Y0 and H` |
-| `cargo test --release --lib --test cli --test dic --test local_fit --test yld2000` | all pass, without data |
+| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test published` | all pass; without data, `SKIPPED 27 of 27 checks of published numbers` |
 | `"$CCX" -v` | `This is Version 2.23` |
 | `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
 | `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |
@@ -197,6 +197,14 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 cargo test --release
 ```
 
-Many tests compare against the datasets, so they need `data/` (see [Data](#data)).
+Most tests need no data. They use a small notched specimen made from a formula in `tests/common/mod.rs`, which yields, unloads, shears and turns, and small fixtures from independent Python and Fortran versions in `tests/fixtures`.
+
+`tests/published` holds the checks of published numbers, which need the datasets (see [Data](#data)). Those whose dataset is missing are skipped, with a count and the names of the missing datasets. To make missing data an error instead:
+
+```sh
+VFM_REQUIRE_DATA=1 cargo test --release
+```
+
+`tests/displacement.rs` and `tests/yld2000_fast.rs` have not been moved yet: 12 of their tests fail without `full_data` and `full_data_displacement`.
 
 Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).
