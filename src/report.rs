@@ -67,7 +67,7 @@ pub struct Work {
 }
 
 pub struct Report {
-    pub dataset: &'static Dataset,
+    pub dataset: Dataset,
     pub formulation: Formulation,
     pub fields: Option<SensitivityKind>,
     pub perturbation: f64,
@@ -88,7 +88,7 @@ pub struct Report {
 
 /// Identify `dataset` and collect what the viewer shows. Stress, sensitivity and
 /// virtual work are at the identified parameters.
-pub fn build(dataset: &'static Dataset, options: ViewOptions) -> Result<Report, Box<dyn Error>> {
+pub fn build(dataset: &Dataset, options: ViewOptions) -> Result<Report, Box<dyn Error>> {
     let ViewOptions {
         fields: kind,
         perturbation: dx,
@@ -325,7 +325,7 @@ pub fn build(dataset: &'static Dataset, options: ViewOptions) -> Result<Report, 
         .collect();
 
     Ok(Report {
-        dataset,
+        dataset: dataset.clone(),
         formulation,
         fields: kind,
         perturbation: dx,
@@ -513,7 +513,7 @@ impl Report {
             elasticity,
             truth,
             ..
-        } = *self.dataset;
+        } = &self.dataset;
         let formulation = match self.formulation {
             Formulation::SmallStrain => "small",
             Formulation::LargeDeformation => "large",

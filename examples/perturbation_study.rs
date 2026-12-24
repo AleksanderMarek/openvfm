@@ -191,7 +191,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let microstrain: f64 = args.next().map_or(Ok(200.0), |n| n.parse())?;
     let noise = microstrain * 1e-6;
 
-    let dataset = Dataset::find("exact_linear").ok_or("unknown dataset")?;
+    let dataset = &Dataset::find("exact_linear")?;
     let data = dataset.load()?;
     let kinds = [SensitivityKind::Total, SensitivityKind::Incremental];
     let mut settings: Vec<Setting> = vec![None];

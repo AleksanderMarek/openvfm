@@ -642,3 +642,93 @@ fn written_results_can_be_identified_again() {
         "{error}"
     );
 }
+
+/// What the generated folder is, as its `dataset.toml`.
+const DESCRIPTION: &str = r#"
+description = "homogeneous tension"
+youngs_modulus = 200000
+poisson_ratio = 0.3
+thickness = 2
+truth = { hardening = "linear", y0 = 250, h = 2000 }
+"#;
+
+#[test]
+fn a_folder_with_dataset_toml_needs_no_options_and_options_win() {
+    let folder = Folder::new("described");
+    let file = folder.0.join("dataset.toml");
+    fs::write(&file, DESCRIPTION).unwrap();
+    let plain = [folder.path(), "--smoothing", "none"];
+    let text = output(&plain);
+    assert!(text.contains(": homogeneous tension\n"), "{text}");
+    assert!(text.contains("E = 200000, nu = 0.3"), "{text}");
+    assert!(text.contains("thickness 2 mm") && text.contains("trim: none"));
+    assert!(text.contains("truth: Y0 = 250, H = 2000 MPa") && text.contains("error"));
+    let (y0, h) = fit(&plain);
+    assert!((y0 - Y0).abs() < 0.01 && (h - H).abs() < 1.0, "{y0}, {h}");
+
+    // Every value of the file, replaced.
+    let mut args = plain.to_vec();
+    args.extend(["--youngs-modulus", "210000", "--poisson-ratio", "0.25"]);
+    args.extend(["--thickness", "4"]);
+    let text = output(&args);
+    assert!(text.contains("E = 210000, nu = 0.25"), "{text}");
+    assert!(text.contains("thickness 4 mm"), "{text}");
+    // A thicker sheet for the same force: less stress.
+    let mut args = plain.to_vec();
+    args.extend(["--thickness", "2.1"]);
+    let (y0, _) = fit(&args);
+    assert!((y0 - Y0 * 2.0 / 2.1).abs() < 1.0, "{y0}");
+
+    fs::write(&file, format!("{DESCRIPTION}trim = \"1:15,0:9\"\n")).unwrap();
+    assert!(output(&plain).contains("trim: rows 1..15, columns 0..9"));
+    let mut args = plain.to_vec();
+    args.extend(["--trim", "none"]);
+    assert!(output(&args).contains("trim: none"));
+
+    // A wrong file is an error even if the options would do.
+    fs::write(&file, DESCRIPTION.replace("linear", "cubic")).unwrap();
+    let mut args = vec![folder.path()];
+    args.extend(MATERIAL);
+    let out = run(&args);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && !stderr.contains("panicked"));
+    assert!(
+        stderr.contains("dataset.toml: [truth] key 'hardening' is 'cubic'"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_folder_of_prepared_strain_can_have_dataset_toml() {
+    let folder = Folder::new("described_strain");
+    let written = folder.0.join("written");
+    let mut args = vec![folder.path(), "--smoothing", "none"];
+    args.extend(["--write", written.to_str().unwrap()]);
+    args.extend(MATERIAL);
+    let expected = fit(&args);
+    let entry = DESCRIPTION.replace("thickness = 2\n", "");
+    fs::write(written.join("dataset.toml"), entry).unwrap();
+    let prepared = [written.to_str().unwrap()];
+    assert_eq!(fit(&prepared), expected);
+    let text = output(&prepared);
+    assert!(text.contains(": homogeneous tension\n"), "{text}");
+    assert!(text.contains("truth: Y0 = 250"), "{text}");
+    let mut args = prepared.to_vec();
+    args.extend(["--youngs-modulus", "210000"]);
+    assert!(output(&args).contains("E = 210000, nu = 0.3"));
+}
+
+#[test]
+fn help_lists_the_datasets_of_the_file() {
+    let text = output(&["--help"]);
+    let known = vfm_rust::datasets::Datasets::of_repository().unwrap();
+    let first = &known.prepared[0].name;
+    assert!(
+        text.contains(&format!("Datasets (default {first}):")),
+        "{text}"
+    );
+    let names = known.prepared.iter().map(|d| &d.name);
+    for name in names.chain(known.displacements.iter().map(|d| &d.name)) {
+        assert!(text.contains(&format!("\n  {name} ")), "{name}: {text}");
+    }
+}

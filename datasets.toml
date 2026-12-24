@@ -1,0 +1,123 @@
+# The datasets with known material parameters: where they are and which material made
+# them. Data files are not in git, so their configuration is kept here. To add a dataset,
+# export it with scripts/export_data and add an entry.
+#
+# The name of an entry is that of `cargo run --release -- <name>`. Without a name, the
+# first entry with data = "strain" is taken. Keys:
+#
+#   description     one line, listed by --help
+#   data            "strain": strain, F and point areas, prepared earlier;
+#                   "displacements": raw DIC displacements
+#   dir             the folder, relative to this file
+#   youngs_modulus  in MPa
+#   poisson_ratio
+#   truth           parameters used to generate the data, stresses in MPa:
+#                   { hardening = "linear", y0, h } or { hardening = "ludwik", y0, k, n }
+#
+# For displacements only:
+#
+#   thickness       of the specimen, in mm
+#   trim            rows and columns to identify from, as --trim: "R0:R1,C0:C1", 0-based,
+#                   without R1 and C1; the whole grid if left out
+#   origin          said if the folder is missing: how to make the files
+#
+# The same keys make the dataset.toml which a data folder can hold, so that
+# `cargo run --release -- <folder>` needs no options. There, data is optional (the files
+# show it), truth is optional, and dir and origin do not belong. Options on the command
+# line win.
+
+# Exact FE results from Abaqus, with E = 205000.
+[exact_linear]
+description = "exact FE strain, stress and force, small strain"
+data = "strain"
+dir = "data/exact_linear"
+youngs_modulus = 205_000
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+
+# The datasets from the synthetic images and their displacements have E = 200500: the
+# Abaqus input behind the images has it, although the 2020 reports used 205000.
+[full_data]
+description = "synthetic image deformation, up to 5% strain"
+data = "strain"
+dir = "data/full_data"
+youngs_modulus = 200_500
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+
+# Made with scripts/fe, as all fe_ datasets.
+[fe_hole_notches_exact]
+description = "exact strain, F and stress from CalculiX, hole and two notches"
+data = "strain"
+dir = "data/fe_hole_notches_exact"
+youngs_modulus = 200_500
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+
+# The default material of scripts/fe with Ludwik hardening, about DC04 steel.
+[fe_ludwik_exact]
+description = "exact strain, F and stress from CalculiX, Ludwik hardening"
+data = "strain"
+dir = "data/fe_ludwik_exact"
+youngs_modulus = 200_000
+poisson_ratio = 0.3
+truth = { hardening = "ludwik", y0 = 174, k = 504, n = 0.51 }
+
+# The trim of the first three is that of data/full_data, which they are compared with.
+
+[full_data_displacement]
+description = "MatchID displacements behind full_data"
+data = "displacements"
+dir = "data/full_data_displacement"
+origin = "not found; export vonMises_linear_imageDef.mat with scripts/export_data"
+thickness = 1.5
+youngs_modulus = 200_500
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+trim = "1:108,1:206"
+
+[image_clean]
+description = "pyvale displacements from the clean synthetic images"
+data = "displacements"
+dir = "data/image_clean"
+origin = "not found; make it with scripts/dic/correlate.py"
+thickness = 1.5
+youngs_modulus = 200_500
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+trim = "1:108,1:206"
+
+[image_noise1pc]
+description = "pyvale displacements from the noisy synthetic images"
+data = "displacements"
+dir = "data/image_noise1pc"
+origin = "not found; make it with scripts/dic/correlate.py"
+thickness = 1.5
+youngs_modulus = 200_500
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+trim = "1:108,1:206"
+
+[fe_hole_notches]
+description = "exact FE displacements from CalculiX, hole and two notches"
+data = "displacements"
+dir = "data/fe_hole_notches"
+origin = "not found; make it with scripts/fe/specimen.py"
+thickness = 1.5
+youngs_modulus = 200_500
+poisson_ratio = 0.3
+truth = { hardening = "linear", y0 = 210, h = 1600 }
+# The whole grid.
+trim = "0:136,0:148"
+
+[fe_ludwik]
+description = "exact FE displacements from CalculiX, Ludwik hardening"
+data = "displacements"
+dir = "data/fe_ludwik"
+origin = "not found; make it with scripts/fe/specimen.py --hardening ludwik"
+thickness = 1.5
+youngs_modulus = 200_000
+poisson_ratio = 0.3
+truth = { hardening = "ludwik", y0 = 174, k = 504, n = 0.51 }
+# The whole grid.
+trim = "0:136,0:148"

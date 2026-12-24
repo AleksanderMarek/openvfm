@@ -11,9 +11,8 @@ use vfm_rust::constitutive::hardening::{
 };
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{
-    DATASETS, DISPLACEMENT_DATASETS, Dataset, DisplacementDataset, DisplacementTest, Formulation,
-    LUDWIK_DATASETS, LUDWIK_DISPLACEMENT_DATASETS, Measurements, Truth, deformation_from_folder,
-    stress_errors,
+    Dataset, Datasets, DisplacementDataset, DisplacementTest, Entry, Formulation, Measurements,
+    Truth, deformation_from_folder, stress_errors,
 };
 use vfm_rust::displacement::{
     DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
@@ -43,12 +42,13 @@ of Ludwik, Swift or Voce hardening.
 
 Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
 
-DATASET is one of those listed below. FOLDER holds raw DIC displacements on a
+DATASET is one of those listed below, from datasets.toml. FOLDER holds raw DIC displacements on a
 grid aligned with the axes: X.csv and Y.csv (reference coordinates in mm), Ux/
 and Uy/ (one <step>.csv per load step, from 0) and FGlob.csv (force in N).
 Stereo DIC can add Uz/, the displacement towards the cameras.
 Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
---youngs-modulus and --poisson-ratio, and has no errors against truth.
+--youngs-modulus and --poisson-ratio, and has no errors against truth, unless it has a
+dataset.toml with them, in the form of an entry of datasets.toml. Options win over it.
 A FOLDER with strain/ instead of Ux/ and Uy/ holds prepared strain: X.csv, Y.csv,
 area.csv (with the thickness in it), FGlob.csv, strain/{c11,c22,c12}/<step>.csv and,
 for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
@@ -82,8 +82,7 @@ for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
                   until the point yields again. All but none are wrong where the
                   specimen really unloads [default: none]
   --youngs-modulus E
-                  in MPa [default: that of the dataset: 205000 for
-                  exact_linear, 200500 for those from images or CalculiX]
+                  in MPa [default: that of the dataset]
   --poisson-ratio NU
                   between -1 and 0.5 [default: that of the dataset]
   --threads N     worker threads [default: all logical cores]
@@ -325,14 +324,22 @@ enum Source {
     /// Strain or deformation gradient and areas, prepared earlier.
     Prepared(Dataset<Truth>),
     /// The same in a folder given on the command line.
-    PreparedFolder(String, Elasticity),
+    PreparedFolder(Box<Folder>),
     Displacements(Box<Raw>),
+}
+
+/// Prepared strain in a folder given on the command line.
+struct Folder {
+    path: String,
+    description: Option<String>,
+    elasticity: Elasticity,
+    truth: Option<Truth>,
 }
 
 struct Raw {
     /// Of the dataset; the path as given for a folder.
     name: String,
-    description: Option<&'static str>,
+    description: Option<String>,
     /// `None` for a folder given on the command line.
     dataset: Option<DisplacementDataset<Truth>>,
     folder: PathBuf,
@@ -379,8 +386,8 @@ enum MethodName {
 impl Source {
     fn name(&self) -> &str {
         match self {
-            Self::Prepared(d) => d.name,
-            Self::PreparedFolder(name, _) => name,
+            Self::Prepared(d) => &d.name,
+            Self::PreparedFolder(folder) => &folder.path,
             Self::Displacements(raw) => &raw.name,
         }
     }
@@ -388,7 +395,7 @@ impl Source {
     fn elasticity(&self) -> Elasticity {
         match self {
             Self::Prepared(d) => d.elasticity,
-            Self::PreparedFolder(_, elasticity) => *elasticity,
+            Self::PreparedFolder(folder) => folder.elasticity,
             Self::Displacements(raw) => raw.elasticity,
         }
     }
@@ -396,7 +403,7 @@ impl Source {
     fn truth(&self) -> Option<Truth> {
         match self {
             Self::Prepared(d) => Some(d.truth),
-            Self::PreparedFolder(..) => None,
+            Self::PreparedFolder(folder) => folder.truth,
             Self::Displacements(raw) => raw.truth,
         }
     }
@@ -463,8 +470,19 @@ impl DataArgs {
     }
 
     fn source(self) -> Result<Source, String> {
-        let name = self.name.as_deref().unwrap_or(DATASETS[0].name);
-        if let Some(mut dataset) = Dataset::find_any(name) {
+        let known = datasets()?;
+        let name = match self.name.as_deref() {
+            Some(name) => name,
+            None => {
+                &known
+                    .prepared
+                    .first()
+                    .ok_or("which dataset or folder?")?
+                    .name
+            }
+        };
+        let prepared = known.prepared.iter().find(|d| d.name == name);
+        if let Some(mut dataset) = prepared.cloned() {
             self.no_displacement_options(name)?;
             let elasticity = &mut dataset.elasticity;
             elasticity.youngs_modulus = self.youngs_modulus.unwrap_or(elasticity.youngs_modulus);
@@ -472,47 +490,66 @@ impl DataArgs {
             return Ok(Source::Prepared(dataset));
         }
 
-        let dataset = DisplacementDataset::find_any(name);
-        if dataset.is_none() && !Path::new(name).is_dir() {
+        let dataset = known.displacements.iter().find(|d| d.name == name).cloned();
+        let path = Path::new(name);
+        if dataset.is_none() && !path.is_dir() {
             return Err(format!(
                 "unknown dataset or folder '{name}'\n{}",
-                dataset_list()
+                dataset_list(&known)
             ));
         }
+        let prepared = dataset.is_none() && path.join("strain").is_dir();
+        let file = match dataset {
+            Some(_) => None,
+            None => Entry::of_folder(path, !prepared).map_err(|e| e.to_string())?,
+        };
         let required = |given: Option<f64>, configured: Option<f64>, option: &str| {
             given
                 .or(configured)
                 .ok_or(format!("a folder needs {option}"))
         };
+        let configured = (dataset.as_ref().map(|d| d.elasticity))
+            .or_else(|| file.as_ref().map(|f| f.elasticity));
         let elasticity = Elasticity {
             youngs_modulus: required(
                 self.youngs_modulus,
-                dataset.as_ref().map(|d| d.elasticity.youngs_modulus),
+                configured.map(|e| e.youngs_modulus),
                 "--youngs-modulus",
             )?,
             poisson_ratio: required(
                 self.poisson_ratio,
-                dataset.as_ref().map(|d| d.elasticity.poisson_ratio),
+                configured.map(|e| e.poisson_ratio),
                 "--poisson-ratio",
             )?,
         };
-        if dataset.is_none() && Path::new(name).join("strain").is_dir() {
+        if prepared {
             self.no_displacement_options(name)?;
-            return Ok(Source::PreparedFolder(name.to_string(), elasticity));
+            return Ok(Source::PreparedFolder(Box::new(Folder {
+                path: name.to_string(),
+                description: file.as_ref().and_then(|f| f.description.clone()),
+                elasticity,
+                truth: file.and_then(|f| f.truth),
+            })));
         }
-        let configured = dataset.as_ref().map(|d| d.thickness);
+        let configured = (dataset.as_ref().map(|d| d.thickness))
+            .or_else(|| file.as_ref().and_then(|f| f.thickness));
         let thickness = required(self.thickness, configured, "--thickness")?;
         let method = self.method()?;
         Ok(Source::Displacements(Box::new(Raw {
             name: name.to_string(),
-            description: dataset.as_ref().map(|d| d.description),
+            description: (dataset.as_ref().map(|d| d.description.clone()))
+                .or_else(|| file.as_ref().and_then(|f| f.description.clone())),
             folder: (dataset.as_ref()).map_or_else(|| PathBuf::from(name), |d| d.path()),
             elasticity,
-            truth: dataset.as_ref().map(|d| d.truth),
+            truth: (dataset.as_ref().map(|d| d.truth))
+                .or_else(|| file.as_ref().and_then(|f| f.truth)),
             thickness,
             method,
             modes: self.modes,
-            trim: (self.trim).unwrap_or_else(|| dataset.as_ref().map(|d| d.trim.clone())),
+            trim: self.trim.unwrap_or_else(|| {
+                (dataset.as_ref().and_then(|d| d.trim.clone()))
+                    .or_else(|| file.and_then(|f| f.trim))
+            }),
             ends: self.ends.unwrap_or(0),
             dataset,
             unloaded: self.unloaded,
@@ -561,19 +598,22 @@ impl DataArgs {
     }
 }
 
-fn dataset_list() -> String {
+/// Those of `datasets.toml`; none if there is no such file, as folders need none.
+fn datasets() -> Result<Datasets, String> {
+    if !Datasets::repository_file().exists() {
+        return Ok(Datasets::default());
+    }
+    Datasets::of_repository().map_err(|e| e.to_string())
+}
+
+fn dataset_list(known: &Datasets) -> String {
     let line = |name: &str, description: &str| format!("  {name:<22}  {description}\n");
-    let mut prepared = DATASETS.map(|d| line(d.name, d.description)).to_vec();
-    prepared.extend(LUDWIK_DATASETS.map(|d| line(d.name, d.description)));
-    let raw = DISPLACEMENT_DATASETS.iter();
-    let mut raw: Vec<_> = raw.map(|d| line(d.name, d.description)).collect();
-    raw.extend(LUDWIK_DISPLACEMENT_DATASETS.map(|d| line(d.name, d.description)));
-    format!(
-        "Datasets (default {}):\n{}Raw displacements:\n{}",
-        DATASETS[0].name,
-        prepared.concat(),
-        raw.concat()
-    )
+    let prepared = known.prepared.iter();
+    let prepared: String = prepared.map(|d| line(&d.name, &d.description)).collect();
+    let raw = known.displacements.iter();
+    let raw: String = raw.map(|d| line(&d.name, &d.description)).collect();
+    let default = known.prepared.first().map_or("none", |d| &d.name);
+    format!("Datasets (default {default}):\n{prepared}Raw displacements:\n{raw}")
 }
 
 /// `None` if help was requested.
@@ -738,21 +778,9 @@ fn parse_trim(text: &str) -> Result<Option<Trim>, String> {
     if text == "none" {
         return Ok(None);
     }
-    let range = |part: &str| {
-        let (start, end) = part.split_once(':')?;
-        let (start, end) = (start.trim().parse().ok()?, end.trim().parse().ok()?);
-        (start < end).then_some(start..end)
-    };
-    text.split_once(',')
-        .and_then(|(rows, cols)| {
-            Some(Some(Trim {
-                rows: range(rows)?,
-                cols: range(cols)?,
-            }))
-        })
-        .ok_or(format!(
-            "'{text}' is not none or a trim R0:R1,C0:C1 with R0 < R1 and C0 < C1"
-        ))
+    Trim::parse(text).map(Some).ok_or(format!(
+        "'{text}' is not none or a trim R0:R1,C0:C1 with R0 < R1 and C0 < C1"
+    ))
 }
 
 fn parse_formulation(text: &str) -> Result<Formulation, String> {
@@ -1386,7 +1414,7 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
 
     let formulation = options.formulation.unwrap_or_else(|| match source {
         Source::Prepared(dataset) => dataset.default_formulation(),
-        Source::PreparedFolder(folder, _) if !Path::new(folder).join("F").is_dir() => {
+        Source::PreparedFolder(folder) if !Path::new(&folder.path).join("F").is_dir() => {
             Formulation::SmallStrain
         }
         Source::PreparedFolder(..) => Formulation::LargeDeformation,
@@ -1399,9 +1427,11 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
     let problem = prepared.result.with_unloading(options.unloading);
 
     let description = match source {
-        Source::Prepared(dataset) => Some(dataset.description),
-        Source::PreparedFolder(..) => Some("prepared strain"),
-        Source::Displacements(raw) => raw.description,
+        Source::Prepared(dataset) => Some(dataset.description.as_str()),
+        Source::PreparedFolder(folder) => {
+            Some(folder.description.as_deref().unwrap_or("prepared strain"))
+        }
+        Source::Displacements(raw) => raw.description.as_deref(),
     };
     println!(
         "{}: {}",
@@ -1740,8 +1770,16 @@ fn main() -> ExitCode {
     let options = match parse_args(std::env::args().skip(1)) {
         Ok(Some(options)) => options,
         Ok(None) => {
-            print!("{USAGE}\n{}", dataset_list());
-            return ExitCode::SUCCESS;
+            return match datasets() {
+                Ok(known) => {
+                    print!("{USAGE}\n{}", dataset_list(&known));
+                    ExitCode::SUCCESS
+                }
+                Err(message) => {
+                    eprint!("{USAGE}\nerror: {message}\n");
+                    ExitCode::from(2)
+                }
+            };
         }
         Err(message) => {
             eprintln!("error: {message}\n(see --help)");

@@ -194,7 +194,7 @@ impl Specimen {
 
     /// Written to `folder` as a dataset with material `like`: strain, the force which
     /// balances the uniform field and the stress behind it, and `F` for large deformation.
-    pub fn as_dataset(&self, folder: &TempFolder, like: &Dataset, large: bool) -> &'static Dataset {
+    pub fn as_dataset(&self, folder: &TempFolder, like: &Dataset, large: bool) -> Dataset {
         let force = self.force(like.elasticity, like.truth, large);
         let mut stress = self.stress(like.elasticity, like.truth, large);
         // The scalar reference is zero outside the specimen, FE results are missing there.
@@ -208,11 +208,10 @@ impl Specimen {
             }
         }
         self.write(&folder.0, &force, large, Some(&stress));
-        Box::leak(Box::new(Dataset {
-            // An absolute path replaces the root of the repository.
-            dir: folder.0.to_str().unwrap().to_string().leak(),
-            ..*like
-        }))
+        Dataset {
+            dir: folder.0.clone(),
+            ..like.clone()
+        }
     }
 
     /// Write the specimen in the layout of a prepared dataset, with `F/` and `stress/`

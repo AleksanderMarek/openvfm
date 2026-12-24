@@ -62,9 +62,10 @@ fn compare<M: Parameters>(
     (stress, peeq, yielded)
 }
 
-fn exact_linear() -> (&'static Dataset, Measurements) {
+fn exact_linear() -> (Dataset, Measurements) {
     let dataset = Dataset::find("exact_linear").unwrap();
-    (dataset, dataset.load().unwrap())
+    let data = dataset.load().unwrap();
+    (dataset, data)
 }
 
 pub fn fe_stress_of_exact_linear() {

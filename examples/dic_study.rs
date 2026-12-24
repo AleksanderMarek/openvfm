@@ -176,7 +176,7 @@ fn identification_row(
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut dataset = *Dataset::find("full_data").ok_or("unknown dataset")?;
+    let mut dataset = Dataset::find("full_data")?;
     // That of the recorded tables, not that of the dataset.
     dataset.elasticity.youngs_modulus = 205_000.0;
     let mut args: Vec<String> = std::env::args().skip(1).collect();

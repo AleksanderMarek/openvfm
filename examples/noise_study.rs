@@ -734,7 +734,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let part = args.next().unwrap_or_else(|| "history".to_string());
     let draws: usize = args.next().map_or(Ok(20), |n| n.parse())?;
     let microstrain: f64 = args.next().map_or(Ok(200.0), |n| n.parse())?;
-    let dataset = Dataset::find("exact_linear").ok_or("unknown dataset")?;
+    let dataset = &Dataset::find("exact_linear")?;
     let data = dataset.load()?;
     match part.as_str() {
         "history" => history(dataset, &data, draws, microstrain * 1e-6),

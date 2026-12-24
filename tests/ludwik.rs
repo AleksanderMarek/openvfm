@@ -14,7 +14,7 @@ use ndarray::Array2;
 use vfm_rust::constitutive::Unloading;
 use vfm_rust::constitutive::hardening::{Hardening, LudwikHardening, SwiftHardening};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{Dataset, LUDWIK_DATASETS};
+use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Bounds, Elasticity, FastError, FastModel, Fit, HardeningParameters, HillParams,
     LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
@@ -613,9 +613,9 @@ fn stress_matches_calculix_at_integration_points() {
 /// `data/fe_ludwik_exact` from CalculiX, if it is there; `scripts/fe/README.md` says how to
 /// make it.
 fn calculix() -> Option<Data> {
-    let dataset = &LUDWIK_DATASETS[0];
+    let dataset = Dataset::find_ludwik("fe_ludwik_exact").unwrap();
     if !dataset.path().is_dir() {
-        eprintln!("skipped: no {}", dataset.dir);
+        eprintln!("skipped: no {}", dataset.dir.display());
         return None;
     }
     let data = dataset.load().unwrap();
@@ -791,7 +791,8 @@ fn image_data() -> Data {
 #[ignore = "a study for docs/records/ludwik-hardening.md, prints only"]
 fn study_identifiability() {
     if let Some(data) = calculix() {
-        let force = LUDWIK_DATASETS[0].load().unwrap().force;
+        let ludwik = Dataset::find_ludwik("fe_ludwik_exact").unwrap();
+        let force = ludwik.load().unwrap().force;
         report_identifiability("fe_ludwik_exact", &data, || data.with_force(true, &force));
     }
     let data = image_data();

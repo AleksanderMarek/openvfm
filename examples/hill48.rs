@@ -185,9 +185,7 @@ struct Synthetic {
 
 impl Synthetic {
     fn new() -> Result<Self, Failure> {
-        let data = Dataset::find("full_data")
-            .ok_or("unknown dataset")?
-            .load()?;
+        let data = Dataset::find("full_data")?.load()?;
         let increments = data.strain.compute_increments();
         let [y0, h, s22, s33, s12] = TRUTH;
         let mut stress = Vec::new();
@@ -680,7 +678,7 @@ fn bench_model<M: Parameters>(
 }
 
 fn bench() -> Result<(), Failure> {
-    let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
+    let dataset = Dataset::find("full_data")?;
     let data = dataset.load()?;
     let f = dataset.load_deformation(&data)?;
     let linear = |y0, h| LinearHardeningParams { y0, h };

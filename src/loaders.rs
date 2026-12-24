@@ -11,7 +11,7 @@ use ndarray::Array2;
 pub enum LoadError {
     /// The directory of a configured dataset does not exist.
     MissingDataset {
-        name: &'static str,
+        name: String,
         path: PathBuf,
     },
     Io {
@@ -23,10 +23,11 @@ pub enum LoadError {
         path: PathBuf,
         line: usize,
     },
-    /// Files which belong together disagree in shape or number.
+    /// Files which belong together disagree in shape or number, or a configuration of
+    /// datasets is wrong.
     Inconsistent {
         path: PathBuf,
-        reason: &'static str,
+        reason: String,
     },
 }
 
@@ -38,10 +39,10 @@ impl LoadError {
         }
     }
 
-    pub(crate) fn inconsistent(path: &Path, reason: &'static str) -> Self {
+    pub(crate) fn inconsistent(path: &Path, reason: impl Into<String>) -> Self {
         Self::Inconsistent {
             path: path.to_path_buf(),
-            reason,
+            reason: reason.into(),
         }
     }
 }
