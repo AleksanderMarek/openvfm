@@ -62,3 +62,52 @@ So only the bulge test is unseen by all of them. The tests of one angle are repe
 4. Route `table7` was run for the single tests, the angles alone, 30+45 and 30+60, then stopped to save time: Table 5 needs only the single tests.
 5. **Fields which stay fixed.** With total fields, DN-60 alone ends in minima with negative r-values, and 45 and 60 degrees together do not converge from any start, so one of the three left-out angles has no usable fit. Added as `fixed`, for all groups: the fields of `lean`, computed once for the isotropic material. This was decided after seeing the results of total fields, so it is a second analysis, not the main result.
 6. **Bending removed.** Routes `prepared+4` and `raw+4` take bending and twist out of F with W from new stereo DIC of the raw images (issue 42), with orders 2 to 6, the opposite sign and W without the thinning as controls. This was decided after seeing that DN-60 alone fails, and by the user, who suspected bending. It covers the six tests of which the raw images are here. DN-30-2 and DN-60-2 were added when the user judged their epipolar error of 4.8 and 4.7 pixels usable; groups are reported with and without them. After the first fits, the planes which give the thinning were narrowed from 2.65 to 1 grid points because of false bending on flat FE sheets; both sets of numbers are in `docs/records/bending.md`. Plain routes and their results stay as they are.
+
+# Protocol: edges, order of the bending polynomial and load steps on the real tests
+
+Written on 2026-12-24 for the real parts of issues 37 and 45, before the first of these fits. Changes after that are listed at the end of this part, with reasons. Data, model, starts, bounds, groups and error measures are those above unless stated.
+
+**Known when this was written**: all of `log.md`, among it `raw` and `quadratic` without removed rows; `prepared` with orders 2 to 6; `raw+2` and `raw+4` for DN-60 alone; the synthetic records in `docs/records/edges-by-kind.md` and `docs/records/load-steps.md`. The proposal `quadratic --ends 8` was itself seen after a decision, so it is tested here, not assumed.
+
+## Questions
+
+1. **Edges.** Do real data support `--method quadratic --ends 8` with total fields as the default?
+2. **Bending.** Are orders 2, 3 and 4 equal within the scatter of repeats? If so, the lowest is proposed.
+3. **Load steps.** Are the 34 to 39 steps (24 to 47 over all tests) enough?
+
+## Data
+
+- **Images with known parameters**: `full_data_displacement`, `image_clean`, `image_noise1pc`, by the command line with `--trim none`: `linear` and `quadratic`, `--ends` 0 and 8, uniform and total fields. Truth Y0 = 210, H = 1600. Error: the largest of the flow curve in %, plastic strain 0.001 to 0.1. These displacements are smoothed images of one specimen, and `full_data` has been used to tune before.
+- **DC04, sound tests**: DN-30-1, -2, DN-45-1, -3, -4, DN-60-1, -2, F from the raw displacements. Rows are removed after the fit and after bending, 8 at each loaded end. Bending is removed on the six tests with W. **DN-30-2 and DN-60-2 have an epipolar error of 4.8 and 4.7 pixels**; the calibration stays as measured, and this is stated beside their results.
+- **Load steps**: the steps of the author's files (`all`), both halves (`even`, `odd`; `halves` in `src/strain/load_steps.rs`), and twice as many (`double`): one more image midway between neighbours, from the author's displacement files, which hold every image. F and the bending polynomials are those of all steps; steps are left out afterwards, so the pairing with W cannot shift.
+- Groups: each test; 30; 45; 60; 30+45+60. With W: 30, 45 (DN-45-3 and -4), 60, 30+45+60 (all six) and the four tests with a good calibration. Pairs of angles are left out, since 45+60 converges from no start.
+- Total and fixed fields. The uniform field does not determine Hill48.
+
+## Measures
+
+- **Distance of two fits**: largest RMS relative difference of the curves in tension (0.002 to 0.1), and largest difference of r, both over every 5 degrees from 0 to 90. This is the measure of the rule for load steps.
+- **Scatter of repeats**: this distance between single tests of one angle, fitted the same way. One pair at 30 and at 60 degrees (each with a poorly calibrated test), three at 45.
+- **Sound fit**: the best end converged, all r at 0, 45 and 90 degrees are positive, no parameter is on a bound. Others are reported as failed and not used for distances.
+- **Unseen force**: error of the uniform force of the sound tests not in the fit, each with its own F.
+
+## Judging
+
+1. **Edges.** The proposal is *supported* if, with total fields, compared with `linear` and 0 rows,
+   - on all three image datasets the flow curve error is no larger (to 0.01 points), and
+   - on DC04, as measured and with bending of order 3, (a) no sound fit is lost, (b) the mean scatter of repeats over the pairs sound with both is no larger by more than 0.1 points and 0.01 in r, and (c) the mean unseen force error over the single angles is no larger by more than 0.1 points.
+
+   If one fails it is *not supported*. If DC04 changes by less than these margins both ways, real tests do not object, but do not confirm either; without a truth they can hardly do more.
+2. **Bending.** Judged with 8 rows removed, for planes and quadratics, total and fixed fields. Two orders are *equal* for a group if both are sound and their distance is no larger than the scatter of repeats at that angle with order 3 (for all angles together: the smallest of the three angles). Order 2 is proposed if it equals 3 and 4 everywhere, or if where it does not the others fail too. If a lower order loses a sound fit which a higher one has, they are not equal. The fit of `raw+3 total DN-60-1` is reported by name. The SSR with fixed fields and the largest bending strain left within 1 mm of the outline are shown beside, not judged.
+3. **Load steps.** By the rule: at least 10 steps, and neither half moves the result by more than 0.35% in stress or 0.035 in r. This was made on a model which holds. Here a half also has other residuals of a model which does not, so a change above the limit does not show that the steps are too few. Therefore also:
+   - **Path error**: the same residuals (steps, virtual fields, scales) fitted once with the stress integrated through the steps used and once through the doubled ones. This is the error the steps make.
+   - The steps are *enough* if the path error is below 0.35% and 0.035 in every sound fit, and *enough for these tests* if it and the change by doubling stay below half of the scatter of repeats. A failed rule is reported as such.
+
+## Expectations
+
+- Edges: changes below 1% in stress and 0.05 in r as before; `quadratic --ends 8` better on the image datasets. DN-60 as measured keeps failing with total fields.
+- Bending: orders 2 and 3 equal; order 4 differs in DN-45-3 and DN-60. After rows are removed the largest strain of order 4 near the outline falls to about half. DN-60-1 with order 3 may go either way.
+- Load steps: path error below 0.1% with total fields. The halves change by 0.3 to 1%, above the rule in some tests, for the reason above.
+
+## Limits set beforehand
+
+No truth on DC04; two or three repeats an angle, and two of six tests with a poor calibration; one model, which is known not to describe all angles; the scatter contains the differences of the specimens. A small residual or a good force is no evidence of identified parameters.
