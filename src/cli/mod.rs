@@ -1,17 +1,24 @@
 //! The command line, a program on top of the library: `main.rs` only starts it.
 
+mod check;
 mod fit;
 mod laws;
+mod materials;
 mod options;
+mod points;
 mod print;
 mod read;
+mod report;
+mod scalar;
+mod sources;
 mod write;
 
 use std::error::Error;
 use std::process::ExitCode;
 
 use self::fit::run;
-use self::options::{USAGE, dataset_list, datasets, parse_args};
+use self::options::{USAGE, parse_args};
+use self::sources::{dataset_list, datasets};
 
 pub(super) fn main() -> ExitCode {
     let options = match parse_args(std::env::args().skip(1)) {

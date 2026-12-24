@@ -8,11 +8,11 @@ use vfm_rust::TimeSeries;
 use vfm_rust::fast::{Elasticity, FastModel, Fit, Problem, StressHistory, Unloading};
 use vfm_rust::reference::kinematics;
 
-use super::laws::Law;
+use super::materials::Material;
 use super::read::{Input, Kinematics};
 
 /// `fits.csv`: every start and what it led to, in full precision.
-pub(super) fn write_fits<M: Law>(
+pub(super) fn write_fits<M: Material>(
     folder: &Path,
     fits: &[(M, Fit<M>)],
 ) -> Result<(), Box<dyn Error>> {
@@ -34,7 +34,7 @@ pub(super) fn write_fits<M: Law>(
 
 /// The input of the solver, as a folder of prepared strain, and stress and virtual work at `params`. `used` has the
 /// sensitivity-based fields of the fit; `uniform` has the uniform field.
-pub(super) fn write_results<M: Law>(
+pub(super) fn write_results<M: Material>(
     folder: &Path,
     params: M,
     (elasticity, unloading): (Elasticity, Unloading),

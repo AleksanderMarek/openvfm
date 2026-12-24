@@ -1,31 +1,27 @@
-//! The fits: all starting points, the check of the load steps and the scalar reference.
+//! The fits: reading the mechanical tests, all starting points, and what is told of them.
 
 use std::error::Error;
-use std::path::Path;
 use std::time::Instant;
 
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
+use vfm_rust::TimeSeries;
 use vfm_rust::fast::{
-    Bounds, Elasticity, FastError, FastModel, Fit, LinearHardeningParams, LmOptions, LudwikParams,
-    PackedStrain, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
-    StressHistory, SwiftParams, Unloading, VoceParams, identify_tests,
+    Bounds, Elasticity, FastError, FastModel, Fit, LmOptions, PackedStrain, Parameters, Problem,
+    SensitivityFields, SensitivityOptions, StressHistory, Unloading, identify_tests,
     identify_tests_with_sensitivity,
 };
 use vfm_rust::io::datasets::{Formulation, Truth, stress_errors};
 use vfm_rust::models::Coords;
-use vfm_rust::reference::kinematics;
-use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::strain::load_steps::{self, CURVES_FROM, FEWEST_STEPS, LARGEST_CHANGE};
-use vfm_rust::vfs::create_uniform_c22_virtual_field;
-use vfm_rust::{StrainInput, TimeSeries};
 
-use super::laws::{Law, points};
-use super::options::{LawName, Options, Source};
+use super::check::check_steps;
+use super::materials::{Material, Task, with_material};
+use super::options::Options;
 use super::print::{
-    print_bending, print_dropped, print_header, print_noise, print_row, print_source, print_truth,
-    print_unloading,
+    print_header, print_noise, print_row, print_several, print_single, print_truth, print_unloading,
 };
-use super::read::{Input, Kinematics, prepare, read};
+use super::read::{Loaded, prepare, read};
+use super::report::{BestFit, print_fits, print_material, print_parameters};
+use super::scalar::run_scalar;
+use super::sources::{MechanicalTest, Source};
 use super::write::{write_fits, write_results};
 
 /// Minimum and median wall time in ms, and the last result.
@@ -81,174 +77,275 @@ fn stress_at(
     }
 }
 
-pub(super) fn run(options: &Options) -> Result<(), Box<dyn Error>> {
-    match options.law {
-        LawName::Linear => run_law::<LinearHardeningParams>(options),
-        LawName::Ludwik => run_law::<LudwikParams>(options),
-        LawName::Swift => run_law::<SwiftParams>(options),
-        LawName::Voce => run_law::<VoceParams>(options),
-    }
+/// One mechanical test as it was read.
+pub(super) struct ReadTest<'a> {
+    pub(super) what: &'a MechanicalTest,
+    pub(super) formulation: Formulation,
+    pub(super) loaded: Loaded,
 }
 
-fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
-    let repeats = options.repeats;
-    let source = &options.source;
-    let elasticity = source.elasticity();
-    let truth = source.truth().and_then(M::from_truth);
-    let (starts, bounds) = points::<M>(&options.starts, &options.lower, &options.upper)?;
-
-    let formulation = options.formulation.unwrap_or_else(|| match source {
+fn read_test<'a>(
+    what: &'a MechanicalTest,
+    options: &Options,
+    repeats: usize,
+) -> Result<ReadTest<'a>, Box<dyn Error>> {
+    let formulation = options.formulation.unwrap_or_else(|| match &what.source {
         Source::Prepared(dataset) => dataset.default_formulation(),
-        Source::PreparedFolder(folder) if !Path::new(&folder.path).join("F").is_dir() => {
+        Source::PreparedFolder(folder) if !folder.path.join("F").is_dir() => {
             Formulation::SmallStrain
         }
         Source::PreparedFolder(..) => Formulation::LargeDeformation,
         Source::Displacements(_) => Formulation::LargeDeformation,
     });
+    let loaded = read(&what.source, formulation, repeats);
+    Ok(ReadTest {
+        what,
+        formulation,
+        loaded: loaded.map_err(|e| {
+            if options.data.tests.len() > 1 {
+                format!("{}: {e}", what.name).into()
+            } else {
+                e
+            }
+        })?,
+    })
+}
 
-    let loaded = read(source, formulation, repeats)?;
-    let input = &loaded.input;
-    let prepared = time(repeats, || prepare(elasticity, input))?;
-    let problem = prepared.result.with_unloading(options.unloading);
+/// Problems with their sensitivity-based fields, which change them.
+type WithFields<M> = Vec<(Problem, SensitivityFields<M>)>;
 
-    let description = match source {
-        Source::Prepared(dataset) => Some(dataset.description.as_str()),
-        Source::PreparedFolder(folder) => {
-            Some(folder.description.as_deref().unwrap_or("prepared strain"))
-        }
-        Source::Displacements(raw) => raw.description.as_deref(),
+/// The mesh and settings of the sensitivity-based fields, `None` for the uniform field.
+fn sensitivity_options(options: &Options) -> Option<SensitivityOptions> {
+    options.kind.map(|kind| SensitivityOptions {
+        kind,
+        ..options.sensitivity
+    })
+}
+
+pub(super) fn with_fields<'a, M: Material>(
+    problems: Vec<Problem>,
+    coords: impl Iterator<Item = &'a Coords>,
+    options: &Options,
+) -> Result<Option<WithFields<M>>, FastError> {
+    let Some(settings) = sensitivity_options(options) else {
+        return Ok(None);
     };
-    println!(
-        "{}: {}",
-        source.name(),
-        description.unwrap_or("raw displacements")
-    );
-    println!(
-        "{} points x {} steps, ROI height {:.2} mm, E = {}, nu = {}",
-        problem.strain().len(),
-        problem.strain().ntime(),
-        input.coords.calc_roi_height(),
-        elasticity.youngs_modulus,
-        elasticity.poisson_ratio,
-    );
-    if let Source::Displacements(raw) = source {
-        print_source(raw);
+    (problems.into_iter().zip(coords))
+        .map(|(problem, coords)| {
+            let fields = SensitivityFields::for_model(&problem, coords, settings)?;
+            Ok((problem, fields))
+        })
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+/// Fit with the sensitivity-based fields if there are any, else with the uniform field of
+/// `problems`.
+pub(super) fn fit_from<M: Material>(
+    start: M,
+    problems: &[Problem],
+    sensitivity: &mut Option<WithFields<M>>,
+    limits: Option<&Bounds<M>>,
+    options: &Options,
+) -> Result<Fit<M>, FastError> {
+    let mut lm = LmOptions::default();
+    if M::ANISOTROPIC {
+        // More parameters, some of them in curved valleys.
+        lm.max_evaluations = 500;
     }
-    if let Some((found, _)) = &loaded.fields {
-        print_dropped(found);
-        print_bending(found);
+    match sensitivity {
+        Some(tests) => identify_tests_with_sensitivity(tests, start, limits, &lm, options.update),
+        None => identify_tests(problems, start, limits, &lm),
     }
-    println!(
-        "formulation: {}",
-        match formulation {
-            Formulation::SmallStrain => "small strain",
-            Formulation::LargeDeformation => "large deformation",
-        }
-    );
-    if let Some(truth) = source.truth() {
+}
+
+struct Run<'a>(&'a Options);
+
+impl Task for Run<'_> {
+    type Output = Result<(), Box<dyn Error>>;
+
+    fn run<M: Material>(self) -> Self::Output {
+        run_material::<M>(self.0)
+    }
+}
+
+pub(super) fn run(options: &Options) -> Result<(), Box<dyn Error>> {
+    with_material(options.criterion, options.law, Run(options))
+}
+
+fn run_material<M: Material>(options: &Options) -> Result<(), Box<dyn Error>> {
+    let named = &options.data.tests;
+    let single = named.len() == 1;
+    let (starts, bounds) = options.points.points::<M>()?;
+    // Longer fits, whose times matter less.
+    let repeats = (options.repeats).unwrap_or(if M::ANISOTROPIC || !single { 1 } else { 20 });
+
+    let mut tests = Vec::new();
+    let mut problems = Vec::new();
+    let mut prepare_time = (0.0, 0.0);
+    for what in named {
+        let test = read_test(what, options, repeats)?;
+        let prepared = time(repeats, || prepare::<M>(what, &test.loaded.input, options))?;
+        add(&mut prepare_time, (prepared.min, prepared.median));
+        tests.push(test);
+        problems.push(prepared.result);
+    }
+    let formulation = tests[0].formulation;
+    if tests.iter().any(|t| t.formulation != formulation) {
+        return Err(
+            "some of the mechanical tests have F/ and some have not: choose \
+                    --formulation small, or give all of them F/"
+                .into(),
+        );
+    }
+
+    if let Some(group) = &options.data.group {
+        print_several::<M>(group, &tests, &problems);
+    } else {
+        print_single::<M>(&tests[0], &problems[0]);
+    }
+    let truth = named[0].source.truth();
+    let truth = truth.filter(|_| named.iter().all(|t| t.source.truth() == truth));
+    if let Some(truth) = truth {
         print_truth::<M>(truth);
     }
+    let known = truth.and_then(M::from_truth);
     println!(
-        "{} threads, {repeats} repeats",
-        rayon::current_num_threads()
+        "{} threads, {repeats} repeat{}",
+        rayon::current_num_threads(),
+        if repeats == 1 && (M::ANISOTROPIC || !single) {
+            ""
+        } else {
+            "s"
+        }
     );
 
-    // Sensitivity-based fields change the problem they belong to.
     let mut mesh_time = None;
-    let mut sensitivity = match options.kind {
-        Some(kind) => {
-            let settings = SensitivityOptions {
-                kind,
-                ..options.sensitivity
-            };
+    let mut sensitivity: Option<WithFields<M>> = None;
+    if let Some(settings) = sensitivity_options(options) {
+        let mut total = (0.0, 0.0);
+        let mut with_fields = Vec::new();
+        for (test, problem) in tests.iter().zip(&problems) {
+            let input = &test.loaded.input;
             let mesh = time(repeats, || {
-                SensitivityFields::<M>::for_model(&problem, &input.coords, settings)
+                SensitivityFields::<M>::for_model(problem, &input.coords, settings)
             })?;
-            mesh_time = Some((mesh.min, mesh.median));
-            println!(
-                "virtual fields: {kind:?} sensitivity, mesh {:?}, dX = {}, scaling fraction {}, \
-                 update {:?}",
-                settings.elements, settings.perturbation, settings.scaling_fraction, options.update,
-            );
-            println!("SSR is scaled, so it has no unit");
-            let problem = prepare(elasticity, input)?.with_unloading(options.unloading);
-            Some([(problem, mesh.result)])
+            add(&mut total, (mesh.min, mesh.median));
+            with_fields.push((prepare::<M>(test.what, input, options)?, mesh.result));
         }
-        None => {
-            println!("virtual fields: uniform; SSR in N^2");
-            None
-        }
-    };
-
+        mesh_time = Some(total);
+        println!(
+            "virtual fields: {:?} sensitivity, mesh {:?}, dX = {}, scaling fraction {}, \
+             update {:?}",
+            settings.kind,
+            settings.elements,
+            settings.perturbation,
+            settings.scaling_fraction,
+            options.update,
+        );
+        println!("SSR is scaled, so it has no unit");
+        sensitivity = Some(with_fields);
+    } else {
+        println!("virtual fields: uniform; SSR in N^2");
+    }
     if options.unloading != Unloading::Elastic {
         println!("elastic steps after plastic ones: {:?}", options.unloading);
     }
 
-    print_header(truth);
-    let mut found = None;
     let limits = bounds.as_ref();
+    if !M::ANISOTROPIC {
+        print_header(known);
+    }
+    // The first which converged; the best of them for a material with several minima.
+    let mut found: Option<(M, f64)> = None;
     let mut fits = Vec::new();
+    let mut times = Vec::new();
     for &start in &starts {
-        let lm = LmOptions::default();
-        let fit = match &mut sensitivity {
-            Some(tests) => time(repeats, || {
-                identify_tests_with_sensitivity(tests, start, limits, &lm, options.update)
-            })?,
-            None => {
-                let tests = std::slice::from_ref(&problem);
-                time(repeats, || identify_tests(tests, start, limits, &lm))?
-            }
-        };
-        print_row(start, &fit.result, truth, limits, (fit.min, fit.median));
-        if fit.result.converged {
+        let fit = time(repeats, || {
+            fit_from(start, &problems, &mut sensitivity, limits, options)
+        })?;
+        if !M::ANISOTROPIC {
+            print_row(start, &fit.result, known, limits, (fit.min, fit.median));
+        }
+        let better = found.is_none_or(|(_, ssr)| M::ANISOTROPIC && fit.result.ssr < ssr);
+        if fit.result.converged && better {
+            found = Some((fit.result.params, fit.result.ssr));
             // With sensitivity-based fields, before the next start changes them.
-            if let (None, Some(folder)) = (found, &options.write) {
-                let used = sensitivity.as_ref().map(|[(problem, _)]| problem);
-                let model = (elasticity, options.unloading);
-                write_results(folder, fit.result.params, model, input, &problem, used)?;
+            if let Some(folder) = &options.write {
+                for (i, test) in tests.iter().enumerate() {
+                    let folder = match single {
+                        true => folder.clone(),
+                        false => folder.join(&test.what.name),
+                    };
+                    let model = (test.what.source.elasticity(), options.unloading);
+                    let used = sensitivity.as_ref().map(|all| &all[i].0);
+                    let input = &test.loaded.input;
+                    write_results(&folder, fit.result.params, model, input, &problems[i], used)?;
+                }
             }
-            found = found.or(Some(fit.result.params));
         }
         fits.push((start, fit.result));
+        times.push((fit.min, fit.median));
     }
     if let Some(folder) = &options.write {
         write_fits(folder, &fits)?;
     }
-    if let Some(params) = found {
-        print_unloading(problem.count_unloading(params)?);
+    let found = found.map(|(params, _)| params);
+    if M::ANISOTROPIC {
+        let best = BestFit::among(&fits, &tests, &problems, options)?;
+        print_fits(&fits, &times, &best, limits);
+        print_material(&best, &tests, &problems, options)?;
+        print_parameters(&fits, &best);
     }
-    if let (Source::Displacements(raw), Some((fields, _))) = (source, &loaded.fields)
-        && let Some(modes) = &fields.modes
-    {
-        let y0 = found.map(|p: M| p.initial_yield_stress());
-        print_noise(raw, modes, y0, elasticity);
+    if let Some(params) = found {
+        let counts = problems.iter().map(|p| p.count_unloading(params));
+        print_unloading(&counts.collect::<Result<Vec<_>, _>>()?);
+    }
+    for test in &tests {
+        if let (Source::Displacements(raw), Some((fields, _))) =
+            (&test.what.source, &test.loaded.fields)
+            && let Some(modes) = &fields.modes
+        {
+            if !single {
+                print!("\n{}:", test.what.name);
+            }
+            let y0 = found.map(|p| p.initial_yield_stress());
+            print_noise(raw, modes, y0, test.what.source.elasticity());
+        }
+    }
+
+    let (mut load_time, mut fields_time) = ((0.0, 0.0), None);
+    for test in &tests {
+        add(&mut load_time, test.loaded.load);
+        if let Some((_, taken)) = &test.loaded.fields {
+            add(fields_time.get_or_insert((0.0, 0.0)), *taken);
+        }
     }
     println!("\n{:<18}{:>11}{:>11}", "", "min ms", "median ms");
-    println!(
-        "{:<18}{:>11.3}{:>11.3}",
-        "load", loaded.load.0, loaded.load.1
-    );
-    if let Some((_, (min, median))) = loaded.fields {
-        println!("{:<18}{min:>11.3}{median:>11.3}", "F and areas");
+    let row = |name: &str, (min, median): (f64, f64)| {
+        println!("{name:<18}{min:>11.3}{median:>11.3}");
+    };
+    row("load", load_time);
+    if let Some(taken) = fields_time {
+        row("F and areas", taken);
     }
-    println!(
-        "{:<18}{:>11.3}{:>11.3}",
-        "prepare", prepared.min, prepared.median
-    );
-    if let Some((min, median)) = mesh_time {
-        println!("{:<18}{min:>11.3}{median:>11.3}", "virtual mesh");
+    row("prepare", prepare_time);
+    if let Some(taken) = mesh_time {
+        row("virtual mesh", taken);
     }
 
     // FE stress is in the global frame, so it compares with small strain only.
     if formulation == Formulation::SmallStrain
-        && let Source::Prepared(dataset) = source
+        && !M::ANISOTROPIC
+        && let [test] = &tests[..]
+        && let Source::Prepared(dataset) = &test.what.source
         && let Some(expected) = dataset.load_fe_stress()?
     {
         let found = stress_at(
             dataset.truth,
-            elasticity,
+            dataset.elasticity,
             options.unloading,
-            problem.strain(),
+            problems[0].strain(),
         )?;
         let errors = stress_errors(&found, &expected)?;
         println!("\nstress at the true parameters against FE, MPa");
@@ -259,196 +356,22 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
     }
 
     if options.scalar {
-        run_scalar(options, &starts, input)?;
+        run_scalar(options, &starts, &tests[0])?;
     }
     if options.check_steps {
         let best = (fits.iter().map(|(_, fit)| fit))
             .filter(|fit| fit.converged)
             .min_by(|a, b| a.ssr.total_cmp(&b.ssr));
         match best {
-            Some(fit) => check_steps(options, input, &problem, fit.params, limits)?,
+            Some(fit) => check_steps(options, &tests, &problems, fit.params, limits)?,
             None => println!("\nload steps: no fit converged, so there is nothing to check"),
         }
     }
     Ok(())
 }
 
-/// `--check-steps`: fit each half of the load steps from `all`, the fit of all of them,
-/// and report how far the flow curve moves. `problem` is that of all steps.
-fn check_steps<M: Law>(
-    options: &Options,
-    input: &Input,
-    problem: &Problem,
-    all: M,
-    limits: Option<&Bounds<M>>,
-) -> Result<(), Box<dyn Error>> {
-    let (elasticity, unloading) = (options.source.elasticity(), options.unloading);
-    let steps = problem.strain().ntime();
-    let fewest = load_steps::fewest_to_halve(M::NAMES.len());
-    if steps < fewest {
-        println!(
-            "\nload steps: {steps} are too few to halve; --check-steps needs at least {fewest} \
-             for {} hardening, and a test with fewer than {FEWEST_STEPS} has too few",
-            M::TITLE
-        );
-        return Ok(());
-    }
-    let mut plastic = FastModel::new(elasticity, all)?
-        .with_unloading(unloading)
-        .plastic_strain(problem.strain());
-    let top = load_steps::percentile(&mut plastic, 0.99);
-    if top <= CURVES_FROM {
-        println!(
-            "\nload steps: the plastic strain reached, {top:.5}, is below {CURVES_FROM}, so \
-             there is no flow curve to compare"
-        );
-        return Ok(());
-    }
-
-    println!(
-        "\nload steps: every second one left out, once for each half; largest change of the \
-         flow curve from that of all steps, plastic strain {CURVES_FROM} to {top:.4}"
-    );
-    print!("{:<8}{:>6}", "", "steps");
-    for (name, (column, _)) in M::NAMES.iter().zip(M::COLUMNS) {
-        print!("{name:>column$}");
-    }
-    println!("{:>11}", "change");
-    let row = |name: &str, count: usize, params: M| {
-        print!("{name:<8}{count:>6}");
-        for (value, (column, decimals)) in params.values().as_ref().iter().zip(M::COLUMNS) {
-            print!("{value:>column$.decimals$}");
-        }
-    };
-    row("all", steps, all);
-    println!();
-
-    let curve = |params: M| {
-        let law = params.scalar();
-        move |p: f64| law.yield_stress(p).0
-    };
-    for (name, kept) in ["even", "odd"].into_iter().zip(load_steps::halves(steps)) {
-        let half = input.at_steps(&kept).ok_or("a load step is missing")?;
-        let fit = prepare(elasticity, &half)
-            .map(|problem| problem.with_unloading(unloading))
-            .and_then(|problem| {
-                let lm = LmOptions::default();
-                match options.kind {
-                    Some(kind) => {
-                        let settings = SensitivityOptions {
-                            kind,
-                            ..options.sensitivity
-                        };
-                        let mesh =
-                            SensitivityFields::<M>::for_model(&problem, &half.coords, settings)?;
-                        let mut tests = [(problem, mesh)];
-                        identify_tests_with_sensitivity(
-                            &mut tests,
-                            all,
-                            limits,
-                            &lm,
-                            options.update,
-                        )
-                    }
-                    None => identify_tests(&[problem], all, limits, &lm),
-                }
-            });
-        match fit {
-            Ok(fit) => {
-                row(name, kept.len(), fit.params);
-                let change = load_steps::curve_change(curve(fit.params), curve(all), top);
-                let active = limits.map_or_else(Vec::new, |b| b.active(&fit.params));
-                println!(
-                    "{change:>10.3}%{}{}",
-                    if fit.converged { "" } else { "  NOT CONVERGED" },
-                    if active.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  ON A BOUND: {}", active.join(", "))
-                    }
-                );
-            }
-            Err(error) => println!("{name:<8}{:>6}  no fit: {error}", kept.len()),
-        }
-    }
-    if options.kind == Some(SensitivityKind::Incremental) {
-        println!(
-            "NOTE: not valid for incremental fields: a small change does not show that there \
-             are enough steps (docs/lessons/load-steps.md)"
-        );
-    } else {
-        println!(
-            "guidance: with a change above {LARGEST_CHANGE}% in stress, or fewer than \
-             {FEWEST_STEPS} steps, the result depends on the load steps; many noisy steps can \
-             cause it too"
-        );
-    }
-    Ok(())
-}
-
-/// Single runs: each takes seconds.
-fn run_scalar<M: Law>(
-    options: &Options,
-    starts: &[M],
-    input: &Input,
-) -> Result<(), Box<dyn Error>> {
-    let elasticity = options.source.elasticity();
-    let truth = options.source.truth().and_then(M::from_truth);
-    let coords = &input.coords;
-    // The reference sums over the whole grid, where its stress is zero outside the
-    // specimen, so the area there, NaN from displacements, must be a number.
-    let area = coords.area.mapv(|a| if a.is_finite() { a } else { 0.0 });
-    let coords = &Coords::from_arrays(coords.x.clone(), coords.y.clone(), area);
-    let (strain, field) = match &input.kinematics {
-        Kinematics::LargeDeformation(f) => (
-            kinematics::log_strain(f)?.compute_increments(),
-            kinematics::material_virtual_field(f, &input.uniform_gradient())?,
-        ),
-        Kinematics::SmallStrain(e) => {
-            let (ny, nx) = e.shape;
-            let field = create_uniform_c22_virtual_field(
-                ny,
-                nx,
-                e.ntime(),
-                input.force.len(),
-                coords.calc_roi_height(),
-            );
-            (e.compute_increments(), field)
-        }
-    };
-    let strain = StrainInput::StrainIncr(strain);
-    let fields = [field];
-    let optimizer = LevenbergMarquardtOptimizer {
-        volume_change: matches!(input.kinematics, Kinematics::LargeDeformation(_)),
-        ..Default::default()
-    };
-    let unbounded = if M::BOUNDS.is_some() || options.lower.is_some() {
-        ", without bounds"
-    } else {
-        ""
-    };
-    println!("\nscalar reference, 1 thread, single run{unbounded}");
-    print_header(truth);
-    for &start in starts {
-        let mut model = VMPlasticity::new(
-            elasticity.youngs_modulus,
-            elasticity.poisson_ratio,
-            start.scalar(),
-        )
-        .with_unloading(options.unloading);
-        let fit = time(1, || {
-            optimizer.optimize(&mut model, &strain, &fields, coords, &input.force)
-        })?;
-        let mut values = start.values();
-        values.as_mut().copy_from_slice(&fit.result.parameters);
-        let result = Fit {
-            params: M::from_values(values),
-            ssr: fit.result.cost,
-            evaluations: fit.result.stress_evaluations,
-            field_updates: 0,
-            converged: fit.result.converged,
-        };
-        print_row(start, &result, truth, None, (fit.min, fit.median));
-    }
-    Ok(())
+/// Minimum and median of one more test.
+fn add(sum: &mut (f64, f64), (min, median): (f64, f64)) {
+    sum.0 += min;
+    sum.1 += median;
 }
