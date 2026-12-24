@@ -2063,3 +2063,33 @@ uv run --project scripts/dic scripts/dic/stereo_images.py --realistic --calculix
 uv run --project scripts/dic scripts/dic/stereo_correlate.py --images <images>/60 --output data/hill_dn/dic1/60 --noise 0.41 0.0385 1 --vibration 0.02
 HILL_DN=data/hill_dn/dic1 cargo run --release --example hill_fe -- fit total linear 30 45 60 30+60 45+60 30+45+60
 ```
+
+## The demonstrator on a Ryzen 9 7950X, 2026-12-24
+
+16 cores, 32 threads, 62 GB, Ubuntu 24.04, Rust 1.97. The laptop times are those of "The demonstrator" above. Single runs of the whole chain, machine otherwise idle, in minutes:
+
+| Stage | i5-1135G7, 6 threads | 7950X, 6 threads | 7950X, 16 threads |
+|---|---|---|---|
+| FE | 3.2 | 1.28 | 1.10 |
+| Images | 1.3 | 0.48 | 0.28 |
+| DIC | 4.3 | 1.60 | 0.87 |
+| Fits | 0.6 | 0.28 | 0.27 |
+| **Total, with build check and report** | **9.7** | **3.8** | **2.7** |
+
+Same result: 21 of 24 tolerances met, the same three missed. `--quick` takes 1.0 minutes.
+
+The solver alone, exact F of the demonstrator (12540 points x 28 steps), large deformation, minimum / median in ms of 30 runs (10 for total fields), loading and preparation excluded:
+
+| Fit | 1 thread | 4 threads | 8 threads | 16 threads |
+|---|---|---|---|---|
+| Linear, uniform, from (120, 500), 6 evaluations | 9.65 / 9.66 | 2.57 / 2.62 | 1.38 / 1.49 | 0.95 / 1.18 |
+| Ludwik, uniform, from (300, 1000, 0.6), 8 evaluations | 40.7 / 40.7 | 10.6 / 10.8 | 5.82 / 6.08 | 3.60 / 3.81 |
+| Ludwik, total, from (300, 1000, 0.6), 11 + 5 updates | 199 / 201 | 53.9 / 54.4 | not run | 22.6 / 23.6 |
+
+F and areas from the displacements of seed 1, default fit: 10.3 / 10.5 on 1 thread, 3.35 / 3.61 on 4, 2.18 / 2.54 on 8. `full_data` is not on this machine, so there is no direct comparison of the solver with the tables above.
+
+```sh
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --output data/demonstrator_bench_t6
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --set run.threads=16 --output data/demonstrator_bench_t16
+cargo run --release -- data/demonstrator_bench_t6/fe/exact --youngs-modulus 200000 --poisson-ratio 0.3 --hardening ludwik --threads 4 --repeats 30
+```
