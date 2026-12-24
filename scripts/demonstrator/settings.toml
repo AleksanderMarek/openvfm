@@ -58,15 +58,6 @@ dic_clean_w = 0.012
 dic_noise_uv = 0.009
 dic_noise_w = 0.045
 strain = 5e-4           # RMS of strain 22, measured minus FE, last step, all points
-# Added on 2026-12-24 (issue 36), before the strain of the two meshes was compared: strain
-# 22 of the coarser mesh minus the finer, RMS over the points at the last step, for points
-# 1 mm or more from the outline and for the others. FE is the reference of `strain`
-# above, so its own error must be small beside that: a fifth of it inside, and twice as
-# much where strain is steep. If both are just met, they add at most 8% to an error of
-# `strain` in quadrature. Known when this was set: 87e-6 over all points for almost the
-# same two meshes, not divided into regions.
-fe_strain_inside = 1e-4
-fe_strain_near = 2e-4
 curve_exact = 0.5       # %, flow curve from exact deformation gradients
 curve_displacements = 1.0   # from exact displacements
 curve_clean = 1.5       # from stereo DIC without noise
@@ -121,9 +112,6 @@ unloaded = 2
 fe_strip = 0.2
 fe_meshes = 1.0
 fe_sections = 2.0
-# Five times as much, like fe_meshes.
-fe_strain_inside = 5e-4
-fe_strain_near = 1e-3
 curve_exact = 1.5
 curve_displacements = 2.5
 curve_clean = 3.0

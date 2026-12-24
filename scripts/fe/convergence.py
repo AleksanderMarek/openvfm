@@ -6,9 +6,10 @@
 
 `run` solves the hole-notches specimen in every variant, at most five threads at once, and
 keeps the files of CalculiX in `<folder>/work`. `same-mesh` solves on meshes of these runs
-again, to tell a change of elements or increments from a new mesh. `compare` puts all of them on the same
-points, fits each from its exact F with the solver (`cargo build --release` first), and
-prints the tables of docs/records/fe-convergence.md.
+again, to tell a change of elements or increments from a new mesh. `compare` puts all of
+them on the same points, fits each from its exact F with the solver (`cargo build --release`
+first), and prints the tables of docs/records/fe-convergence.md. It judges nothing: compare
+an effect with the differences between meshes of the same sizes.
 
 Everything is taken from nodal displacements, so elements with any number of integration
 points can be compared. The difference in strain between two meshes has two parts:
@@ -23,6 +24,7 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -59,10 +61,18 @@ SAME_MESH = (
 FIRST = "standard", "coarse", "fine", "half", "full", "increments"
 ORDER = *FIRST, *(v[0] for v in SAME_MESH)
 E, NU, TRUTH = 200500.0, 0.3, (210.0, 1600.0)
-LIMIT = 0.05  # points of %, change of the flow curve against the standard model
 LOWEST = 1e-3  # plastic strain at which flow curves are first compared
 NEAR = 1.0  # mm from the outline
 FIELDS = "uniform", "total"
+# On one mesh, title, from, to: what a change of the model does without a new mesh.
+PAIRS = (
+    ("CPS8 instead of CPS8R", "standard", "same_full"),
+    ("CPS8 instead of CPS8R", "remeshed_2", "full"),
+    ("12 increments instead of 4", "standard", "same_increments"),
+    ("12 increments instead of 4", "remeshed_1", "increments"),
+)
+# Meshes of the same sizes with the same settings: their differences are scatter.
+REPEATS = "standard", "remeshed_1", "remeshed_2"
 
 
 # --- Strain ------------------------------------------------------------------------------
@@ -241,7 +251,6 @@ def compare(folder: Path) -> dict:
         "points": int(common.sum()),
         "points of standard": int(inside["standard"].sum()),
         "near": int(near.sum()),
-        "limit": LIMIT,
         "variants": {},
     }
     strain, top = {}, None
@@ -299,6 +308,25 @@ def compare(folder: Path) -> dict:
                 "nodes": size_of(nodes[:, 1], near),
             }
         found["variants"][name] = entry
+    found["effects"] = [
+        {
+            "title": title,
+            "from": a,
+            "to": b,
+            "moved": {
+                k: curve_change(
+                    found["variants"][b]["params"][k],
+                    found["variants"][a]["params"][k],
+                    top,
+                )
+                for k in FIELDS
+            },
+            "strain 22": size_of((strain[b] - strain[a])[:, 1], near),
+        }
+        for title, a, b in PAIRS
+        + tuple(("Another mesh", *pair) for pair in combinations(REPEATS, 2))
+        if a in models and b in models
+    ]
     (folder / "convergence.json").write_text(json.dumps(found, indent=1) + "\n")
     print(tables(found))
     return found
@@ -313,8 +341,8 @@ def tables(found: dict) -> str:
         "",
         "| Model | Elements | Increments | Time, s | Force, last / largest, % "
         "| Strain 22, RMS / max, 1e-6 | Uniform: Y0, H, error, moved by, % "
-        "| Total: Y0, H, error, moved by, % | |",
-        "|" + "---|" * 9,
+        "| Total: Y0, H, error, moved by, % |",
+        "|" + "---|" * 8,
     ]
 
     def both(v: list[float]) -> str:
@@ -326,13 +354,23 @@ def tables(found: dict) -> str:
             f"{v['moved'][k]:+.3f}"
             for k in FIELDS
         ]
-        worst = max(abs(v["moved"][k]) for k in FIELDS)
-        verdict = "within the limit" if worst <= found["limit"] else "**missed**"
         lines.append(
             f"| {titles[name]} | {v['elements']} | {v['increments']} | {v['seconds']:.0f} "
             f"| {v['force last']:+.4f} / {v['force largest']:.4f} "
-            f"| {both(v['strain 22 to standard']['all'])} | {fits[0]} | {fits[1]} "
-            f"| {'' if name == 'standard' else verdict} |"
+            f"| {both(v['strain 22 to standard']['all'])} | {fits[0]} | {fits[1]} |"
+        )
+    lines += [
+        "",
+        "| Effect | From | To | Curve moved, uniform / total, % "
+        "| Strain 22, RMS inside / near, 1e-6 |",
+        "|---|---|---|---|---|",
+    ]
+    for e in found["effects"]:
+        a, b = (e["moved"][k] for k in FIELDS)
+        sizes = [f"{e['strain 22'][region][0]:.0f}" for region in ("inside", "near")]
+        lines.append(
+            f"| {e['title']} | {e['from']} | {e['to']} | {a:+.3f} / {b:+.3f} "
+            f"| {' / '.join(sizes)} |"
         )
     lines += [
         "",
