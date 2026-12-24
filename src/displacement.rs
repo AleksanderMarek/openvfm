@@ -236,6 +236,23 @@ pub struct Trim {
     pub cols: Range<usize>,
 }
 
+impl Trim {
+    /// `R0:R1,C0:C1`, 0-based, without R1 and C1. `None` if `text` is not that, with
+    /// R0 < R1 and C0 < C1.
+    pub fn parse(text: &str) -> Option<Self> {
+        let range = |part: &str| {
+            let (start, end) = part.split_once(':')?;
+            let (start, end) = (start.trim().parse().ok()?, end.trim().parse().ok()?);
+            (start < end).then_some(start..end)
+        };
+        let (rows, cols) = text.split_once(',')?;
+        Some(Self {
+            rows: range(rows)?,
+            cols: range(cols)?,
+        })
+    }
+}
+
 /// `trim`, or the whole grid, less `count` measured rows at each loaded end: the first and
 /// the last ones. The specimen goes on beyond them, and any region between two cuts across
 /// the whole sheet is in equilibrium with the force, so this loses no internal work, unlike

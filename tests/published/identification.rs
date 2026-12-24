@@ -8,7 +8,7 @@ use ndarray::Array2;
 use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::Unloading;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{Dataset, Formulation, LUDWIK_DATASETS, Measurements};
+use vfm_rust::datasets::{Dataset, Formulation, Measurements};
 use vfm_rust::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
@@ -332,7 +332,7 @@ const fn ludwik(y0: f64, k: f64, n: f64) -> LudwikParams {
 
 /// The numbers are in `docs/records/ludwik-hardening.md`; `scripts/fe/README.md` says how to make the data.
 pub fn calculix_data_give_the_flow_curve_which_made_them() {
-    let dataset = &LUDWIK_DATASETS[0];
+    let dataset = Dataset::find_ludwik("fe_ludwik_exact").unwrap();
     let truth = ludwik(174.0, 504.0, 0.51);
     assert_eq!(
         (dataset.truth, dataset.elasticity.youngs_modulus),
@@ -489,7 +489,7 @@ pub fn formulation_and_page_of_the_datasets() {
         fields: Some(SensitivityKind::Incremental),
         ..Default::default()
     };
-    let html = report::build(exact, options)
+    let html = report::build(&exact, options)
         .unwrap()
         .to_html(include_str!("../../examples/view/template.html"))
         .unwrap();

@@ -8,7 +8,7 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use vfm_rust::datasets::{DATASETS, Dataset, Formulation};
+use vfm_rust::datasets::{Dataset, Datasets, Formulation, Truth};
 use vfm_rust::fast::SensitivityKind;
 use vfm_rust::report::{self, ViewOptions};
 
@@ -18,7 +18,7 @@ const USAGE: &str = "usage: view <dataset> [--fields uniform|total|incremental] 
 [--formulation small|large] [--dx 0.15] [--output FILE.html]";
 
 struct Arguments {
-    dataset: &'static Dataset,
+    dataset: Dataset,
     options: ViewOptions,
     output: PathBuf,
 }
@@ -56,14 +56,17 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Arguments, String> {
             "--output" => output = Some(PathBuf::from(value()?)),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
-                dataset = Some(Dataset::find(name).ok_or(format!("unknown dataset '{name}'"))?);
+                dataset = Some(Dataset::find(name).map_err(|e| e.to_string())?);
             }
         }
     }
-    let dataset = dataset.ok_or_else(|| {
-        let names = DATASETS.map(|d| d.name).join(", ");
-        format!("which dataset? one of {names}")
-    })?;
+    let Some(dataset) = dataset else {
+        let known = Datasets::of_repository().map_err(|e| e.to_string())?;
+        let linear = known.prepared.iter();
+        let linear = linear.filter(|d| matches!(d.truth, Truth::Linear(_)));
+        let names: Vec<&str> = linear.map(|d| d.name.as_str()).collect();
+        return Err(format!("which dataset? one of {}", names.join(", ")));
+    };
     let output = output
         .unwrap_or_else(|| PathBuf::from("target/view").join(format!("{}.html", dataset.name)));
     Ok(Arguments {
@@ -74,7 +77,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Arguments, String> {
 }
 
 fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let report = report::build(arguments.dataset, arguments.options)?;
+    let report = report::build(&arguments.dataset, arguments.options)?;
     let html = report.to_html(TEMPLATE)?;
     if let Some(folder) = arguments.output.parent() {
         std::fs::create_dir_all(folder)?;

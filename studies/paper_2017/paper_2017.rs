@@ -33,19 +33,22 @@ use vfm_rust::vfs::mesh::{ElementGradient, Location, Moments, Target, VirtualMes
 
 type Params = LinearHardeningParams;
 
-const PAPER: Dataset = Dataset {
-    name: "paper_2017_linear",
-    description: "double-notched specimen of the 2017 paper, from scripts/fe",
-    dir: "data/paper_2017_linear",
-    elasticity: Elasticity {
-        youngs_modulus: 199_000.0,
-        poisson_ratio: 0.32,
-    },
-    truth: Params {
-        y0: 297.5,
-        h: 3170.0,
-    },
-};
+/// The dataset of this study, which is not in `datasets.toml`.
+fn paper() -> Dataset {
+    Dataset {
+        name: "paper_2017_linear".to_string(),
+        description: "double-notched specimen of the 2017 paper, from scripts/fe".to_string(),
+        dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("data/paper_2017_linear"),
+        elasticity: Elasticity {
+            youngs_modulus: 199_000.0,
+            poisson_ratio: 0.32,
+        },
+        truth: Params {
+            y0: 297.5,
+            h: 3170.0,
+        },
+    }
+}
 
 /// Starts of repeated fits.
 const STARTS: usize = 6;
@@ -160,7 +163,7 @@ impl Test {
         if !Path::new(&dataset.path()).is_dir() {
             return Err(format!(
                 "{} is missing: studies/paper_2017/log.md tells how to make it",
-                dataset.dir
+                dataset.dir.display()
             )
             .into());
         }
@@ -658,7 +661,7 @@ fn ways() -> Vec<(String, Setup)> {
 }
 
 fn tables(draws: usize) -> Result<(), Box<dyn Error>> {
-    let test = Test::load(PAPER)?;
+    let test = Test::load(paper())?;
     let steps = [1, 2, 3, 4];
     println!("| Fields | Steps | Noise | Y0 | H | Spread between starts | Not converged |");
     println!("|---|---|---|---|---|---|---|");
@@ -697,7 +700,7 @@ fn tables(draws: usize) -> Result<(), Box<dyn Error>> {
 }
 
 fn reset(draws: usize) -> Result<(), Box<dyn Error>> {
-    let test = Test::load(PAPER)?;
+    let test = Test::load(paper())?;
     println!("| Stress | Steps | Uniform Y0 | H | Incremental Y0 | H | Total Y0 | H |");
     println!("|---|---|---|---|---|---|---|---|");
     for (name, stress, scaled_by, shear_noise, draws) in [
@@ -774,10 +777,13 @@ fn changes(draws: usize) -> Result<(), Box<dyn Error>> {
     ];
     println!("| Specimen | Changed | Uniform Y0 | H | Incremental Y0 | H | Total Y0 | H |");
     println!("|---|---|---|---|---|---|---|---|");
-    let exact_linear = *Dataset::find("exact_linear").ok_or("unknown dataset")?;
-    let base: [Base; 2] = [(PAPER, |kind| Setup::paper(2, kind)), (exact_linear, ours)];
+    let exact_linear = Dataset::find("exact_linear")?;
+    let base: [Base; 2] = [
+        (paper(), |kind| Setup::paper(2, kind)),
+        (exact_linear, ours),
+    ];
     for (dataset, base) in base {
-        let test = Test::load(dataset)?;
+        let test = Test::load(dataset.clone())?;
         let row = |name: &str, change: fn(&mut Setup)| -> Result<(), FastError> {
             let mut cells = Vec::new();
             for (_, kind) in FIELDS {

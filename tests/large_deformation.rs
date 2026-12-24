@@ -490,7 +490,7 @@ fn default_formulation_follows_the_data() {
         let folder = TempFolder::new(name);
         let large = expected == Formulation::LargeDeformation;
         let like = Dataset::find("full_data").unwrap();
-        let dataset = specimen().as_dataset(&folder, like, large);
+        let dataset = specimen().as_dataset(&folder, &like, large);
         assert_eq!(dataset.default_formulation(), expected);
         let measured = dataset.load().unwrap();
         let force = specimen().force(like.elasticity, like.truth, large);

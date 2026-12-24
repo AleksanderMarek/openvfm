@@ -171,9 +171,7 @@ struct Specimen {
 
 impl Specimen {
     fn new() -> Result<Self, Failure> {
-        let data = Dataset::find("full_data")
-            .ok_or("unknown dataset")?
-            .load()?;
+        let data = Dataset::find("full_data")?.load()?;
         Ok(Self {
             uniform: data.uniform_gradient(),
             strain: data.strain,
@@ -361,7 +359,7 @@ fn around<M: Parameters>(params: M) -> Bounds<M> {
 }
 
 fn bench(threads: &[usize]) -> Result<(), Failure> {
-    let dataset = Dataset::find("full_data").ok_or("unknown dataset")?;
+    let dataset = Dataset::find("full_data")?;
     let deformation = dataset.load_deformation(&dataset.load()?)?;
     let specimen = Specimen::new()?;
     let linear = |y0, h| LinearHardeningParams { y0, h };

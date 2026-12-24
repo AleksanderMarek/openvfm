@@ -11,6 +11,7 @@ use vfm_rust::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, Problem,
     SensitivityFields, SensitivityOptions, StressHistory,
 };
+use vfm_rust::loaders::LoadError;
 
 /// Run `f` for `warmup + repeats` times and print min and median of the repeats.
 fn bench<R>(name: &str, repeats: usize, mut f: impl FnMut() -> R) {
@@ -36,8 +37,8 @@ fn pool(threads: usize) -> rayon::ThreadPool {
 }
 
 /// With the E of the recorded timings, not that of the dataset.
-fn full_data() -> Result<Dataset, &'static str> {
-    let mut dataset = *Dataset::find("full_data").ok_or("unknown dataset")?;
+fn full_data() -> Result<Dataset, LoadError> {
+    let mut dataset = Dataset::find("full_data")?;
     dataset.elasticity.youngs_modulus = 205_000.0;
     Ok(dataset)
 }
@@ -134,9 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quick = std::env::args().any(|a| a == "quick");
 
     let start = Instant::now();
-    let data = Dataset::find("full_data")
-        .ok_or("unknown dataset")?
-        .load()?;
+    let data = Dataset::find("full_data")?.load()?;
     println!(
         "file loading: {:.1} ms (once)",
         start.elapsed().as_secs_f64() * 1e3

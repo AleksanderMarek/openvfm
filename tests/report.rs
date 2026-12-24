@@ -16,13 +16,13 @@ const TEMPLATE: &str = include_str!("../examples/view/template.html");
 
 /// The specimen as a dataset: small strain with a stress to compare with, like
 /// `exact_linear`, or large deformation, like `full_data`.
-fn dataset(folder: &TempFolder, large: bool) -> &'static Dataset {
+fn dataset(folder: &TempFolder, large: bool) -> Dataset {
     let like = Dataset::find(if large { "full_data" } else { "exact_linear" }).unwrap();
     // The viewer uses a virtual mesh of 10 x 10 elements.
-    Specimen::new(2, 10).as_dataset(folder, like, large)
+    Specimen::new(2, 10).as_dataset(folder, &like, large)
 }
 
-fn build(dataset: &'static Dataset, fields: Option<SensitivityKind>) -> Report {
+fn build(dataset: &Dataset, fields: Option<SensitivityKind>) -> Report {
     let options = ViewOptions {
         fields,
         ..Default::default()
@@ -37,7 +37,7 @@ fn map<'a>(report: &'a Report, id: &str) -> &'a Map {
 /// Internal work of every field from the maps of the page, as
 /// `sum(area J stress : virtual strain)`, against the solver's.
 fn assert_work_follows_from_maps(report: &Report) {
-    let dataset = report.dataset;
+    let dataset = &report.dataset;
     let data = dataset.load().unwrap();
     let area: Vec<f64> = data.coords.area.iter().copied().collect();
     let large = report.formulation == Formulation::LargeDeformation;
@@ -80,8 +80,8 @@ fn assert_work_follows_from_maps(report: &Report) {
 fn maps_are_the_solver_values() {
     let folder = TempFolder::new("maps");
     let small = dataset(&folder, false);
-    let report = build(small, None);
-    let dataset = report.dataset;
+    let report = build(&small, None);
+    let dataset = &report.dataset;
     let data = dataset.load().unwrap();
     let nx = report.shape.1;
 
@@ -165,7 +165,7 @@ fn maps_are_the_solver_values() {
 #[test]
 fn work_follows_from_the_maps_in_large_deformation() {
     let folder = TempFolder::new("large");
-    let report = build(dataset(&folder, true), None);
+    let report = build(&dataset(&folder, true), None);
     assert_eq!(report.formulation, Formulation::LargeDeformation);
     assert!(report.maps.iter().all(|m| !m.id.starts_with("fe_")));
     assert_work_follows_from_maps(&report);
@@ -178,7 +178,7 @@ fn work_follows_from_the_maps_with_sensitivity_fields() {
         (true, Formulation::LargeDeformation),
     ] {
         let folder = TempFolder::new(&format!("sensitivity_{large}"));
-        let report = build(dataset(&folder, large), Some(SensitivityKind::Total));
+        let report = build(&dataset(&folder, large), Some(SensitivityKind::Total));
         assert_eq!(report.formulation, formulation);
         assert_eq!(report.work.len(), 2);
         assert_work_follows_from_maps(&report);
@@ -231,7 +231,7 @@ fn base64_decode(text: &str) -> Vec<u8> {
 fn values_decoded_from_the_page_match_to_half_a_code() {
     let folder = TempFolder::new("page");
     let small = dataset(&folder, false);
-    let report = build(small, Some(SensitivityKind::Incremental));
+    let report = build(&small, Some(SensitivityKind::Incremental));
     let html = report.to_html(TEMPLATE).unwrap();
 
     // Nothing is fetched: the only address is the name of the SVG namespace.
@@ -299,6 +299,6 @@ fn rejects_dx_outside_zero_to_one() {
             perturbation,
             ..Default::default()
         };
-        assert!(report::build(Dataset::find("exact_linear").unwrap(), options).is_err());
+        assert!(report::build(&Dataset::find("exact_linear").unwrap(), options).is_err());
     }
 }

@@ -111,6 +111,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 | `demonstrator` | made here by `scripts/demonstrator/run.py`, see below |
 | `paper_2017_linear` | made here with CalculiX, command in [`studies/paper_2017/log.md`](studies/paper_2017/log.md) |
 
+- [`datasets.toml`](datasets.toml) lists those which have a name on the command line, with their folder, E, nu and true parameters. Add yours there.
 - `cargo run --release -- <dataset>` needs that dataset.
 - `--example view` takes `exact_linear`, `full_data` or `fe_hole_notches_exact`.
 - `bench_fast`, `hill48` and `yld2000` need `full_data`; their `real` parts use `dn45`.
@@ -162,6 +163,14 @@ For your own test, give a folder with raw displacements on a grid aligned with t
 cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3 --fields total
 ```
 
+To leave these three out, put a `dataset.toml` in the folder. Options on the command line win over it.
+
+```toml
+thickness = 1.5          # mm
+youngs_modulus = 200000  # MPa
+poisson_ratio = 0.3
+```
+
 A folder with prepared strain works too (`--help` has the layout), and `--write DIR` stores F, strain, stress and the virtual work of every load step as CSV files.
 
 With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/lessons/flow-curve.md`](docs/lessons/flow-curve.md)).
@@ -178,6 +187,7 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 
 | Path | Contents |
 |---|---|
+| [`datasets.toml`](datasets.toml) | the datasets with known material parameters |
 | `src/fast` | the fast solver |
 | `src/constitutive`, `src/kinematics.rs` | readable reference versions, which the fast ones are tested against |
 | `src/local_fit.rs`, `src/displacement.rs` | from displacements to the deformation gradient |

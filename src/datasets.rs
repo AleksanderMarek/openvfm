@@ -1,82 +1,20 @@
-//! The benchmark datasets: where they are and which material made them.
+//! Datasets: where they are and which material made them.
 //!
-//! Data files are not in git, so their configuration is kept here. To add a
-//! dataset, export it with `scripts/export_data` and add an entry to [`DATASETS`],
-//! or to [`DISPLACEMENT_DATASETS`] if it holds raw DIC displacements.
+//! Data files are not in git, so what is known about them is kept in `datasets.toml` at
+//! the root of the repository, or in a `dataset.toml` beside the files. See [`Datasets`]
+//! and [`Entry`]; the keys are described at the top of `datasets.toml`.
+
+mod config;
 
 use std::path::{Path, PathBuf};
+
+pub use config::{Datasets, Entry, FOLDER_FILE};
 
 use crate::displacement::{Displacements, Trim};
 use crate::fast::{Elasticity, FastError, LinearHardeningParams, LudwikParams};
 use crate::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use crate::vfs::create_uniform_c22_virtual_field;
-
-/// Material of the exact FE results from Abaqus, `exact_linear`.
-const ELASTICITY: Elasticity = Elasticity {
-    youngs_modulus: 205_000.0,
-    poisson_ratio: 0.3,
-};
-/// Of the datasets from the synthetic images and their displacements: the Abaqus
-/// input behind the images has E = 200500, although the 2020 reports used 205000.
-const IMAGE_ELASTICITY: Elasticity = Elasticity {
-    youngs_modulus: 200_500.0,
-    poisson_ratio: 0.3,
-};
-/// Of the datasets made with `scripts/fe`.
-const CALCULIX_ELASTICITY: Elasticity = Elasticity {
-    youngs_modulus: 200_500.0,
-    poisson_ratio: 0.3,
-};
-const TRUTH: LinearHardeningParams = LinearHardeningParams {
-    y0: 210.0,
-    h: 1600.0,
-};
-
-/// The default material of `scripts/fe` with Ludwik hardening, about DC04 steel.
-const LUDWIK_ELASTICITY: Elasticity = Elasticity {
-    youngs_modulus: 200_000.0,
-    poisson_ratio: 0.3,
-};
-const LUDWIK_TRUTH: LudwikParams = LudwikParams {
-    y0: 174.0,
-    k: 504.0,
-    n: 0.51,
-};
-
-/// Datasets with linear hardening.
-pub const DATASETS: [Dataset; 3] = [
-    Dataset {
-        name: "exact_linear",
-        description: "exact FE strain, stress and force, small strain",
-        dir: "data/exact_linear",
-        elasticity: ELASTICITY,
-        truth: TRUTH,
-    },
-    Dataset {
-        name: "full_data",
-        description: "synthetic image deformation, up to 5% strain",
-        dir: "data/full_data",
-        elasticity: IMAGE_ELASTICITY,
-        truth: TRUTH,
-    },
-    Dataset {
-        name: "fe_hole_notches_exact",
-        description: "exact strain, F and stress from CalculiX, hole and two notches",
-        dir: "data/fe_hole_notches_exact",
-        elasticity: CALCULIX_ELASTICITY,
-        truth: TRUTH,
-    },
-];
-
-/// Datasets with Ludwik hardening.
-pub const LUDWIK_DATASETS: [Dataset<LudwikParams>; 1] = [Dataset {
-    name: "fe_ludwik_exact",
-    description: "exact strain, F and stress from CalculiX, Ludwik hardening",
-    dir: "data/fe_ludwik_exact",
-    elasticity: LUDWIK_ELASTICITY,
-    truth: LUDWIK_TRUTH,
-}];
 
 /// The true parameters of a dataset with any hardening law.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,135 +39,30 @@ impl From<LudwikParams> for Truth {
 /// strain, deformation gradient and point areas are still to be computed.
 #[derive(Clone, Debug)]
 pub struct DisplacementDataset<M = LinearHardeningParams> {
-    pub name: &'static str,
-    pub description: &'static str,
-    /// Relative to the repository root.
-    pub dir: &'static str,
+    pub name: String,
+    pub description: String,
+    pub dir: PathBuf,
     /// How to make the files.
-    pub origin: &'static str,
+    pub origin: String,
     /// In mm.
     pub thickness: f64,
     pub elasticity: Elasticity,
     /// Parameters used to generate the data.
     pub truth: M,
-    /// Rows and columns of the grid to identify from.
-    pub trim: Trim,
-}
-
-/// The trim of `data/full_data`, which the displacements are compared with.
-const TRIM: Trim = Trim {
-    rows: 1..108,
-    cols: 1..206,
-};
-
-/// Displacements with linear hardening.
-pub const DISPLACEMENT_DATASETS: [DisplacementDataset; 4] = [
-    DisplacementDataset {
-        name: "full_data_displacement",
-        description: "MatchID displacements behind full_data",
-        dir: "data/full_data_displacement",
-        origin: "not found; export vonMises_linear_imageDef.mat with scripts/export_data",
-        thickness: 1.5,
-        elasticity: IMAGE_ELASTICITY,
-        truth: TRUTH,
-        trim: TRIM,
-    },
-    DisplacementDataset {
-        name: "image_clean",
-        description: "pyvale displacements from the clean synthetic images",
-        dir: "data/image_clean",
-        origin: "not found; make it with scripts/dic/correlate.py",
-        thickness: 1.5,
-        elasticity: IMAGE_ELASTICITY,
-        truth: TRUTH,
-        trim: TRIM,
-    },
-    DisplacementDataset {
-        name: "image_noise1pc",
-        description: "pyvale displacements from the noisy synthetic images",
-        dir: "data/image_noise1pc",
-        origin: "not found; make it with scripts/dic/correlate.py",
-        thickness: 1.5,
-        elasticity: IMAGE_ELASTICITY,
-        truth: TRUTH,
-        trim: TRIM,
-    },
-    DisplacementDataset {
-        name: "fe_hole_notches",
-        description: "exact FE displacements from CalculiX, hole and two notches",
-        dir: "data/fe_hole_notches",
-        origin: "not found; make it with scripts/fe/specimen.py",
-        thickness: 1.5,
-        elasticity: CALCULIX_ELASTICITY,
-        truth: TRUTH,
-        // The whole grid.
-        trim: Trim {
-            rows: 0..136,
-            cols: 0..148,
-        },
-    },
-];
-
-/// Displacements with Ludwik hardening.
-pub const LUDWIK_DISPLACEMENT_DATASETS: [DisplacementDataset<LudwikParams>; 1] =
-    [DisplacementDataset {
-        name: "fe_ludwik",
-        description: "exact FE displacements from CalculiX, Ludwik hardening",
-        dir: "data/fe_ludwik",
-        origin: "not found; make it with scripts/fe/specimen.py --hardening ludwik",
-        thickness: 1.5,
-        elasticity: LUDWIK_ELASTICITY,
-        truth: LUDWIK_TRUTH,
-        // The whole grid.
-        trim: Trim {
-            rows: 0..136,
-            cols: 0..148,
-        },
-    }];
-
-impl DisplacementDataset {
-    /// Of [`DISPLACEMENT_DATASETS`].
-    pub fn find(name: &str) -> Option<&'static DisplacementDataset> {
-        DISPLACEMENT_DATASETS.iter().find(|d| d.name == name)
-    }
-}
-
-impl DisplacementDataset<Truth> {
-    /// With any hardening law.
-    pub fn find_any(name: &str) -> Option<Self> {
-        let linear = DisplacementDataset::find(name).map(DisplacementDataset::any_law);
-        let ludwik = || LUDWIK_DISPLACEMENT_DATASETS.iter().find(|d| d.name == name);
-        linear.or_else(|| ludwik().map(DisplacementDataset::any_law))
-    }
+    /// Rows and columns of the grid to identify from, `None` for all.
+    pub trim: Option<Trim>,
 }
 
 impl<M> DisplacementDataset<M> {
-    fn any_law(&self) -> DisplacementDataset<Truth>
-    where
-        M: Copy + Into<Truth>,
-    {
-        DisplacementDataset {
-            name: self.name,
-            description: self.description,
-            dir: self.dir,
-            origin: self.origin,
-            thickness: self.thickness,
-            elasticity: self.elasticity,
-            truth: self.truth.into(),
-            trim: self.trim.clone(),
-        }
-    }
-
     pub fn path(&self) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(self.dir)
+        self.dir.clone()
     }
 
     pub fn load(&self) -> Result<DisplacementTest, LoadError> {
-        let path = self.path();
-        if !path.is_dir() {
-            return Err(LoadError::inconsistent(&path, self.origin));
+        if !self.dir.is_dir() {
+            return Err(LoadError::inconsistent(&self.dir, self.origin.clone()));
         }
-        DisplacementTest::from_folder(&path)
+        DisplacementTest::from_folder(&self.dir)
     }
 }
 
@@ -265,56 +98,64 @@ pub enum Formulation {
 }
 
 /// A dataset with known material parameters.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Dataset<M = LinearHardeningParams> {
-    pub name: &'static str,
-    pub description: &'static str,
-    /// Relative to the repository root.
-    pub dir: &'static str,
+    pub name: String,
+    pub description: String,
+    pub dir: PathBuf,
     pub elasticity: Elasticity,
     /// Parameters used to generate the data.
     pub truth: M,
 }
 
 impl Dataset {
-    /// Of [`DATASETS`].
-    pub fn find(name: &str) -> Option<&'static Dataset> {
-        DATASETS.iter().find(|d| d.name == name)
+    /// The dataset with linear hardening of this name in the repository's `datasets.toml`.
+    pub fn find(name: &str) -> Result<Self, LoadError> {
+        find(name, "linear", |truth| match truth {
+            Truth::Linear(params) => Some(params),
+            Truth::Ludwik(_) => None,
+        })
     }
 }
 
-impl Dataset<Truth> {
-    /// With any hardening law.
-    pub fn find_any(name: &str) -> Option<Self> {
-        let linear = Dataset::find(name).map(Dataset::any_law);
-        let ludwik = || LUDWIK_DATASETS.iter().find(|d| d.name == name);
-        linear.or_else(|| ludwik().map(Dataset::any_law))
+impl Dataset<LudwikParams> {
+    /// As [`Dataset::find`], with Ludwik hardening.
+    pub fn find_ludwik(name: &str) -> Result<Self, LoadError> {
+        find(name, "Ludwik", |truth| match truth {
+            Truth::Ludwik(params) => Some(params),
+            Truth::Linear(_) => None,
+        })
     }
+}
+
+fn find<M>(name: &str, law: &str, of_law: fn(Truth) -> Option<M>) -> Result<Dataset<M>, LoadError> {
+    let all = Datasets::of_repository()?.prepared.into_iter();
+    all.filter(|d| d.name == name)
+        .find_map(|d| {
+            Some(Dataset {
+                truth: of_law(d.truth)?,
+                name: d.name,
+                description: d.description,
+                dir: d.dir,
+                elasticity: d.elasticity,
+            })
+        })
+        .ok_or_else(|| {
+            let reason = format!("no dataset '{name}' with strain and {law} hardening");
+            LoadError::inconsistent(&Datasets::repository_file(), reason)
+        })
 }
 
 impl<M> Dataset<M> {
-    fn any_law(&self) -> Dataset<Truth>
-    where
-        M: Copy + Into<Truth>,
-    {
-        Dataset {
-            name: self.name,
-            description: self.description,
-            dir: self.dir,
-            elasticity: self.elasticity,
-            truth: self.truth.into(),
-        }
-    }
-
     pub fn path(&self) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(self.dir)
+        self.dir.clone()
     }
 
     pub fn load(&self) -> Result<Measurements, LoadError> {
         let path = self.path();
         if !path.is_dir() {
             return Err(LoadError::MissingDataset {
-                name: self.name,
+                name: self.name.clone(),
                 path,
             });
         }
