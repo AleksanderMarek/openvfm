@@ -50,4 +50,6 @@ if __name__ == "__main__":
     print(f"reaction at the end {reaction[-1]:.1f} N")
     for y, force in zip(args.y, forces):
         error = force / reaction - 1
-        print(f"Y = {y:+5.1f} mm: {error[-1]:+.3%} at the end, {abs(error).max():.3%} at most")
+        print(
+            f"Y = {y:+5.1f} mm: {error[-1]:+.3%} at the end, {abs(error).max():.3%} at most"
+        )

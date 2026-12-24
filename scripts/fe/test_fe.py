@@ -436,18 +436,24 @@ def test_isotropic_hill_is_von_mises(tmp_path, monkeypatch):
 def prescribed(folder, nodal, material, model, ccx):
     """CalculiX with all in-plane displacements given, (steps, nodes, 2). Results."""
     folder.mkdir(parents=True, exist_ok=True)
-    write_input(folder / "job.inp", model, "CPS8R", 0.01, material, nodal[:, 0, 0], True)
+    write_input(
+        folder / "job.inp", model, "CPS8R", 0.01, material, nodal[:, 0, 0], True
+    )
     text = (folder / "job.inp").read_text()
     head, rest = text.split("*AMPLITUDE, NAME=PULL\n")
     points, rest = rest[rest.index("*TIME POINTS") :].split("*STEP")
     amplitudes, fixed = "", ""
     for i, k in np.ndindex(len(model.nodes), 2):
         amplitudes += f"*AMPLITUDE, NAME=A{i}X{k}\n0., 0.\n"
-        amplitudes += "".join(f"{t + 1}., {u:.12g}\n" for t, u in enumerate(nodal[:, i, k]))
+        amplitudes += "".join(
+            f"{t + 1}., {u:.12g}\n" for t, u in enumerate(nodal[:, i, k])
+        )
         fixed += f"*BOUNDARY, AMPLITUDE=A{i}X{k}\n{i + 1}, {k + 1}, {k + 1}, 1.\n"
     step = f", NLGEOM, INC=100000\n*STATIC\n1., {len(nodal)}., 1e-6, 1.\n{fixed}"
     output = rest[rest.index("*NODE PRINT") :]
-    (folder / "job.inp").write_text(head + amplitudes + points + "*STEP" + step + output)
+    (folder / "job.inp").write_text(
+        head + amplitudes + points + "*STEP" + step + output
+    )
     with open(folder / "ccx.log", "w") as log:
         subprocess.run([ccx, "-i", "job"], cwd=folder, stdout=log, check=True)
     assert Hill.SIGN in (folder / "ccx.log").read_text()

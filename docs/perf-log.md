@@ -1953,3 +1953,113 @@ cargo run --release --example dc04 -- truth sign     # 2.4 minutes
 Added after the results on exact F and exact displacements, before any image was made: stereo DIC with realistic noise (`--realistic`, `--noise 0.41 0.0385 SEED --vibration 0.02`), pulls at 30, 45 and 60 degrees, seeds 1 to 3, default local fit, total fields. Expected 1% in stress and 0.05 in r for one angle, less for all three; limit 3% and 0.2, as for displacements.
 
 DN-60 alone is expected to be as good as the others. If it fails here, the method is at fault; if not, the failure of the real DN-60 comes from the material or the test.
+
+### Result
+
+**In short**
+
+- **The method recovers Hill48 from a specimen in equilibrium, at every angle.** Exact data, total fields: at most 0.36% in stress and 0.017 in r for one angle, from 8 of 8 starts, with no false minimum. **DN-60 alone is as good as the others** (0.24%, 0.006), also with realistic stereo DIC (0.56 to 0.71%, 0.030 to 0.035).
+- **So the failure of the real DN-60 is not explained** by equilibrium, the angle, the geometry, the fit of DIC displacements or noise of this kind. The material (not this Hill48) or that test remain. Which one was not tested.
+- **Missed: 30+60 with the uniform field**, 5.6% and 0.22 against limits of 2% and 0.1. All eight starts end at the same wrong place. 45+60 and all larger groups are within.
+
+### The UMAT and the FE model
+
+| Check | Result | Limit |
+|---|---|---|
+| `umat_hill.f` against `HillPlasticity`, plane stress, 60 steps with a turning direction, 5 angles, 2 materials | 1.7e-8 MPa of up to 415 | 1e-5 |
+| Tangent (6 x 6) against central differences, 5 angles, 2 materials, 40 random steps each | 2.3e-9 of the largest entry | 1e-6 |
+| Element which stretches and shears while it turns by 60 degrees, 5 angles, against the update of ln U | below 0.001 MPa of 278 | 0.01 |
+| Isotropic values against `*PLASTIC` with Ludwik, notched specimen, 20 steps | force 0.02%, stress 0.027 RMS, 0.28 MPa at most | 0.1%, 0.3, 5 |
+| Force through 5 sections against the reaction, all angles and steps | 0.035% | 0.5% |
+| Coarser mesh, 45 degrees (2044 against 5918 elements): force | 0.006% | 0.3% |
+| the same: identified stress; r | 0.336 against 0.342%; 0.008 both | |
+| Uniform field at the truth: RMS residual over the largest force | 0.09% (10 N) | 0.2% |
+| Stress of the fast kernel from F at the grid points against FE | 0.24 to 0.28 MPa RMS, 99% below 1.1 to 1.3 MPa | |
+
+- **Plane stress around the UMAT**, which is for solids: the strain through the thickness is iterated until that stress is below 1e-9 MPa; the other two shears are zero by symmetry.
+- **The residual at the truth is the area of the region.** It is +0.10% at every angle and on both meshes. Cells which lie across the notch edge count as a whole or not at all, and here they add up to 0.14% too much. With the exact width of every row it is -0.04%, and total fields improve from 0.34 to 0.21% (45) and 0.24 to 0.12% (60).
+- 5918 CPS8R, 23106 points x 50 steps. At the end: 11224, 11603, 11758, 11695, 11404 N for pulls at 0, 30, 45, 60, 90 degrees; largest strain 5.2 to 5.3% median, 11 to 12% maximum. The real DN-45-3 has 11821 N and about 5.5% median in F22.
+- Time: 502 to 523 s of CalculiX for each of five models at once, 3 threads each, on a Ryzen 9 7950X, single run.
+
+### Exact F
+
+Truth: 174.3, 504.4, 0.51, 176.7, 190.5, 106.3; stress at 0.002 in tension at 0/45/90 degrees 195.50, 208.97, 198.34 MPa; r 1.314, 1.106, 1.402.
+
+| Pull | Fields | Y0, K, n, s22, s33, s12 | Stress error, % | r error | Stress at 0.002, 0/45/90, MPa | r, 0/45/90 | Starts at the truth |
+|---|---|---|---|---|---|---|---|
+| 0 | total | 174.34, 503.88, 0.5108, 177.12, 190.82, 106.19 | 0.21 | 0.010 | 195.40, 208.74, 198.69 | 1.310, 1.114, 1.411 | 8 / 8 |
+| 30 | total | 174.10, 503.23, 0.5105, 176.43, 190.42, 106.23 | 0.26 | 0.005 | 195.19, 208.75, 197.94 | 1.320, 1.107, 1.405 | 8 / 8 |
+| 45 | total | 173.91, 502.22, 0.5102, 176.27, 190.37, 106.24 | 0.34 | 0.008 | 194.99, 208.80, 197.79 | 1.322, 1.105, 1.410 | 8 / 8 |
+| **60** | total | 174.03, 503.06, 0.5104, 176.45, 190.42, 106.22 | **0.24** | **0.006** | 195.12, 208.76, 197.98 | 1.319, 1.107, 1.408 | 8 / 8 |
+| 90 | total | 175.18, 508.32, 0.5122, 176.87, 191.27, 106.36 | 0.36 | 0.017 | 196.25, 208.96, 198.25 | 1.331, 1.117, 1.393 | 8 / 8 |
+| 30+60 | total | 174.06, 503.13, 0.5105, 176.46, 190.44, 106.23 | 0.23 | 0.005 | 195.15, 208.77, 197.99 | 1.319, 1.107, 1.407 | 8 / 8 |
+| 45+60 | total | 173.96, 502.57, 0.5103, 176.37, 190.40, 106.24 | 0.29 | 0.007 | 195.04, 208.79, 197.90 | 1.320, 1.106, 1.409 | 8 / 8 |
+| 30+45+60 | total | 174.01, 502.82, 0.5104, 176.41, 190.42, 106.24 | 0.26 | 0.006 | 195.10, 208.78, 197.94 | 1.320, 1.106, 1.408 | 8 / 8 |
+| all five | total | 174.17, 502.97, 0.5104, 176.58, 190.53, 106.21 | 0.20 | 0.004 | 195.26, 208.74, 198.10 | 1.318, 1.109, 1.406 | 8 / 8 |
+| **30+60** | uniform | 166.66, 471.50, 0.5138, 169.01, 190.01, 108.93 | **5.56** | **0.220** | 186.01, 212.41, 188.77 | 1.510, 1.021, 1.622 | **0 / 8** |
+| 45+60 | uniform | 175.15, 509.00, 0.5135, 177.08, 191.49, 105.59 | 0.78 | 0.039 | 196.08, 207.66, 198.37 | 1.330, 1.145, 1.401 | 8 / 8 |
+| 30+45+60 | uniform | 173.76, 502.84, 0.5138, 176.15, 191.27, 105.84 | 0.73 | 0.036 | 194.40, 207.95, 197.22 | 1.347, 1.133, 1.438 | 8 / 8 |
+| all five | uniform | 173.83, 503.20, 0.5139, 176.23, 191.26, 105.89 | 0.69 | 0.033 | 194.47, 208.02, 197.30 | 1.345, 1.131, 1.435 | 8 / 8 |
+
+- **30+60 with the uniform field has a direction which hardly changes the forces**: its minimum has an SSR of 185 N² where the truth has 10320, mostly from the 0.1% of area. With the exact area the error halves to 2.5% and 0.08, still above the limit in stress. The two pulls lie symmetric about 45 degrees; a third angle removes the weakness.
+- The expected false minimum of the uniform field with several angles did not appear in any of these groups.
+- One angle with the uniform field does not determine the material, as expected: stress errors of the best fits 2.2 to 25%. At 45 degrees 5 of 8 starts end within 2% and 0.1, but the smallest SSR belongs to another minimum, 11% off.
+- 8 starts take 1.0 to 1.1 s for one angle and 2.9 s for 30+45+60, 14 threads, single runs.
+
+### Exact displacements through the local fits
+
+Stress error in % / r error, total fields, 8 of 8 starts at one minimum in all cases:
+
+| Pull | `linear` (default) | `quadratic` |
+|---|---|---|
+| 0 | 0.75 / 0.038 | **3.01 / 0.113** |
+| 30 | 0.45 / 0.024 | 0.36 / 0.007 |
+| 45 | 0.16 / 0.015 | 0.30 / 0.006 |
+| 60 | 0.46 / 0.027 | 0.36 / 0.007 |
+| 90 | 0.34 / 0.015 | **4.02 / 0.139** |
+| 30+45+60 | 0.15 / 0.012 | 0.21 / 0.003 |
+| all five | 0.13 / 0.010 | 0.18 / 0.002 |
+
+- The default is within the limits everywhere. Its bias, 3% in Y0 at tight notches, is small here: these notches are wide.
+- **`quadratic` misses the stress limit of 3% at 0 and 90 degrees alone.** Its residual at the truth is smaller than that of the plane there (6e-4 and 5e-4 against 1.2e-2 and 1.0e-2), so the data are better, but the fit still ends elsewhere: a pull along an axis of the material determines it less. The cause was not studied further.
+- Uniform field, `linear`: 30+60 7.8%, 0.30; 45+60 0.80%, 0.030; 30+45+60 0.73%, 0.024; all five 0.72%, 0.024.
+
+### Stereo DIC with realistic noise
+
+17282 points, 50 steps, seeds 1 / 2 / 3, default local fit, total fields; all starts end at the truth within the limits (3%, 0.2):
+
+| Pull | Stress error, % | r error | `quadratic`: stress, % | r |
+|---|---|---|---|---|
+| 30 | 0.88 / 0.72 / 0.72 | 0.035 / 0.030 / 0.031 | 0.33 / 0.47 / 0.46 | 0.018 / 0.021 / 0.021 |
+| 45 | 0.78 / 0.40 / 0.67 | 0.037 / 0.025 / 0.035 | 0.14 / 0.44 / 0.19 | 0.004 / 0.017 / 0.007 |
+| **60** | 0.56 / 0.61 / 0.71 | 0.030 / 0.031 / 0.035 | 0.70 / 0.54 / 0.46 | 0.025 / 0.018 / 0.019 |
+| 30+60 | 0.26 / 0.16 / 0.21 | 0.021 / 0.017 / 0.020 | | |
+| 45+60 | 0.45 / 0.23 / 0.34 | 0.028 / 0.020 / 0.024 | | |
+| 30+45+60 | 0.43 / 0.27 / 0.31 | 0.027 / 0.021 / 0.023 | 0.12 / 0.11 / 0.12 | 0.002 / 0.003 / 0.003 |
+| 30+45+60, uniform | 0.89 / 0.82 / 1.11 | 0.063 / 0.059 / 0.052 | | |
+
+Three repeats of a real angle differ by 2 to 3%, several times these errors.
+
+### Limits
+
+- One material, one specimen, one speckle pattern. Within a seed the three pulls have the same noise, so groups gain less from averaging than three real tests would.
+- The FE material is the model which is fitted: nothing here says how a wrong yield criterion, bending, or edges damaged by cutting would show.
+- The length between the grips is assumed. It changes the field in the region a little, not its equilibrium.
+- s13 and s23 are assumed too, and act only on the small shear which the solids of CalculiX keep.
+
+### Commands
+
+```sh
+JOBS=16 scripts/fe/build_ccx.sh $HOME/.local/share/vfm-fe/envs/fe scripts/fe/umat_hill.f $HOME/.local/share/vfm-fe/umat_hill
+export CCX_HILL=$HOME/.local/share/vfm-fe/umat_hill/ccx
+CCX=$CCX_HILL scripts/fe/hill_dn.sh data/hill_dn <work> 3                                          # 9 minutes
+CCX=$CCX_HILL PULLS=45 SIZES="2.0 0.7" scripts/fe/hill_dn.sh <coarse> <work of coarse> 6           # 2 minutes; then HILL_DN=<coarse>
+uv run --project scripts/fe scripts/fe/section_force.py <work>/60
+cargo test --release --test hill_umat -- --nocapture
+CCX=<packaged ccx> uv run --project scripts/fe --with pytest pytest scripts/fe
+cargo run --release --example hill_fe -- check
+cargo run --release --example hill_fe -- fit total          # and fit uniform; fit total linear; fit total quadratic
+uv run --project scripts/dic scripts/dic/stereo_images.py --realistic --calculix <work>/60 --roi 17.6 --margin 100 --output <images>/60
+uv run --project scripts/dic scripts/dic/stereo_correlate.py --images <images>/60 --output data/hill_dn/dic1/60 --noise 0.41 0.0385 1 --vibration 0.02
+HILL_DN=data/hill_dn/dic1 cargo run --release --example hill_fe -- fit total linear 30 45 60 30+60 45+60 30+45+60
+```

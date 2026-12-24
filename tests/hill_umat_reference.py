@@ -43,6 +43,8 @@ with tempfile.TemporaryDirectory() as folder:
                     material.constants(), stress, state, engineering
                 )
                 values = [*e, *stress, *state]
-                rows.append(f"{index},{90 - pull}," + ",".join(f"{v:.13g}" for v in values))
+                rows.append(
+                    f"{index},{90 - pull}," + ",".join(f"{v:.13g}" for v in values)
+                )
 (ROOT / "tests" / "fixtures" / "hill_umat.csv").write_text("\n".join(rows) + "\n")
 print(f"{len(rows) - 1} steps")

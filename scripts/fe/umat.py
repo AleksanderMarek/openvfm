@@ -10,7 +10,9 @@ import numpy as np
 
 def compiler() -> str:
     """FC, or gfortran of the environment by `install_ccx.sh`."""
-    default = Path.home() / ".local/share/vfm-fe/envs/fe/bin/x86_64-conda-linux-gnu-gfortran"
+    default = (
+        Path.home() / ".local/share/vfm-fe/envs/fe/bin/x86_64-conda-linux-gnu-gfortran"
+    )
     return os.environ.get("FC") or str(default)
 
 
