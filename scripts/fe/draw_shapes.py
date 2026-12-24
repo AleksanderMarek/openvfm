@@ -1,8 +1,8 @@
 """Drawings of the shapes of `shapes.py`, to scale, and a table of their numbers.
 
-    uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py docs/research/figures
+    uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py studies/specimens/figures
 
-    ... draw_shapes.py docs/research/figures --results FOLDER [--step N]
+    ... draw_shapes.py studies/specimens/figures --results FOLDER [--step N]
 
 The first needs no CalculiX. One PNG for each shape: the whole with the main dimensions, the middle
 with the others, the region for DIC with its edges, and the mesh at the smallest radius. `overview.png` has all
@@ -33,7 +33,7 @@ from specimen import SHAPES, grid, row_widths, span
 
 BLUE, ORANGE = "#257de0", "#f47230"
 INK, GREY, LIGHT, HELD = "#191919", "#666666", "#e2e2e2", "#b9bec6"
-EDGE = 1.3  # mm, the band of docs/research/specimen-geometries.md
+EDGE = 1.3  # mm, the band of studies/specimens/specimen-geometries.md
 plt.rcParams.update({"font.size": 7.5, "font.family": "sans-serif", "text.color": INK})
 
 BASELINE = "deep-notched"

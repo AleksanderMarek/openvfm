@@ -2,7 +2,7 @@
 
 Every dimension has its source here: [P] printed in the source, [C] published
 coordinates, [F] measured by us in a figure of the source, with the error we expect, [A]
-our assumption. `docs/research/specimen-shapes.md` has drawings and comments. The
+our assumption. `studies/specimens/specimen-shapes.md` has drawings and comments. The
 measurements were made on 2026-12-24 in the figures of the open access PDFs, scaled by
 the printed dimensions.
 """
@@ -219,7 +219,7 @@ def perforated_cross() -> Outline:
 # our 1.5 mm sheet: 1.2, 1.0 and 0.68 mm there. In plane stress a scaled shape has the
 # strains of the first at a pull scaled too, so it needs no FE run of its own.
 #
-# Pull: a largest strain of about 25%, near the uniform elongation of DC04, by short runs
+# Pull: a largest strain of 20 to 26%, near the uniform elongation of DC04, by short runs
 # on coarse meshes with von Mises. The force still rises there.
 #
 # Pitch: 9 pixels, with the region filling 90% of the longer or shorter side of 2448 x 2048

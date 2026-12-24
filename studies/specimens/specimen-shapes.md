@@ -25,7 +25,7 @@ The pitch is 9 pixels of a 2448 x 2048 camera whose picture the region fills to 
 
 1. **Do the outlines look right**, mainly the notch curve of the first and the holes of the last?
 2. **Thickness.** In our 1.5 mm sheet, radii of 0.4 to 1.4 mm are below the thickness, so plane stress is not credible there. Scaled variants restore the ratio of the source: `spline-notch-x1.25`, `hourglass-x1.5`, `perforated-cross-x2.2` (66 x 154 mm, as wide as a large grip). **They need no FE run of their own**: in plane stress a scaled shape has the same strains at a scaled pull. The size decides about real tests, DIC and edges only. Recommendation: run the original size, cut the scaled one.
-3. **The perforated cross** has the largest equibiaxial area, but the strain there is small and the bridges buckle in the source even without our thickness problem. Recommendation: run it last, or not at all.
+3. **The perforated cross** has the largest equibiaxial area, but the strain there is small and the bridges buckle in the source. Recommendation: run it last, or not at all.
 4. **Grips** are assumed where the source is silent, see below.
 
 ## Spline notch
@@ -33,7 +33,7 @@ The pitch is 9 pixels of a 2448 x 2048 camera whose picture the region fills to 
 ![Spline notch](figures/spline-notch.png)
 
 - Printed: 138 long, heads 30 x 30, middle 22 wide, R4, and four points of the notch: 2.87, 7.23, 7.23 and 4.81 mm from the middle of the edge, at 90, 60, 30 and 0 degrees.
-- **Assumed**: the spline. Papers say "cubic splines"; we take one natural cubic over chord length. Of four kinds tried it fits the curve drawn in the figure best. That figure is itself drawn by hand and not to scale (9% between the axes).
+- **Assumed**: the spline. Papers say "cubic splines"; we take one natural cubic over chord length. Of four kinds tried it fits the curve drawn in the figure best. The scales of the axes of that figure differ by 9%, which we removed.
 - The radii are 1.6 and 1.4 mm. The rough numbers in `specimen-geometries.md` (2.4 and below 1 mm) are superseded.
 - Held at the ends of the heads, as in the FE model of the source. Real grips cover the heads.
 - Four pieces of rows have no point: the tips between notch and edge, thinner than the pitch. They carry no load, and their area goes to the next point.
@@ -42,7 +42,7 @@ The pitch is 9 pixels of a 2448 x 2048 camera whose picture the region fills to 
 
 ![D specimen](figures/d-specimen.png)
 
-- The published points lie on two ellipses, circles of R2.54 and R6.35 and straight lines, all within 0.01 mm. The model uses those curves.
+- The published points lie on two ellipses, circles of R2.54 and R6.35 and straight lines, all within 0.001 mm. The model uses those curves.
 - **Assumed**: the model goes on for 3 mm into the grips. The R6.35 notch ends at the grip line at 9 degrees, which would leave a sliver.
 - Not symmetric left to right: the grips also carry a moment and a side force, which do no work in the virtual fields used here.
 
@@ -76,15 +76,15 @@ Von Mises with Ludwik hardening, coarse meshes (2200 to 5000 elements), 15 steps
 | Uniform field against the reaction, exact areas, largest of three steps | 0.01% | 0.01% | 0.06% | 0.03% |
 | the same, whole cells | 0.02% | 0.35% | 0.11% | 0.07% |
 | Force through nine sections, largest error | 0.12% | 0.10% | 0.50% | 0.15% |
-| Strain peaks first | in the lobes | at the R6.35 notches, not in the arm | at the neck, just off the middle | beside R1 at the outer bridges |
+| Largest strain | in the lobes | at the R6.35 notches, not in the arm | at the neck, just off the middle; at the first step at the R1 of the holes | beside R1 at the outer bridges, or at the end of the slots on a coarser mesh |
 | Largest and median strain | 23%, 0.25% at 1.0 mm | 11%, 0.75% at 2.0 mm | 11%, 0.21% at 0.75 mm | 10%, 0.43% at 0.6 mm |
 | Equibiaxial (triaxiality above 0.62), of yielding points | none | none | 2% | 8% |
 
-- **The biaxial states come at small strain**: in the hourglass 1.0% when the neck has 26% (2 mm), 1.5% at 3 mm and 39%. The source reports 2% at 3.5 mm.
+- **The biaxial states come at small strain**: in the hourglass 1.0% when the neck has 26% (2 mm), 1.5% at 3 mm and 39% (its source: 2% at 3.5 mm); in the cross 1.2% when the largest is 20% (1.6 mm).
 - **The spline notch wastes its region**: at 1 mm half of the points are below 0.25% strain. `--roi 16` would keep what deforms and allow a finer pitch.
-- **The D peaks near the upper and lower end of its region.** The source saw failure in the thin arm. We did not look into the difference: material, thickness and grips differ.
-- Force still rises at the proposed pulls.
+- **The D peaks near the upper and lower end of its region.** A test on 0.8 mm DP600 failed in the thin arm ([11] in `specimen-geometries.md`). We did not look into the difference.
+- **At the proposed pulls** the largest strain is 23% (D), 26% (hourglass) and 20% (cross), by longer runs on coarser meshes; the spline notch has 23% at 1.0 mm and was not run further. The force still rises in all of them. Von Mises has no r-value, so with Yld2000-2D this must be checked again.
 
 ## Not done
 
-Long runs with Yld2000-2D, solids for the tight radii, buckling, images. `umat_yld2000.f` was not run on these shapes: no CalculiX with it is on this machine.
+Long runs with Yld2000-2D, solids for the tight radii, buckling, images. `umat_yld2000.f` has not been run on these shapes.

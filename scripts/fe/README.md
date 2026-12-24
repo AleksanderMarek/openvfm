@@ -24,11 +24,11 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 
 ## Other outlines
 
-`--shape spline-notch`, `d-specimen`, `hourglass` or `perforated-cross`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`docs/research/specimen-shapes.md`](../../docs/research/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
+`--shape spline-notch`, `d-specimen`, `hourglass` or `perforated-cross`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`studies/specimens/specimen-shapes.md`](../../studies/specimens/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
 
 ```sh
 uv run --project scripts/fe scripts/fe/specimen.py --shape hourglass --clamped --output <folder> --exact <folder>
-uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py docs/research/figures
+uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py studies/specimens/figures
 ```
 
 - **A new shape** is a function in `shapes.py`: closed loops of `Line`, `Arc` and `Spline` in mm, the outer one first, then holes. `rounded` makes a polygon with radii at its corners, `mirrored` the other half. State the source of each dimension. The two ends must be straight, along x, the lowest and highest lines.
