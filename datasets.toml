@@ -24,7 +24,14 @@
 # The same keys make the dataset.toml which a data folder can hold, so that
 # `cargo run --release -- <folder>` needs no options. There, data is optional (the files
 # show it), truth is optional, and dir and origin do not belong. Options on the command
-# line win.
+# line win. A dataset.toml has one more key:
+#
+#   material_angle  degrees from the horizontal axis x to the rolling direction, positive
+#                   towards y; 90 minus the angle between the pull and the rolling
+#                   direction. Hill48 and Yld2000-2D need it
+#
+# In a folder of folders with data, the dataset.toml beside the folders gives what theirs
+# leave out: youngs_modulus, poisson_ratio, thickness, material_angle and truth.
 
 # Exact FE results from Abaqus, with E = 205000.
 [exact_linear]

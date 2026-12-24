@@ -1,28 +1,153 @@
 //! The printed tables and lines.
 
 use vfm_rust::fast::{
-    Bounds, Elasticity, Fit, LinearHardeningParams, LudwikParams, Parameters, UnloadingCount,
+    Bounds, Elasticity, Fit, LinearHardeningParams, LudwikParams, Parameters, Problem,
+    UnloadingCount,
 };
-use vfm_rust::io::datasets::Truth;
+use vfm_rust::io::datasets::{Formulation, Truth};
 use vfm_rust::strain::displacement::Spacing;
 use vfm_rust::strain::local_fit::{EDGE_WIDENING, suggested_width};
 use vfm_rust::strain::modes::{MIN_STEPS, ModesFound};
 
+use super::fit::ReadTest;
 use super::laws::Law;
-use super::options::{Method, Raw};
+use super::materials::Material;
 use super::read::FieldsFound;
+use super::sources::{Group, Method, Raw, Source};
+
+fn formulation_name(formulation: Formulation) -> &'static str {
+    match formulation {
+        Formulation::SmallStrain => "small strain",
+        Formulation::LargeDeformation => "large deformation",
+    }
+}
+
+/// Between the pull, along y, and the rolling direction, from 0 to 90 degrees.
+fn pull_angle(material_angle: f64) -> f64 {
+    ((180.0 - material_angle).rem_euclid(180.0) - 90.0).abs()
+}
+
+/// Only for a material with axes.
+fn print_axes<M: Material>() {
+    if M::ANISOTROPIC {
+        println!("material: {} with {} hardening", M::TITLE, M::LAW);
+    }
+}
+
+/// What came with one mechanical test, for displacements.
+fn print_displacements(test: &ReadTest) {
+    if let Source::Displacements(raw) = &test.what.source {
+        print_source(raw);
+    }
+    if let Some((found, _)) = &test.loaded.fields {
+        print_dropped(found);
+        print_bending(found);
+    }
+}
+
+/// The one mechanical test.
+pub(super) fn print_single<M: Material>(test: &ReadTest, problem: &Problem) {
+    let source = &test.what.source;
+    let default = match source {
+        Source::Displacements(_) => "raw displacements",
+        _ => "prepared strain",
+    };
+    println!(
+        "{}: {}",
+        test.what.name,
+        source.description().unwrap_or(default)
+    );
+    let elasticity = source.elasticity();
+    println!(
+        "{} points x {} steps, ROI height {:.2} mm, E = {}, nu = {}",
+        problem.strain().len(),
+        problem.strain().ntime(),
+        test.loaded.input.coords.calc_roi_height(),
+        elasticity.youngs_modulus,
+        elasticity.poisson_ratio,
+    );
+    print_displacements(test);
+    println!("formulation: {}", formulation_name(test.formulation));
+    print_axes::<M>();
+    if let (Some(angle), true) = (test.what.angle, M::ANISOTROPIC) {
+        println!(
+            "material angle {angle} degrees, from x to the rolling direction: pulled at {} \
+             degrees to the rolling direction",
+            pull_angle(angle)
+        );
+    }
+}
+
+/// The mechanical tests of a folder, in the order in which they are fitted.
+pub(super) fn print_several<M: Material>(group: &Group, tests: &[ReadTest], problems: &[Problem]) {
+    let description = group.description.as_deref().unwrap_or("folders with data");
+    println!("{}: {description}", group.folder);
+    if !group.skipped.is_empty() {
+        println!("skipped, no data: {}", group.skipped.join(", "));
+    }
+    let names = tests.iter().map(|t| t.what.name.chars().count());
+    let first = names.max().unwrap_or(0).max(15) + 1;
+    println!(
+        "\n{:<first$}{:<15}{:>14}{:>8}{:>9}{:>7}{:>10}{:>7}",
+        "mechanical test", "data", "material angle", "pull", "points", "steps", "E", "nu"
+    );
+    for (test, problem) in tests.iter().zip(problems) {
+        let source = &test.what.source;
+        let data = match source {
+            Source::Displacements(_) => "displacements",
+            _ => "strain",
+        };
+        let angle = test.what.angle;
+        let written = |angle: Option<f64>| angle.map_or("-".to_string(), |a| a.to_string());
+        let elasticity = source.elasticity();
+        println!(
+            "{:<first$}{data:<15}{:>14}{:>8}{:>9}{:>7}{:>10}{:>7}",
+            test.what.name,
+            written(angle),
+            written(angle.map(pull_angle)),
+            problem.strain().len(),
+            problem.strain().ntime(),
+            elasticity.youngs_modulus,
+            elasticity.poisson_ratio
+        );
+    }
+    println!(
+        "material angle: from x to the rolling direction; pull: from the rolling direction to y; \
+         in degrees\n"
+    );
+    for test in tests {
+        if let Source::Displacements(_) = &test.what.source {
+            print!("{}: ", test.what.name);
+            print_displacements(test);
+        }
+    }
+    match tests {
+        [_] => println!("one mechanical test"),
+        _ => println!("{} mechanical tests, fitted together", tests.len()),
+    }
+    println!("formulation: {}", formulation_name(tests[0].formulation));
+    print_axes::<M>();
+}
+
+/// `  ON A BOUND: Y0, n`, or nothing.
+pub(super) fn bounds_reached<M: Material>(bounds: Option<&Bounds<M>>, params: &M) -> String {
+    match bounds.map_or_else(Vec::new, |b| b.active(params)) {
+        active if active.is_empty() => String::new(),
+        active => format!("  ON A BOUND: {}", active.join(", ")),
+    }
+}
 
 /// Width of the first column.
-fn start_width<M: Law>() -> usize {
+fn start_width<M: Material>() -> usize {
     if M::NAMES.len() > 2 { 22 } else { 18 }
 }
 
-pub(super) fn print_header<M: Law>(truth: Option<M>) {
+pub(super) fn print_header<M: Material>(truth: Option<M>) {
     let error = if truth.is_some() { "error" } else { "" };
     let width = if truth.is_some() { 9 } else { 0 };
     let first = start_width::<M>();
     print!("\n{:<first$}", format!("start ({})", M::NAMES.join(", ")));
-    for (name, (column, _)) in M::NAMES.iter().zip(M::COLUMNS) {
+    for (name, (column, _)) in M::NAMES.iter().zip(M::columns()) {
         print!("{name:>column$}{error:>width$}");
     }
     println!(
@@ -31,7 +156,7 @@ pub(super) fn print_header<M: Law>(truth: Option<M>) {
     );
 }
 
-pub(super) fn print_row<M: Law>(
+pub(super) fn print_row<M: Material>(
     start: M,
     fit: &Fit<M>,
     truth: Option<M>,
@@ -42,14 +167,13 @@ pub(super) fn print_row<M: Law>(
     let first = start_width::<M>();
     print!("{:<first$}", start.join(", "));
     let (found, truth) = (fit.params.values(), truth.map(|t| t.values()));
-    for (i, (column, decimals)) in M::COLUMNS.iter().enumerate() {
+    for (i, (column, decimals)) in M::columns().iter().enumerate() {
         print!("{:>column$.decimals$}", found[i]);
         if let Some(truth) = &truth {
             let error = format!("{:+.2}%", (found[i] / truth[i] - 1.0) * 100.0);
             print!("{error:>9}");
         }
     }
-    let active = bounds.map_or_else(Vec::new, |b| b.active(&fit.params));
     println!(
         "{:>13.6}{:>7}{:>9}{:>11.3}{:>11.3}{}{}",
         fit.ssr,
@@ -58,11 +182,7 @@ pub(super) fn print_row<M: Law>(
         min,
         median,
         if fit.converged { "" } else { "  NOT CONVERGED" },
-        if active.is_empty() {
-            String::new()
-        } else {
-            format!("  ON A BOUND: {}", active.join(", "))
-        }
+        bounds_reached(bounds, &fit.params)
     );
 }
 
@@ -74,22 +194,28 @@ fn listed<M: Parameters>(params: M) -> String {
     pairs.join(", ")
 }
 
-pub(super) fn print_truth<M: Law>(truth: Truth) {
+pub(super) fn print_truth<M: Material>(truth: Truth) {
     let (law, values) = match truth {
-        Truth::Linear(params) => (LinearHardeningParams::TITLE, listed(params)),
-        Truth::Ludwik(params) => (LudwikParams::TITLE, listed(params)),
+        Truth::Linear(params) => (<LinearHardeningParams as Law>::TITLE, listed(params)),
+        Truth::Ludwik(params) => (<LudwikParams as Law>::TITLE, listed(params)),
     };
     println!("truth: {values} MPa");
-    if M::from_truth(truth).is_none() {
+    if M::ANISOTROPIC {
+        println!(
+            "NOTE: the data were made with von Mises and {law} hardening, of which {} is a \
+             general form: no errors are given",
+            M::TITLE
+        );
+    } else if M::from_truth(truth).is_none() {
         println!(
             "NOTE: the data were made with {law} hardening, and the fit is with {}: its \
              parameters have no true values here, so no errors are given",
-            M::TITLE
+            M::LAW
         );
     }
 }
 
-pub(super) fn print_source(raw: &Raw) {
+fn print_source(raw: &Raw) {
     let smoothing = match raw.method {
         Method::Gaussian {
             smoothing: Some(s),
@@ -136,7 +262,7 @@ pub(super) fn print_source(raw: &Raw) {
     }
 }
 
-pub(super) fn print_dropped(found: &FieldsFound) {
+fn print_dropped(found: &FieldsFound) {
     /// Positions to print.
     const MOST: usize = 20;
     let count = found.dropped.len();
@@ -164,7 +290,7 @@ pub(super) fn print_dropped(found: &FieldsFound) {
 }
 
 /// Nothing for data without the displacement out of the plane.
-pub(super) fn print_bending(found: &FieldsFound) {
+fn print_bending(found: &FieldsFound) {
     match &found.bending {
         Some(b) => println!(
             "bending removed, by a polynomial of order {} for W: at the surface up to {:.0}e-6, \
@@ -204,8 +330,14 @@ pub(super) fn print_noise(raw: &Raw, modes: &ModesFound, y0: Option<f64>, elasti
     }
 }
 
-/// How many point-steps `--unloading` is about.
-pub(super) fn print_unloading(count: UnloadingCount) {
+/// How many point-steps `--unloading` is about, one count for each mechanical test.
+pub(super) fn print_unloading(counts: &[UnloadingCount]) {
+    let sum = |of: fn(&UnloadingCount) -> usize| counts.iter().map(of).sum();
+    let count = UnloadingCount {
+        plastic: sum(|c| c.plastic),
+        unloading: sum(|c| c.unloading),
+        elastic_after_yield: sum(|c| c.elastic_after_yield),
+    };
     let part = |n: usize| 100.0 * n as f64 / count.plastic.max(1) as f64;
     println!(
         "\nelastic right after a plastic step: {} point-steps, {:.2}% of the {} plastic ones \

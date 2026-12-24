@@ -1,0 +1,85 @@
+# vfm_rust for Python
+
+The solver from NumPy arrays, without files: displacements to F, preparation, identification, stress.
+
+## Install
+
+It needs [Rust](https://rustup.rs) 1.89 or newer and Python 3.12 or newer. In your own uv project:
+
+```sh
+uv add numpy "vfm-rust @ /path/to/vfm_rust/python"
+```
+
+A build takes 2 to 3 minutes. uv repeats it when the Rust code has changed. A wheel for other machines (x86-64 Linux, Python 3.12 and later, with or without AVX-512) comes from `uvx maturin build --release` in this folder, in `../target/wheels`.
+
+## Example
+
+A made-up test: displacements, noise, the force of a known material, and the fit. With real data, `x`, `y`, `ux`, `uy` and `force` come from DIC and the machine.
+
+```python
+import numpy as np
+import vfm_rust as vfm
+
+# Reference coordinates in mm, [rows, columns]; NaN outside the specimen.
+x, y = np.meshgrid(np.arange(60) * 0.2, -np.arange(120) * 0.2)
+x[(x - 11.8) ** 2 + (y + 10) ** 2 < 9] = np.nan
+
+# Displacements in mm, [steps, rows, columns]. Step 0 is loaded already.
+time = np.linspace(0.05, 1, 30)[:, None, None]
+uy = time * (0.02 * y + 0.12 * np.tanh((y + 12) / 4) * (1 + 0.03 * x))
+ux = time * -0.012 * x
+
+material = vfm.Material("von-mises", "ludwik")  # Y = Y0 + K p^n
+truth = {"Y0": 174, "K": 504, "n": 0.51}
+
+# The force in N which balances the exact displacements of this material.
+exact = vfm.deformation(x, y, ux, uy, thickness=1.5)
+unloaded = exact.problem(np.zeros(30), youngs_modulus=200_000, poisson_ratio=0.3)
+force = unloaded.residuals(truth, material)
+
+rng = np.random.default_rng(1)
+noisy = [u + rng.normal(0, 0.0005, u.shape) for u in (ux, uy)]
+for smoothing in (1.5, 2.65, 4):
+    fields = vfm.deformation(x, y, *noisy, thickness=1.5, smoothing=smoothing)
+    problem = fields.problem(force, youngs_modulus=200_000, poisson_ratio=0.3)
+    start = {"Y0": 300, "K": 1000, "n": 0.6}
+    fit = vfm.identify(problem, material, start, lower=[10, 10, 0.05], upper=[2000, 10_000, 1])
+    print(f"{smoothing}: noise of F {fields.noise:.1e}, {fit}")
+```
+
+```text
+1.5: noise of F 2.5e-04, Fit(Y0=177.272076, K=463.448684, n=0.479498, ssr=1970.139091, converged, 8 evaluations, 0 field updates)
+2.65: noise of F 8.6e-05, Fit(Y0=173.243956, K=485.184820, n=0.494909, ssr=836.788343, converged, 18 evaluations, 0 field updates)
+4: noise of F 4.1e-05, Fit(Y0=173.178039, K=493.812298, n=0.501913, ssr=551.888961, converged, 15 evaluations, 0 field updates)
+```
+
+## The parts
+
+| | |
+|---|---|
+| `deformation(x, y, ux, uy, thickness=...)` | F, areas and noise. `method`, `smoothing`, `window`, `modes`, `bending`, `trim`, `ends` and the defaults are those of the command line |
+| `Deformation.problem(force, ...)` | prepares a test; `material_angle` for anisotropy |
+| `Problem.large_deformation(f, x, y, area, force, ...)`, `Problem.small_strain(strain, ...)` | the same from your own F or strain |
+| `Problem.set_fields(...)` | `"uniform"`, `"total"`, `"incremental"`, or your own virtual fields |
+| `identify(problems, material, start, ...)` | one or several tests; `lower`, `upper`, `update` |
+| `Problem.stress`, `.plastic_strain`, `.residuals`, `.jacobian` | at given parameters; the last two suit `scipy.optimize.least_squares` |
+| `Material(criterion, hardening)` | `"von-mises"`, `"hill48"`, `"yld2000-rolling"` or `"yld2000"`, each with `"linear"`, `"ludwik"`, `"swift"` or `"voce"`; flow curve, yield stress and r-value against angle |
+| `set_threads(n)` | for all calls; use 1 with many processes |
+
+`help(vfm_rust.identify)` and the others have the arguments with their units.
+
+- Arrays are `[step, row, column]`, F is `[..., 2, 2]` with `F[..., 0, 1]` = dx/dY, strain and stress are `[..., 3]` with 11, 22, 12 and tensor shear. The rest is in [`docs/conventions.md`](../docs/conventions.md).
+- **Give a start and bounds.** Unlike the command line, there are no default ones.
+- `identify` with several tests pulled at different angles: give each its `material_angle`, from x to the rolling direction, 90 degrees minus the angle between pull and rolling direction.
+- Wrong arguments raise `ValueError`, `TypeError` or `KeyError`; what the solver refuses raises `VfmError`, a `ValueError`.
+- The lock of Python is released while the solver runs. A `Problem` with sensitivity-based fields is changed by a fit, so use one for each thread.
+
+## Work on it
+
+```sh
+uv run --project python pytest python                             # from the root; builds first
+uv run --project python python/against_command_line.py            # the same parameters as the command line?
+cargo clippy --locked -p vfm_rust_python -- -D warnings
+```
+
+`cargo build` and `cargo test` in the root leave this crate out and need no Python.

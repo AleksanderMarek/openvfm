@@ -131,6 +131,14 @@ impl PackedStrain {
         self.grid_index.is_empty()
     }
 
+    /// Row and column of every valid point, in the order of
+    /// [`FastModel::plastic_strain`](super::FastModel::plastic_strain) and
+    /// [`StressHistory::at`].
+    pub fn points(&self) -> impl ExactSizeIterator<Item = (usize, usize)> + '_ {
+        let nx = self.shape.1;
+        self.grid_index.iter().map(move |&g| (g / nx, g % nx))
+    }
+
     pub fn ntime(&self) -> usize {
         self.ntime
     }

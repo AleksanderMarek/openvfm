@@ -14,6 +14,8 @@ pub(super) trait Law: Parameters {
     const TITLE: &'static str;
     const STARTS: &'static [Self];
     const BOUNDS: Option<Bounds<Self>>;
+    /// For Hill48 and Yld2000-2D, which always have some.
+    const ANISOTROPIC_BOUNDS: Bounds<Self>;
     /// Width and decimals of each parameter in the table.
     const COLUMNS: &'static [(usize, usize)];
     /// What a starting point must satisfy.
@@ -43,6 +45,13 @@ impl Law for LinearHardeningParams {
         },
     ];
     const BOUNDS: Option<Bounds<Self>> = None;
+    const ANISOTROPIC_BOUNDS: Bounds<Self> = Bounds {
+        lower: Self { y0: 10.0, h: 0.0 },
+        upper: Self {
+            y0: 2000.0,
+            h: 20_000.0,
+        },
+    };
     const COLUMNS: &'static [(usize, usize)] = &[(10, 4), (11, 3)];
     const RULE: &'static str = "Y0 > 0 and H >= 0";
 
@@ -76,10 +85,11 @@ impl Law for LudwikParams {
         ludwik(100.0, 200.0, 0.2),
         ludwik(210.0, 1600.0, 1.0),
     ];
-    const BOUNDS: Option<Bounds<Self>> = Some(Bounds {
+    const ANISOTROPIC_BOUNDS: Bounds<Self> = Bounds {
         lower: ludwik(10.0, 10.0, 0.05),
         upper: ludwik(2000.0, 10_000.0, 1.0),
-    });
+    };
+    const BOUNDS: Option<Bounds<Self>> = Some(Self::ANISOTROPIC_BOUNDS);
     const COLUMNS: &'static [(usize, usize)] = &[(10, 4), (11, 3), (9, 5)];
     const RULE: &'static str = "Y0 > 0, K > 0 and 0 < n <= 1";
 
@@ -114,10 +124,11 @@ impl Law for SwiftParams {
         swift(1500.0, 0.1, 0.5),
         swift(200.0, 0.001, 0.05),
     ];
-    const BOUNDS: Option<Bounds<Self>> = Some(Bounds {
+    const ANISOTROPIC_BOUNDS: Bounds<Self> = Bounds {
         lower: swift(10.0, 1e-6, 0.01),
         upper: swift(10_000.0, 1.0, 1.0),
-    });
+    };
+    const BOUNDS: Option<Bounds<Self>> = Some(Self::ANISOTROPIC_BOUNDS);
     const COLUMNS: &'static [(usize, usize)] = &[(11, 3), (11, 7), (9, 5)];
     const RULE: &'static str = "K > 0, e0 > 0 and 0 < n <= 1";
 
@@ -149,10 +160,11 @@ impl Law for VoceParams {
         voce(300.0, 350.0, 50.0),
         voce(100.0, 1000.0, 3.0),
     ];
-    const BOUNDS: Option<Bounds<Self>> = Some(Bounds {
+    const ANISOTROPIC_BOUNDS: Bounds<Self> = Bounds {
         lower: voce(10.0, 10.0, 0.01),
         upper: voce(2000.0, 10_000.0, 1000.0),
-    });
+    };
+    const BOUNDS: Option<Bounds<Self>> = Some(Self::ANISOTROPIC_BOUNDS);
     const COLUMNS: &'static [(usize, usize)] = &[(10, 4), (11, 3), (10, 4)];
     const RULE: &'static str = "Y0 > 0, Yinf >= Y0 and C > 0";
 
@@ -171,71 +183,4 @@ impl Law for VoceParams {
     fn from_truth(_: Truth) -> Option<Self> {
         None
     }
-}
-
-/// `what` names it in the message.
-fn parse_point<M: Law>(text: &str, what: &str) -> Result<M, String> {
-    let error = || {
-        format!(
-            "'{text}' is not {what} {} with {}",
-            M::NAMES.join(","),
-            M::RULE
-        )
-    };
-    let parts: Option<Vec<f64>> = text.split(',').map(|v| v.trim().parse().ok()).collect();
-    let parts = parts
-        .filter(|p| p.len() == M::NAMES.len())
-        .ok_or_else(error)?;
-    // Any valid point has a place for every value.
-    let mut values = M::STARTS[0].values();
-    values.as_mut().copy_from_slice(&parts);
-    let point = M::from_values(values);
-    if point.is_admissible() {
-        Ok(point)
-    } else {
-        Err(error())
-    }
-}
-
-type Points<M> = (Vec<M>, Option<Bounds<M>>);
-
-/// Starting points and bounds, the defaults of the law where none are given.
-pub(super) fn points<M: Law>(
-    starts: &[String],
-    lower: &Option<String>,
-    upper: &Option<String>,
-) -> Result<Points<M>, String> {
-    let starts = match starts {
-        [] => M::STARTS.to_vec(),
-        given => (given.iter())
-            .map(|text| parse_point(text, "a start point"))
-            .collect::<Result<_, _>>()?,
-    };
-    let bounds = match (lower, upper, M::BOUNDS) {
-        (None, None, default) => default,
-        (lower, upper, default) => {
-            let side = |text: &Option<String>, name: &str, default: Option<M>| match text {
-                Some(text) => parse_point(text, &format!("a bound {name}")),
-                None => default.ok_or(format!("{} hardening needs {name} too", M::TITLE)),
-            };
-            let bounds = Bounds {
-                lower: side(lower, "--lower", default.map(|b| b.lower))?,
-                upper: side(upper, "--upper", default.map(|b| b.upper))?,
-            };
-            let (low, high) = (bounds.lower.values(), bounds.upper.values());
-            if (low.as_ref().iter().zip(high.as_ref())).any(|(l, u)| l > u) {
-                return Err("--lower must not be above --upper".to_string());
-            }
-            Some(bounds)
-        }
-    };
-    Ok((starts, bounds))
-}
-
-pub(super) fn check_points<M: Law>(
-    starts: &[String],
-    lower: &Option<String>,
-    upper: &Option<String>,
-) -> Result<(), String> {
-    points::<M>(starts, lower, upper).map(|_| ())
 }

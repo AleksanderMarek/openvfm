@@ -1,0 +1,43 @@
+# The package for Python
+
+2026-12-24, issue 32. PyO3 0.30.1, rust-numpy 0.30.0, maturin 1.17, NumPy 2.5.5, on the 32-thread workstation. rust-numpy 0.30 accepts ndarray 0.15 to 0.17, so ndarray stays at 0.15.6.
+
+## The same parameters as the command line
+
+| Data | Compared | Result |
+|---|---|---|
+| `fe_ludwik`, `fe_ludwik_exact`, uniform and total fields, three starts each | parameters, SSR and evaluations in `fits.csv` | identical to the last bit, with each of AVX-512, AVX2 and portable forced by `VFM_BACKEND` |
+| stereo DIC, `data/fe_convergence/demonstrator_full/dic/noise1`, uniform and total fields, three starts each | the same, and F, areas and stress at every point | identical to the last bit |
+| `hill_dn`, pulls 45 and 30+45+60, total and uniform fields, best of 8 starts | `hill_fe -- fit`, as printed | same digits |
+| `yld2000_dn`, pulls 45 and 30+45+60, total fields, best of 8 starts | `yld2000_fe -- control`, stored values | 9.5e-7 relative at 45, identical at 30+45+60 |
+
+- The stereo data were run five ways: the defaults; quadratic with `--ends 8 --modes auto --bending remove:4`; Gaussian; by-edge of width 2.2 with bending kept; and the MATLAB window with a trim and small strain.
+- The starts for Yld2000-2D were computed again in Python, which may explain the difference of 9.5e-7; the tolerance of the fit is 1e-6.
+- `exact_linear`, `full_data`, `full_data_displacement`, the image datasets and `dn45` were not here. To compare all which are present: `uv run --project python python/against_command_line.py`. Its part for `dn45` was tried on `hill_dn/45_exact`.
+
+## Time added
+
+`uv run --project python python python/against_command_line.py --times fe_ludwik`, 4 threads, five runs of the command line and of Python in turn, 20 repeats in each, first start. **Rough: other work kept 25 to 30 threads busy.** Minimum / median in ms.
+
+| Step | Command line | Python |
+|---|---|---|
+| F and areas, from arrays in memory | 9.91 / 12.13 | 8.40 / 10.80 |
+| prepare | 14.56 / 25.79 | 6.92 / 8.79 |
+| fit, uniform | 59.96 / 67.31 | 61.08 / 67.01 |
+| fit, total | 138.53 / 158.67 | 149.22 / 171.68 |
+| F to NumPy | | 2.55 / 3.10 |
+| prepare from F in NumPy instead | | 9.44 / 11.54 |
+| stress to NumPy, with its computation | | 6.70 / 15.01 |
+
+- **The bindings add no time which shows above the noise of this machine.** Copying the displacements in is part of the 8.40 ms; a copy of both arrays in NumPy alone takes 2.0 ms. Taking F out and preparing from it costs about 5 ms more than staying inside.
+- A fit with total fields includes the virtual mesh here, which the command line lists apart (5.6 to 6.1 ms). A second fit of the same problem keeps it: 143.6 / 153.2 ms, against 143.8 / 161.8 and 148.2 / 155.7 for the command line just before.
+- One evaluation with residuals and Jacobian takes 3.4 / 3.7 ms. A call which only reports wrong parameters takes 3 / 9 µs, the cost of the way to the threads and back.
+- The command line may prepare more slowly because its memory is fresh; this was not looked into.
+
+## The wheel
+
+One file for x86-64 Linux (glibc 2.35, that of the building machine) and Python 3.12 and later: 5.7 MB, 19 MB unpacked. It has all three kernels and picks one at run time. A build takes 2.2 to 2.7 minutes, and so does every change of the solver: the interface compiles the kernels for all 24 combinations of criterion, exponent and hardening law.
+
+## Panics
+
+A panic in Rust reaches Python through PyO3 as `PanicException`, which `except Exception` does not catch. The package turns it into a `RuntimeError` with its message; tried with `VFM_BACKEND=foo`. Rust still prints the message to standard error.
