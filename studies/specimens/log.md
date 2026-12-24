@@ -2,9 +2,9 @@
 
 Issue #54: does one test of another shape determine the yield surface of a DC04-like Yld2000-2D material better than one deep-notched test, or as well as three? The issue is the specification, except where the user decided otherwise since, see below. Shapes: [specimen-shapes.md](specimen-shapes.md). Measures: "Hill48 fitted to a Yld2000-2D material" in [`../anisotropy_fe/log.md`](../anisotropy_fe/log.md).
 
-## State, 2026-12-24: done except for the gallery
+## State, 2026-12-24: done
 
-FE, checks, noise and fits are finished; nothing runs. Data and stored tables (31 GB with the files of CalculiX) are in `data/shapes` of the main checkout, fits in `data/shapes/fits`. The gallery and images (#54) are not started. The sections below: decisions, expectations as committed before the first fit, how to run, results.
+FE, checks, noise and fits are finished; nothing runs. Data and stored tables (31 GB with the files of CalculiX) are in `data/shapes` of the main checkout, fits in `data/shapes/fits`. The [gallery](gallery.md) shows strain and stress states of every shape at 45 degrees, from FE and after DIC on virtual images; see "Gallery" below. The sections below: decisions, expectations as committed before the first fit, how to run, results.
 
 ### Decisions of the user, 2026-12-24
 
@@ -168,7 +168,7 @@ Of 8 starts; `tables.py --seeds` lists every fit.
 - **For deep-notched and the spline notch that is formal**: all 8 starts stop at the same end, with parameters equal within 0.5%, and 3000 evaluations instead of 500 leave them there (checked for deep-notched, exact and one repeat). The fields go on asking for steps above 1e-6. This differs from stereo DIC on the low region (`anisotropy_fe`), where the ends were far apart.
 - **For the hourglass, the D and `compliant` it is real**: starts end in different places. The D has ends on the bounds of a3 or a6 with an equibiaxial error of 10 to 30%.
 - **The residual does not tell which end is right.** With total fields it depends on the parameters at which fields and scales were computed last. In 30+45+60 of the D, repeat 1, five starts stop at one set of parameters (stress 1.03%, r 0.021, equibiaxial 2.2%) with residuals of 0.17 and 0.52, and the table has the only start which converged, on a bound, with 0.084 and an equibiaxial error of 10%. The choice of converged before unconverged and then the smallest residual is that of the protocol and was kept.
-- `compliant` from displacements ends on bounds with r off by 0.6 to 3. The cause was not studied; its slots end in radii of 0.9 mm, 2.5 points at its pitch of 0.357 mm.
+- `compliant` from displacements ends on bounds with r off by 0.6 to 3. A likely cause was found with the gallery: the local fit reaches across the slanted slots, see "Gallery". Whether the fits recover without that was not tried.
 
 ### Inside and outside the stress states of the test
 
@@ -184,6 +184,20 @@ Stress error in %, as defined for #44, 8 rows removed; medians with noise.
 | compliant | 44; 53 | 3.12; 2.86 | 8.96; 16.29 |
 
 For hourglass, spline notch and perforated cross the error inside is about as large as outside. So they misjudge states which they do see: biased strain, not missing states.
+
+### Gallery
+
+[gallery.md](gallery.md), by `gallery.py` with the general tool `scripts/stress_states`. Stereo images with `--realistic`, noise 0.41 0.0385, vibration 0.02, one seed, all 50 load steps, in the approved picture of each shape; the FE at 45 degrees was run again for `job.dat` (same displacements within 2e-9 mm).
+
+- **DIC is about equally good on all shapes**: 0.010 to 0.011 pixels RMS inside and 0.013 to 0.017 at edges, less the mean of each image. Two points of the spline notch, in its thin tips, are lost; none in the struts of `compliant`.
+- **The strain fit, not DIC, moves stress states far.** With exact displacements 5% of the points are off by more than 2% (deep-notched) to 50% (`compliant`) of the flow stress; DIC adds little to that. The median is mostly noise of DIC: 1.4 to 3.8%, and 6.8% for `compliant`.
+- **The largest strain is cut** by 5% (deep-notched), 18 to 25% (hourglass, D, spline notch) and 39% (perforated cross), equally with exact displacements.
+- **In `compliant` the window of the local fit reaches across the slanted slots**: 8 points to each side, slots 7 to 11 points wide. So the fit mixes the displacements of both sides and makes strips of false strain, up to 0.21 plastic strain where FE has 0.007. Without the points beyond the slot the fit gives 0.008. The strips do 6% of all plastic work after DIC and 30% of that in compression. No other shape has slots narrower than the window. This is a property of `src/strain/local_fit.rs`, for any specimen with slots.
+- Time: 3.5 to 5 minutes for images and DIC of one shape on 8 to 14 threads, 40 s for all figures.
+
+```sh
+uv run --project scripts/stress_states --with gmsh --with scipy studies/specimens/gallery.py data/shapes --threads 14
+```
 
 ### Expectations against results
 

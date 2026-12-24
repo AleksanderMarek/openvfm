@@ -1,6 +1,6 @@
 # Specimens for FE: outlines, regions, meshes
 
-2026-12-24, issue #46. The user approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). The user approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
+2026-12-24, issue #46. The user approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). The user approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). What each shape shows, in pictures: [gallery.md](gallery.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
 
 ![All shapes at one scale](figures/overview.png)
 
@@ -142,4 +142,4 @@ Von Mises with Ludwik hardening, coarse meshes (2200 to 5000 elements), 15 steps
 
 ## Not done
 
-Solids for the tight radii, buckling, images.
+Solids for the tight radii, buckling.
