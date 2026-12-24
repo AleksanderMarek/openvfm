@@ -1,7 +1,8 @@
-//! The command line on raw displacements.
+//! The command line on raw displacements in a folder. Named datasets are in
+//! `tests/published`.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 const E: f64 = 200_000.0;
@@ -389,81 +390,6 @@ fn every_treatment_of_unloading_is_accepted_and_counts() {
     }
 }
 
-/// Values of `examples/dic_study.rs` and `tests/displacement.rs`, in
-/// `docs/perf-log.md`, with the E and method they were made with. Without the data
-/// there is nothing to check.
-#[test]
-fn named_displacements_give_the_documented_parameters() {
-    const OLD_E: [&str; 2] = ["--youngs-modulus", "205000"];
-    const GAUSSIAN: [&str; 2] = ["--method", "gaussian"];
-    let cases: [(&[&str], f64, f64); 8] = [
-        (
-            &["full_data_displacement", "--window", "matlab"],
-            210.53,
-            1527.7,
-        ),
-        (&["image_clean", "--window", "matlab"], 210.68, 1522.0),
-        (&["image_clean"], 210.73, 1518.4),
-        (&["image_noise1pc"], 211.38, 1512.8),
-        (&["image_clean", "--trim", "none"], 214.21, 1416.6),
-        (
-            &[
-                "image_clean",
-                "--method",
-                "linear",
-                "--smoothing",
-                "2.7",
-                "--modes",
-                "auto",
-                "--youngs-modulus",
-                "200500",
-            ],
-            209.47,
-            1585.2,
-        ),
-        (&["image_clean", "--formulation", "small"], 210.80, 1274.3),
-        (
-            &[
-                "image_clean",
-                "--formulation",
-                "small",
-                "--fields",
-                "incremental",
-            ],
-            207.72,
-            1384.9,
-        ),
-    ];
-    for (args, y0, h) in cases {
-        if !has_data(args[0]) {
-            continue;
-        }
-        let mut args = args.to_vec();
-        // `--window` implies the Gaussian already.
-        if !args.contains(&"--method") && !args.contains(&"--window") {
-            args.extend(GAUSSIAN);
-        }
-        if !args.contains(&"--youngs-modulus") {
-            args.extend(OLD_E);
-        }
-        let found = fit(&args);
-        assert!(
-            (found.0 - y0).abs() < 0.05 && (found.1 - h).abs() < 0.5,
-            "{args:?}: {found:?}"
-        );
-    }
-}
-
-fn has_data(name: &str) -> bool {
-    let data = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("data")
-        .join(name);
-    if !data.is_dir() {
-        eprintln!("skipped: no data/{name}");
-    }
-    data.is_dir()
-}
-
 #[test]
 fn the_default_method_is_the_linear_fit_with_all_modes() {
     let folder = Folder::new("defaults");
@@ -500,36 +426,6 @@ fn the_default_method_is_the_linear_fit_with_all_modes() {
     // A width alone does not.
     let text = printed(&["--smoothing", "3"]);
     assert!(text.contains("local linear fit, sigma 3"), "{text}");
-}
-
-/// The "New defaults" table of `docs/perf-log.md`. Fifty load steps, so that all
-/// modes differs from the automatic choice.
-#[test]
-fn image_data_use_the_new_defaults() {
-    if has_data("image_clean") {
-        let text = output(&["image_clean", "--start", "210,1600"]);
-        for expected in [
-            "E = 200500, nu = 0.3",
-            "local linear fit, sigma 2.65",
-            "modes in time kept: 50 of 50",
-            "suggested --smoothing",
-        ] {
-            assert!(text.contains(expected), "{expected}: {text}");
-        }
-    }
-    for (name, y0, h) in [
-        ("image_clean", 209.55, 1584.0),
-        ("full_data", 211.30, 1491.6),
-    ] {
-        if !has_data(name) {
-            continue;
-        }
-        let found = fit(&[name]);
-        assert!(
-            (found.0 - y0).abs() < 0.05 && (found.1 - h).abs() < 0.5,
-            "{name}: {found:?}"
-        );
-    }
 }
 
 /// The numbers of the row of the start `start`, without errors against truth, and the row.
@@ -669,54 +565,6 @@ fn starts_and_bounds_follow_the_law() {
             stderr.contains(expected) && !stderr.contains("panicked"),
             "{stderr}"
         );
-    }
-}
-
-/// Without the data there is nothing to check.
-#[test]
-fn truth_of_another_law_is_shown_but_not_compared_with() {
-    let cases = [
-        (
-            "exact_linear",
-            "ludwik",
-            "made with linear hardening, and the fit is with Ludwik",
-        ),
-        (
-            "fe_ludwik_exact",
-            "linear",
-            "made with Ludwik hardening, and the fit is with linear",
-        ),
-        (
-            "fe_ludwik",
-            "swift",
-            "made with Ludwik hardening, and the fit is with Swift",
-        ),
-    ];
-    for (name, law, expected) in cases {
-        if !has_data(name) {
-            continue;
-        }
-        let text = output(&[name, "--hardening", law]);
-        assert!(
-            text.contains("\ntruth: ") && text.contains(expected),
-            "{text}"
-        );
-        let header = text.lines().find(|l| l.starts_with("start (")).unwrap();
-        assert!(!header.contains("error"), "{header}");
-    }
-    if has_data("fe_ludwik_exact") {
-        let text = output(&["fe_ludwik_exact", "--hardening", "ludwik"]);
-        assert!(
-            text.contains("truth: Y0 = 174, K = 504, n = 0.51 MPa"),
-            "{text}"
-        );
-        assert!(!text.contains("NOTE"), "{text}");
-        let (found, line) = row(&text, "300, 1000, 0.6");
-        assert!(
-            (found[0] - 174.245).abs() < 0.01 && (found[1] - 515.62).abs() < 0.1,
-            "{line}"
-        );
-        assert!(line.contains("+0.14%"), "{line}");
     }
 }
 
