@@ -7,7 +7,7 @@
 //! cargo run --release --example yld2000_fe -- check
 //! cargo run --release --example yld2000_fe -- control [ROUTE] [GROUP...]
 //! cargo run --release --example yld2000_fe -- fit [FIELDS] [ROUTE] [GROUP...]
-//! cargo run --release --example yld2000_fe -- regions [FIELDS] [ROUTE]
+//! cargo run --release --example yld2000_fe -- regions [yld2000] [FIELDS] [ROUTE]
 //! cargo run --release --example yld2000_fe -- compare [FIELDS] [ROUTE]
 //! ```
 //!
@@ -16,7 +16,7 @@
 //!   sensitivity fields of an isotropic material, never updated. ROUTE is `exact` (F of the
 //!   FE model, default) or `linear` (displacements through the default local fit). GROUP
 //!   is one pull or several, as `30+45+60`.
-//! - `regions` gives the errors of stored fits inside and outside the stress states of each
+//! - `regions` gives the errors of stored fits (Hill48, or the control) inside and outside the stress states of each
 //!   test, `compare` their pattern over the angles beside the real tests ([`REAL`]).
 //!
 //! `YLD2000_DN` is the folder of the data, `data/yld2000_dn` by default. Fits are stored in
@@ -498,14 +498,18 @@ fn stored(model: &str, fields: Fields, route: Route, group: &str) -> Result<Path
     )))
 }
 
-fn read_fit(fields: Fields, route: Route, group: &str) -> Result<Material, Failure> {
-    let path = stored("hill", fields, route, group)?;
+fn read_fit(model: &str, fields: Fields, route: Route, group: &str) -> Result<Material, Failure> {
+    let path = stored(model, fields, route, group)?;
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("{}: {e}. Run `fit` first", path.display()))?;
     let values: Vec<f64> = (text.trim().split(','))
         .map(str::parse)
         .collect::<Result<_, _>>()?;
-    let values: [f64; 6] = values.try_into().map_err(|_| "six values expected")?;
+    if model == "yld2000" {
+        let values = values.try_into().map_err(|_| "ten values expected")?;
+        return Yld::from_values(values).describe();
+    }
+    let values = values.try_into().map_err(|_| "six values expected")?;
     Hill::from_values(values).describe()
 }
 
@@ -714,7 +718,7 @@ fn size(region: &Region) -> f64 {
     100.0 * (0..CELLS).map(area).sum::<f64>() / std::f64::consts::PI
 }
 
-fn regions(fields: Fields, route: Route) -> Result<(), Failure> {
+fn regions(model: &str, fields: Fields, route: Route) -> Result<(), Failure> {
     let truth = TRUTH.describe()?;
     let true_levels = levels(&truth, &truth);
     // Stress differences in % at equal plastic work, and of the direction of flow in degrees.
@@ -784,7 +788,7 @@ fn regions(fields: Fields, route: Route) -> Result<(), Failure> {
         };
         let theta = quantiles(&|i| map[i].iter().sum());
         let phi = quantiles(&|j| map.iter().map(|row| row[j]).sum());
-        let material = read_fit(fields, route, &name)?;
+        let material = read_fit(model, fields, route, &name)?;
         let [a, b] = [&inside, &outside].map(|r| mean_over(r, |s| stress(&material, &truth, s)));
         let [c, d] = [&inside, &outside].map(|r| mean_over(r, |s| flow(&material, &truth, s)));
         println!(
@@ -846,7 +850,7 @@ fn compare(fields: Fields, route: Route) -> Result<(), Failure> {
     let mut r = [[0.0; 3]; 3];
     let mut stress = [[0.0; 3]; 3];
     for (i, pull) in ["30", "45", "60"].iter().enumerate() {
-        let material = read_fit(fields, route, pull)?;
+        let material = read_fit("hill", fields, route, pull)?;
         r[i] = AXES.map(|a| material.lankford(a));
         stress[i] = AXES.map(|a| material.tension(a, 0.002));
     }
@@ -902,10 +906,12 @@ fn compare(fields: Fields, route: Route) -> Result<(), Failure> {
 fn main() -> Result<(), Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut fields, mut route, mut groups) = (Fields::Total, Route::Exact, Vec::new());
+    let mut model = "hill";
     for arg in args.iter().skip(1) {
         match arg.as_str() {
             "total" => fields = Fields::Total,
             "fixed" => fields = Fields::Fixed,
+            "yld2000" => model = "yld2000",
             "exact" => route = Route::Exact,
             "linear" => route = Route::Linear,
             group if group.split('+').all(|p| PULLS.contains(&p)) => groups.push(group.into()),
@@ -938,7 +944,7 @@ fn main() -> Result<(), Failure> {
             let starts: Vec<_> = (0..STARTS).map(|_| random.hill()).collect();
             fit("hill", fields, route, &groups, &bounds, &starts)
         }
-        Some("regions") => regions(fields, route),
+        Some("regions") => regions(model, fields, route),
         Some("compare") => compare(fields, route),
         _ => Err(
             "use check, control, fit, regions or compare; see the top of examples/yld2000_fe.rs"
