@@ -7,7 +7,7 @@ use ndarray::Array2;
 
 use vfm_rust::bending::{Bending, BendingFound};
 use vfm_rust::constitutive::hardening::{
-    Hardening, LinearHardening, LudwikHardening, SwiftHardening,
+    Hardening, LinearHardening, LudwikHardening, SwiftHardening, VoceHardening,
 };
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{
@@ -22,7 +22,7 @@ use vfm_rust::displacement::{
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, LinearHardeningParams, LmOptions, LudwikParams,
     PackedStrain, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
-    StressHistory, SwiftParams, Unloading, UnloadingCount, UpdateRule, identify_tests,
+    StressHistory, SwiftParams, Unloading, UnloadingCount, UpdateRule, VoceParams, identify_tests,
     identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics;
@@ -39,7 +39,7 @@ use vfm_rust::{Force, GradientSeries, StrainInput, TimeSeries, VirtualGradient};
 
 const USAGE: &str = "\
 Identify Y0 and H of a von Mises material with linear hardening, or the parameters
-of Ludwik or Swift hardening.
+of Ludwik, Swift or Voce hardening.
 
 Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
 
@@ -53,18 +53,22 @@ A FOLDER with strain/ instead of Ux/ and Uy/ holds prepared strain: X.csv, Y.csv
 area.csv (with the thickness in it), FGlob.csv, strain/{c11,c22,c12}/<step>.csv and,
 for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
 
-  --hardening LAW linear, Y = Y0 + H p; ludwik, Y = Y0 + K p^n; or swift,
-                  Y = K (e0 + p)^n, with p the equivalent plastic strain. If the
-                  dataset was made with another law, there are no errors against
-                  truth [default: linear, whatever the dataset]
+  --hardening LAW linear, Y = Y0 + H p; ludwik, Y = Y0 + K p^n; swift,
+                  Y = K (e0 + p)^n; or voce, Y = Yinf - (Yinf - Y0) exp(-C p), with
+                  p the equivalent plastic strain. C has no unit. If the dataset was
+                  made with another law, there are no errors against truth
+                  [default: linear, whatever the dataset]
   --start Y0,H    starting point, stresses in MPa; repeat for several. Y0,K,n for
-                  ludwik and K,e0,n for swift [default: 210,1600  120,500
-                  350,4000 for linear; 300,1000,0.6  100,200,0.2  210,1600,1 for
-                  ludwik; 500,0.01,0.2  1500,0.1,0.5  200,0.001,0.05 for swift]
+                  ludwik, K,e0,n for swift and Y0,Yinf,C for voce, with
+                  Yinf >= Y0 [default: 210,1600  120,500  350,4000 for linear;
+                  300,1000,0.6  100,200,0.2  210,1600,1 for ludwik;
+                  500,0.01,0.2  1500,0.1,0.5  200,0.001,0.05 for swift;
+                  200,400,10  300,350,50  100,1000,3 for voce]
   --lower Y0,H, --upper Y0,H
                   bounds, with the parameters in the same order; what ends on one is
                   marked [default: none for linear; 10,10,0.05 and 2000,10000,1 for
-                  ludwik; 10,1e-6,0.01 and 10000,1,1 for swift]
+                  ludwik; 10,1e-6,0.01 and 10000,1,1 for swift; 10,10,0.01 and
+                  2000,10000,1000 for voce]
   --formulation F small (strain) or large (deformation gradient)
                   [default: large for displacements and datasets with F,
                   else small]
@@ -271,6 +275,41 @@ impl Law for SwiftParams {
     }
 }
 
+const fn voce(y0: f64, y_inf: f64, c: f64) -> VoceParams {
+    VoceParams { y0, y_inf, c }
+}
+
+impl Law for VoceParams {
+    const TITLE: &'static str = "Voce";
+    const STARTS: &'static [Self] = &[
+        voce(200.0, 400.0, 10.0),
+        voce(300.0, 350.0, 50.0),
+        voce(100.0, 1000.0, 3.0),
+    ];
+    const BOUNDS: Option<Bounds<Self>> = Some(Bounds {
+        lower: voce(10.0, 10.0, 0.01),
+        upper: voce(2000.0, 10_000.0, 1000.0),
+    });
+    const COLUMNS: &'static [(usize, usize)] = &[(10, 4), (11, 3), (10, 4)];
+    const RULE: &'static str = "Y0 > 0, Yinf >= Y0 and C > 0";
+
+    fn initial_yield_stress(&self) -> f64 {
+        self.y0
+    }
+
+    fn scalar(&self) -> Box<dyn Hardening> {
+        Box::new(VoceHardening {
+            yield_stress_0: self.y0,
+            yield_stress_inf: self.y_inf,
+            c: self.c,
+        })
+    }
+
+    fn from_truth(_: Truth) -> Option<Self> {
+        None
+    }
+}
+
 /// The choice of `--hardening`.
 #[derive(Clone, Copy, Default)]
 enum LawName {
@@ -278,6 +317,7 @@ enum LawName {
     Linear,
     Ludwik,
     Swift,
+    Voce,
 }
 
 /// What to identify from, with everything needed to read it.
@@ -599,6 +639,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
         LawName::Linear => check_points::<LinearHardeningParams>(&starts, &lower, &upper)?,
         LawName::Ludwik => check_points::<LudwikParams>(&starts, &lower, &upper)?,
         LawName::Swift => check_points::<SwiftParams>(&starts, &lower, &upper)?,
+        LawName::Voce => check_points::<VoceParams>(&starts, &lower, &upper)?,
     }
     Ok(Some(Options {
         source: data.source()?,
@@ -802,8 +843,9 @@ fn parse_law(text: &str) -> Result<LawName, String> {
         "linear" => Ok(LawName::Linear),
         "ludwik" => Ok(LawName::Ludwik),
         "swift" => Ok(LawName::Swift),
+        "voce" => Ok(LawName::Voce),
         _ => Err(format!(
-            "unknown hardening law '{text}': use linear, ludwik or swift"
+            "unknown hardening law '{text}': use linear, ludwik, swift or voce"
         )),
     }
 }
@@ -1331,6 +1373,7 @@ fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         LawName::Linear => run_law::<LinearHardeningParams>(options),
         LawName::Ludwik => run_law::<LudwikParams>(options),
         LawName::Swift => run_law::<SwiftParams>(options),
+        LawName::Voce => run_law::<VoceParams>(options),
     }
 }
 

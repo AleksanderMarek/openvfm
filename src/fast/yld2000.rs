@@ -51,9 +51,11 @@ use super::hardening::{End, LawVectors, MAX_LAW, TINY};
 use super::hill::Law;
 use super::kernel::{Material, MaterialVectors, SQRT_3};
 use super::layout::NC;
-use super::parameters::HardeningParameters;
+use super::parameters::{Bounds, HardeningParameters};
 use super::simd::{Portable, Simd};
-use super::{Elasticity, FastError, LinearHardeningParams, LudwikParams, Parameters, SwiftParams};
+use super::{
+    Elasticity, FastError, LinearHardeningParams, LudwikParams, Parameters, SwiftParams, VoceParams,
+};
 use crate::constitutive::yld2000::{Yld2000, return_to_yield_surface};
 
 /// Iterations before the scalar reference takes over.
@@ -1041,6 +1043,12 @@ yld2000_law!(LudwikParams, 3, [y0 "Y0", k "K", n "n"], |s, c| Self {
     n: s.n,
 });
 
+yld2000_law!(VoceParams, 3, [y0 "Y0", y_inf "Yinf", c "C"], |s, factor| Self {
+    y0: factor * s.y0,
+    y_inf: factor * s.y_inf,
+    c: factor * s.c,
+});
+
 impl<L: Yld2000Law, const A: usize> Yld2000Params<L, A> {
     /// The yield criterion, for yield stresses and r-values against angle.
     pub fn criterion(&self) -> Result<Yld2000, FastError> {
@@ -1144,6 +1152,14 @@ impl<L: Yld2000Law, const A: usize> Parameters for Yld2000Params<L, A> {
         index < L::COUNT && <L as HardeningParameters>::may_vanish(index)
     }
 
+    fn bent_step(&self, trial: Self, bounds: Option<&Bounds<Self>>) -> Self {
+        let bounds = bounds.map(|b| b.map(|m| m.hardening));
+        Self {
+            hardening: self.hardening.bent_step(trial.hardening, bounds.as_ref()),
+            ..trial
+        }
+    }
+
     fn repaired(self) -> Self {
         Self {
             hardening: self.hardening.repaired(),
@@ -1196,6 +1212,14 @@ impl<L: Yld2000Law, const A: usize> Parameters for Yld2000Rolling<L, A> {
 
     fn may_vanish(index: usize) -> bool {
         index < L::COUNT && <L as HardeningParameters>::may_vanish(index)
+    }
+
+    fn bent_step(&self, trial: Self, bounds: Option<&Bounds<Self>>) -> Self {
+        let bounds = bounds.map(|b| b.map(|m| m.hardening));
+        Self {
+            hardening: self.hardening.bent_step(trial.hardening, bounds.as_ref()),
+            ..trial
+        }
     }
 
     /// If the condition has no solution with a positive `α1`, moves `α3` towards `α4` and

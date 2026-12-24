@@ -5,7 +5,7 @@
 //! increment `x` itself, or for Ludwik `P^n`, in which the infinite slope of the law
 //! at zero plastic strain disappears.
 //!
-//! All laws must be concave and increasing in plastic strain, on which the
+//! All laws must be concave and nowhere decreasing in plastic strain, on which the
 //! convergence of the Newton iteration rests (see [`super::hill`]).
 //!
 //! # Few powers
@@ -13,6 +13,8 @@
 //! base point, and near it use the Taylor series
 //! `w (1 + u)^r = w (1 + r u (1 + (r - 1)/2 u (1 + (r - 2)/3 u)))`. A prediction with
 //! the state before the step as base, which costs no power, usually leaves one.
+//!
+//! The exponential of Voce is treated in the same way, with its own series.
 
 use super::simd::Simd;
 
@@ -43,16 +45,17 @@ pub struct End<S> {
     pub q: S,
     /// Hardening modulus `dY/dp`.
     pub slope: S,
-    /// Logarithm of the base of the power, for laws which have one.
-    pub ln: S,
+    /// For [`LawVectors::gradient`]: the logarithm of the base of the power, or the
+    /// exponential of Voce.
+    pub extra: S,
 }
 
-/// A power `w = b^r`, where `b` moves with `v`.
+/// A power `w = b^r`, where `b` moves with `v`, or the exponential of Voce.
 #[derive(Clone, Copy)]
 pub struct Base<S> {
     pub v: S,
     w: S,
-    /// `1 / b`
+    /// `1 / b`, or the rate of the exponential: what `d` is multiplied with for the series.
     pub inverse: S,
     ln: S,
 }
@@ -110,6 +113,7 @@ impl<S: Simd> Exponent<S> {
 ///
 /// Laws without a power leave [`Base`] at zero, and are exact at any distance.
 pub trait LawVectors<S: Simd>: Copy {
+    /// Whether the law has a power or an exponential, of which there is a series.
     const POWER: bool;
     /// Largest distance from the base, relative to it, at which the series is as good
     /// as the power itself.
@@ -191,7 +195,7 @@ impl<S: Simd> LawVectors<S> for LinearVectors<S> {
             p: p + x,
             q,
             slope: dq,
-            ln: base.ln,
+            extra: base.ln,
         }
     }
 
@@ -275,13 +279,13 @@ impl<S: Simd> LawVectors<S> for SwiftVectors<S> {
             p: p + x,
             q,
             slope: dq,
-            ln: self.n.ln(base, d),
+            extra: self.n.ln(base, d),
         }
     }
 
     #[inline(always)]
     fn gradient(&self, end: &End<S>) -> [S; MAX_LAW] {
-        [end.q * self.inv_k, end.slope, end.q * end.ln]
+        [end.q * self.inv_k, end.slope, end.q * end.extra]
     }
 }
 
@@ -367,7 +371,7 @@ impl<S: Simd> LawVectors<S> for LudwikVectors<S> {
             p: total,
             q: self.k.mul_add(base.v + d, self.y0),
             slope: self.k * dx.max(self.tiny).recip(),
-            ln: self.m.ln(base, d),
+            extra: self.m.ln(base, d),
         }
     }
 
@@ -375,6 +379,111 @@ impl<S: Simd> LawVectors<S> for LudwikVectors<S> {
     fn gradient(&self, end: &End<S>) -> [S; MAX_LAW] {
         let v = (end.q - self.y0) * self.inv_k;
         // ln P = ln v / n
-        [S::splat(1.0), v, self.k * v * self.m.r * end.ln]
+        [S::splat(1.0), v, self.k * v * self.m.r * end.extra]
+    }
+}
+
+/// `Y = yinf - (yinf - y0) exp(-c p)`. The base holds the exponential, without the factor
+/// `yinf - y0`, which may be zero.
+#[derive(Clone, Copy)]
+pub struct VoceVectors<S> {
+    y_inf: S,
+    c: S,
+    minus_c: S,
+    /// `yinf - y0`, its inverse or zero, and the largest slope.
+    rise: S,
+    inv_rise: S,
+    steepest: S,
+}
+
+impl<S: Simd> VoceVectors<S> {
+    #[inline(always)]
+    pub fn new(y0: f64, y_inf: f64, c: f64) -> Self {
+        let rise = y_inf - y0;
+        let inv_rise = if rise > 0.0 { 1.0 / rise } else { 0.0 };
+        Self {
+            y_inf: S::splat(y_inf),
+            c: S::splat(c),
+            minus_c: S::splat(-c),
+            rise: S::splat(rise),
+            inv_rise: S::splat(inv_rise),
+            steepest: S::splat(rise * c),
+        }
+    }
+
+    /// The exponential at a distance `d` from the base, and the one which belongs to the
+    /// slope, a term shorter so that it is the derivative of the first.
+    #[inline(always)]
+    fn series(&self, base: &Base<S>, d: S) -> (S, S) {
+        let one = S::splat(1.0);
+        let u = self.minus_c * d;
+        let cubic = S::splat(1.0 / 6.0).mul_add(u, S::splat(0.5));
+        let cubic = cubic.mul_add(u, one).mul_add(u, one);
+        let u2 = u * u;
+        let quartic = (S::splat(1.0 / 24.0) * u2).mul_add(u2, cubic);
+        (base.w * quartic, base.w * cubic)
+    }
+}
+
+impl<S: Simd> LawVectors<S> for VoceVectors<S> {
+    const POWER: bool = true;
+    // Leaves 1e-12 of `yinf - y0`, and 4e-10 of the slope.
+    const NEAR: f64 = 1e-2;
+    const BRACKET: bool = false;
+
+    #[inline(always)]
+    fn start(&self, _p: S, q: S) -> Base<S> {
+        let zero = S::splat(0.0);
+        Base {
+            v: zero,
+            w: (self.y_inf - q) * self.inv_rise,
+            inverse: self.c,
+            ln: zero,
+        }
+    }
+
+    #[inline(always)]
+    fn base(&self, v: S, p: S) -> Base<S> {
+        Base {
+            v,
+            w: (self.minus_c * (p + v)).exp(),
+            inverse: self.c,
+            ln: S::splat(0.0),
+        }
+    }
+
+    #[inline(always)]
+    fn path(&self, base: &Base<S>, d: S, _p: S) -> Path<S> {
+        let (value, slope) = self.series(base, d);
+        Path {
+            x: base.v + d,
+            dx: S::splat(1.0),
+            q: self.rise.neg_mul_add(value, self.y_inf),
+            dq: self.steepest * slope,
+        }
+    }
+
+    #[inline(always)]
+    fn variable(&self, total: S) -> S {
+        total
+    }
+
+    #[inline(always)]
+    fn end(&self, base: &Base<S>, d: S, p: S) -> End<S> {
+        let (value, slope) = self.series(base, d);
+        let x = base.v + d;
+        End {
+            x,
+            p: p + x,
+            q: self.rise.neg_mul_add(value, self.y_inf),
+            slope: self.steepest * slope,
+            extra: value,
+        }
+    }
+
+    #[inline(always)]
+    fn gradient(&self, end: &End<S>) -> [S; MAX_LAW] {
+        let w = end.extra;
+        [w, S::splat(1.0) - w, self.rise * end.p * w]
     }
 }

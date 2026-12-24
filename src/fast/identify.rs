@@ -563,7 +563,7 @@ fn trial_point<M: Parameters>(
             };
             *v = (*v + length * step[i]).max(floor);
         }
-        let mut trial = M::from_values(values);
+        let mut trial = params.bent_step(M::from_values(values), bounds);
         if let Some(bounds) = bounds {
             trial = bounds.clamp(trial);
         }
