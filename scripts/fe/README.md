@@ -20,7 +20,7 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 - `shapes.py`, `outline.py`: specimens with other outlines, see [below](#other-outlines).
 - `regions.py`: where a specimen deforms, how far its region moves, and what the camera sees at the start and the end.
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
-- `hill_dn.sh`, `section_force.py`, `umat.py`: see [Hill48](#hill48) and [Yld2000-2D](#yld2000-2d).
+- `hill_dn.sh`, `section_force.py`, `integration_points.py`, `umat.py`: see [Hill48](#hill48) and [Yld2000-2D](#yld2000-2d).
 - `test_fe.py`, `test_outline.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
 
 ## Other outlines
@@ -101,6 +101,7 @@ cargo run --release --example hill_fe -- fit
 - `solve` stops if CalculiX lacks the UMAT.
 - `umat.py` calls a UMAT from Python without CalculiX, also in plane stress. It needs the gfortran of the environment, or another one in `FC`.
 - `section_force.py` integrates the stress over sections and compares with the reaction.
+- `integration_points.py WORK <data>/<pull>_points --roi MM` writes F and stress at the integration points. `yld2000_fe -- check` then compares the stress update there too, where plane stress holds (below 0.5 MPa through the thickness): on the grid, interpolated stress is wrong where bending changes its sign inside an element.
 - The tests need `CCX_HILL` set to this CalculiX, else those which run it are skipped.
 
 ## Yld2000-2D
@@ -125,5 +126,5 @@ cargo run --release --example yld2000_fe -- check
 - **Eight-node elements with reduced integration (`CPS8R`)** in a **thin model** (`model_thickness`, a hundredth of the real one, forces scaled back). CalculiX has no true plane stress element: it makes a layer of solids whose thickness strain varies in the plane. With four-node elements or the real thickness, the force is up to 1% too high once the specimen yields. `docs/records/calculix-second-specimen.md` has the numbers.
 - **Four increments per load step** (`--substeps 4` in `specimen.py`), all of one size. CalculiX has no line search here, and larger increments often diverge at first and are cut.
 - `*PLASTIC` in CalculiX 2.23 hardens in Cauchy stress. Earlier versions of this text said Kirchhoff stress, but in uniaxial tension at 1000 MPa, where J - 1 = 0.2%, the Cauchy stress follows the law within 0.014% up to 2% strain (`test_hardening_is_in_cauchy_stress`). CalculiX overstates plastic strain a little in large increments: 0.03 to 0.06% of stress at 10% strain with small ones, up to 0.2% with increments of 0.9% strain.
-- **Plane stress holds on average, not at each integration point.** In a mesh with elements of 0.6 to 1.6 mm, the stress through the thickness is 2.3 MPa RMS and up to 52 MPa at the end of the hole-notches test. At points where it is below 0.2 MPa, the stress update here gives the FE equivalent stress within 0.08 MPa. So compare parameters or force with FE, not stress at single points.
+- **Plane stress holds on average, not at each integration point.** In a mesh with elements of 0.6 to 1.6 mm, the stress through the thickness is 2.3 MPa RMS and up to 52 MPa at the end of the hole-notches test. At points where it is below 0.2 MPa, the stress update here gives the FE equivalent stress within 0.08 MPa. So compare parameters or force with FE, or stress at integration points with little stress through the thickness (`integration_points.py`).
 - The pitch of the grid is adjusted so that its cells fill the width of the sheet. A point belongs to the specimen if it lies inside the outline.

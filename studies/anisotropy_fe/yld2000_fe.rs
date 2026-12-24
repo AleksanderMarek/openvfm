@@ -5,37 +5,45 @@
 //!
 //! ```text
 //! cargo run --release --example yld2000_fe -- check
-//! cargo run --release --example yld2000_fe -- control [ROUTE] [GROUP...]
-//! cargo run --release --example yld2000_fe -- fit [FIELDS] [ROUTE] [GROUP...]
-//! cargo run --release --example yld2000_fe -- regions [yld2000] [FIELDS] [ROUTE]
-//! cargo run --release --example yld2000_fe -- compare [FIELDS] [ROUTE]
+//! cargo run --release --example yld2000_fe -- control [ROUTE] [ends=N] [GROUP...]
+//! cargo run --release --example yld2000_fe -- fit [FIELDS] [ROUTE] [ends=N] [GROUP...]
+//! cargo run --release --example yld2000_fe -- regions [yld2000] [FIELDS] [ROUTE] [ends=N] [GROUP...]
+//! cargo run --release --example yld2000_fe -- compare [FIELDS] [ROUTE] [ends=N]
 //! ```
 //!
-//! - `check` compares force and stress with FE at the true parameters.
+//! - `check` compares force and stress with FE at the true parameters: stress on the grid,
+//!   and at the integration points if `scripts/fe/integration_points.py` has written them to
+//!   `<pull>_points`. The grid value is no measure of the stress update, see
+//!   `studies/specimens/log.md`.
 //! - `control` fits Yld2000-2D, `fit` Hill48. FIELDS is `total` (default) or `fixed`: the
 //!   sensitivity fields of an isotropic material, never updated. ROUTE is `exact` (F of the
 //!   FE model, default) or `linear` (displacements through the default local fit). GROUP
-//!   is one pull or several, as `30+45+60`.
+//!   is one pull or several, as `30+45+60`. A pull may name another folder beside that of
+//!   the data: `45+hourglass:45`. `ends=N` removes N rows at each loaded end, after the
+//!   local fit (default 0).
 //! - `regions` gives the errors of stored fits (Hill48, or the control) inside and outside the stress states of each
-//!   test, `compare` their pattern over the angles beside the real tests ([`REAL`]).
+//!   test, from exact strain: for a folder `NAME_noise...` without it, that in `NAME`. `compare` their pattern over the angles beside the real tests ([`REAL`]).
 //!
 //! `YLD2000_DN` is the folder of the data, `data/yld2000_dn` by default. Fits are stored in
 //! `target/yld2000_fe`. Starts, bounds and settings are those of `studies/dc04/protocol.md`.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ndarray::{Array2, s};
 use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::constitutive::yld2000::Yld2000;
 use vfm_rust::datasets::DisplacementTest;
+use vfm_rust::displacement::{Trim, without_ends};
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, HillParams, LmOptions, LudwikParams, Parameters,
     Problem, SensitivityFields, SensitivityOptions, StressHistory, UpdateRule, YieldStresses,
     Yld2000Params, Yld2000Rolling, identify_tests, identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics::Polar;
+use vfm_rust::loaders::read_2d_array_from_csv;
 use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
 use vfm_rust::modes::Modes;
 use vfm_rust::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
@@ -265,6 +273,63 @@ enum Fields {
     Fixed,
 }
 
+/// How the tests are prepared.
+#[derive(Clone, Copy)]
+struct Preparation {
+    route: Route,
+    /// Rows removed at each loaded end.
+    ends: usize,
+}
+
+/// A pull of a group, with the folder of its data.
+#[derive(Clone, Debug, PartialEq)]
+struct Member {
+    folder: PathBuf,
+    pull: String,
+}
+
+impl Member {
+    /// `45`, in `folder`, or `NAME:45`, in `NAME` beside it.
+    fn parse(text: &str, folder: &Path) -> Option<Self> {
+        let (folder, pull) = match text.split_once(':') {
+            Some(("", _)) => return None,
+            Some((name, pull)) => (folder.with_file_name(name), pull),
+            None => (folder.to_path_buf(), text),
+        };
+        let pull = PULLS.contains(&pull).then(|| pull.to_string())?;
+        Some(Self { folder, pull })
+    }
+
+    fn group(text: &str) -> Result<Vec<Self>, Failure> {
+        (text.split('+'))
+            .map(|member| Self::parse(member, &data()))
+            .collect::<Option<_>>()
+            .ok_or_else(|| format!("{text} is not a group of pulls").into())
+    }
+
+    fn exact_folder(folder: &Path, pull: &str) -> PathBuf {
+        folder.join(format!("{pull}_exact"))
+    }
+
+    /// The same test with exact strain, which noise has no folder of its own for.
+    fn exact(&self) -> Self {
+        let mut found = self.clone();
+        if !Self::exact_folder(&self.folder, &self.pull).exists()
+            && let Some(name) = self.folder.file_name().and_then(|n| n.to_str())
+            && let Some((shape, _)) = name.split_once("_noise")
+        {
+            found.folder.set_file_name(shape);
+        }
+        found
+    }
+}
+
+fn cut(values: &mut Array2<f64>, trim: &Trim) {
+    *values = values
+        .slice(s![trim.rows.clone(), trim.cols.clone()])
+        .to_owned();
+}
+
 struct Test {
     coords: Coords,
     force: Force,
@@ -274,26 +339,48 @@ struct Test {
 }
 
 impl Test {
-    fn load(pull: &str, route: Route) -> Result<Self, Failure> {
+    /// `F` as in files, and the areas beside it.
+    fn from_gradient(folder: &Path, angle: f64, ends: usize) -> Result<Self, Failure> {
+        let file = |name: &str| folder.join(name);
+        let mut coords = Coords::from_files(&file("X.csv"), &file("Y.csv"), &file("area.csv"))?;
+        let mut deformation = GradientSeries::from_folder(&file("F"))?;
+        if ends > 0 {
+            let trim = without_ends(&coords.x, None, ends)?;
+            for values in [&mut coords.x, &mut coords.y, &mut coords.area] {
+                cut(values, &trim);
+            }
+            for f in &mut deformation.time_steps {
+                for values in [&mut f.c11, &mut f.c12, &mut f.c21, &mut f.c22] {
+                    cut(values, &trim);
+                }
+            }
+            deformation.shape = coords.shape();
+        }
+        Ok(Self {
+            coords,
+            force: Force::from_csv(&file("FGlob.csv"))?,
+            deformation,
+            angle,
+        })
+    }
+
+    fn load(member: &Member, preparation: Preparation) -> Result<Self, Failure> {
+        let Member { folder, pull } = member;
+        let Preparation { route, ends } = preparation;
         let angle = 90.0 - pull.parse::<f64>()?;
         if route == Route::Exact {
-            let folder = data().join(format!("{pull}_exact"));
-            let file = |name: &str| folder.join(name);
-            return Ok(Self {
-                coords: Coords::from_files(&file("X.csv"), &file("Y.csv"), &file("area.csv"))?,
-                force: Force::from_csv(&file("FGlob.csv"))?,
-                deformation: GradientSeries::from_folder(&file("F"))?,
-                angle,
-            });
+            return Self::from_gradient(&Member::exact_folder(folder, pull), angle, ends);
         }
         let DisplacementTest { measured, force } =
-            DisplacementTest::from_folder(&data().join(pull))?;
+            DisplacementTest::from_folder(&folder.join(pull))?;
         let options = FitOptions {
             // The sheets are flat.
             bending: Bending::Keep,
             fit: LocalFit::linear(2.65),
             modes: Modes::All,
-            trim: None,
+            trim: (ends > 0)
+                .then(|| without_ends(&measured.x, None, ends))
+                .transpose()?,
         };
         let (fields, _) = fitted_fields(&measured, THICKNESS, &options)?;
         Ok(Self {
@@ -359,39 +446,98 @@ impl Test {
     }
 }
 
+fn rms(values: &[f64]) -> f64 {
+    (values.iter().map(|x| x * x).sum::<f64>() / values.len() as f64).sqrt()
+}
+
+/// Stress of the update at the truth less that of FE in `folder/stress`, by component, and
+/// whether the point has yielded by then: `(step, row, column, difference, yielded)`.
+type Difference = (usize, usize, usize, [f64; 3], bool);
+
+fn stress_differences(test: &Test, folder: &Path) -> Result<Vec<Difference>, Failure> {
+    let problem = test.problem()?;
+    let mut history = StressHistory::for_strain(problem.strain());
+    FastModel::new(ELASTICITY, TRUTH)?.stress_into(problem.strain(), &mut history)?;
+    // In axes which turn with the specimen, like `ln U`; FE gives fixed axes.
+    let ours = history.to_time_series(problem.strain());
+    let fe = TimeSeries::from_folder(&folder.join("stress"))?;
+    let truth = TRUTH.describe()?;
+    let mut yielded = Array2::from_elem(test.deformation.shape, false);
+    let mut out = Vec::new();
+    for (t, f) in test.deformation.time_steps.iter().enumerate() {
+        for ((i, j), _) in f.c11.indexed_iter().filter(|(_, v)| v.is_finite()) {
+            let gradient = [&f.c11, &f.c12, &f.c21, &f.c22].map(|c| c[[i, j]]);
+            let r = Polar::new(gradient).ok_or("F is singular")?.rotation();
+            let (a, b, c) = ours.time_steps[t].at_point(i, j);
+            yielded[[i, j]] |= 1.0 / truth.ratio(in_material_axes([a, b, c], test.angle)) > LAW.y0;
+            let turned = r * nalgebra::Matrix2::new(a, c, c, b) * r.transpose();
+            let (a, b, c) = fe.time_steps[t].at_point(i, j);
+            let difference = [turned[(0, 0)] - a, turned[(1, 1)] - b, turned[(0, 1)] - c];
+            out.push((t, i, j, difference, yielded[[i, j]]));
+        }
+    }
+    Ok(out)
+}
+
+/// At integration points: RMS of the stress difference at all of them, that of the stress
+/// through the thickness, RMS where the point has yielded and that stress is below
+/// [`PLANE`], and the share of points and steps which that is.
+fn check_points(member: &Member) -> Result<Option<[f64; 4]>, Failure> {
+    let folder = member.folder.join(format!("{}_points", member.pull));
+    if !folder.exists() {
+        return Ok(None);
+    }
+    let test = Test::from_gradient(&folder, 90.0 - member.pull.parse::<f64>()?, 0)?;
+    let through = (0..test.force.len())
+        .map(|t| read_2d_array_from_csv(&folder.join(format!("through/{t}.csv"))))
+        .collect::<Result<Vec<_>, _>>()?;
+    let differences = stress_differences(&test, &folder)?;
+    let (mut all, mut plane, mut s33) = (Vec::new(), Vec::new(), Vec::new());
+    for (t, i, j, difference, yielded) in differences {
+        let through = through[t][[i, j]];
+        s33.push(through);
+        all.extend(difference);
+        if yielded && through.abs() < PLANE {
+            plane.extend(difference);
+        }
+    }
+    let share = 100.0 * plane.len() as f64 / all.len() as f64;
+    Ok(Some([rms(&all), rms(&s33), rms(&plane), share]))
+}
+
+/// Stress through the thickness, MPa, below which an integration point is in plane stress.
+/// CPS8R of CalculiX holds it at zero on average only.
+const PLANE: f64 = 0.5;
+
 fn check() -> Result<(), Failure> {
     println!(
-        "| Pull | Points | Force, N | Residual RMS, N | over the force, % | Stress error RMS, MPa | 99%, MPa |"
+        "| Pull | Points | Force, N | Residual RMS, N | over the force, % | Stress error on the grid, RMS, MPa | 99%, MPa | At integration points, RMS | Stress through the thickness, RMS | **Stress error where yielded and that is below {PLANE}** | Share of these, % |"
     );
-    println!("|---|---|---|---|---|---|---|");
-    for pull in PULLS.iter().filter(|p| data().join(p).exists()) {
-        let test = Test::load(pull, Route::Exact)?;
-        let problem = test.problem()?;
-        let residuals = problem.evaluate(TRUTH)?.residuals;
-        let mut history = StressHistory::for_strain(problem.strain());
-        FastModel::new(ELASTICITY, TRUTH)?.stress_into(problem.strain(), &mut history)?;
-        // In axes which turn with the specimen, like `ln U`; FE gives fixed axes.
-        let ours = history.to_time_series(problem.strain());
-        let fe = TimeSeries::from_folder(&data().join(format!("{pull}_exact/stress")))?;
-        let mut errors = Vec::new();
-        for (t, f) in test.deformation.time_steps.iter().enumerate() {
-            for ((i, j), _) in f.c11.indexed_iter().filter(|(_, v)| v.is_finite()) {
-                let gradient = [&f.c11, &f.c12, &f.c21, &f.c22].map(|c| c[[i, j]]);
-                let r = Polar::new(gradient).ok_or("F is singular")?.rotation();
-                let (a, b, c) = ours.time_steps[t].at_point(i, j);
-                let turned = r * nalgebra::Matrix2::new(a, c, c, b) * r.transpose();
-                let (a, b, c) = fe.time_steps[t].at_point(i, j);
-                errors.extend([turned[(0, 0)] - a, turned[(1, 1)] - b, turned[(0, 1)] - c]);
-            }
-        }
-        let rms = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    let folder = data();
+    for pull in PULLS.iter().filter(|p| folder.join(p).exists()) {
+        let member = Member::parse(pull, &folder).ok_or("no pull")?;
+        let preparation = Preparation {
+            route: Route::Exact,
+            ends: 0,
+        };
+        let test = Test::load(&member, preparation)?;
+        let residuals = test.problem()?.evaluate(TRUTH)?.residuals;
+        let differences = stress_differences(&test, &Member::exact_folder(&folder, pull))?;
+        let points = differences.len() / test.force.len();
+        let mut errors: Vec<_> = differences.iter().flat_map(|d| d.3).collect();
         let stress_rms = rms(&errors);
         errors.iter_mut().for_each(|e| *e = e.abs());
         errors.sort_by(f64::total_cmp);
         let force = *test.force.values.last().ok_or("no steps")?;
+        let at_points = match check_points(&member)? {
+            Some([all, s33, plane, share]) => {
+                format!("{all:.2} | {s33:.2} | **{plane:.2}** | {share:.0}")
+            }
+            None => " | | | ".into(),
+        };
         println!(
-            "| {pull} | {} x {} | {force:.0} | {:.2} | {:.3} | {stress_rms:.2} | {:.2} |",
-            problem.strain().len(),
+            "| {pull} | {points} x {} | {force:.0} | {:.2} | {:.3} | {stress_rms:.2} | {:.2} | {at_points} |",
             test.force.len(),
             rms(&residuals),
             100.0 * rms(&residuals) / force,
@@ -496,7 +642,12 @@ fn describe(material: &Material) -> String {
     )
 }
 
-fn stored(model: &str, fields: Fields, route: Route, group: &str) -> Result<PathBuf, Failure> {
+fn stored(
+    model: &str,
+    fields: Fields,
+    preparation: Preparation,
+    group: &str,
+) -> Result<PathBuf, Failure> {
     let set = data();
     let set = set.file_name().ok_or("no folder")?.to_string_lossy();
     let fields = if fields == Fields::Total {
@@ -504,18 +655,26 @@ fn stored(model: &str, fields: Fields, route: Route, group: &str) -> Result<Path
     } else {
         "fixed"
     };
-    let route = if route == Route::Exact {
+    let mut route = String::from(if preparation.route == Route::Exact {
         "exact"
     } else {
         "linear"
-    };
+    });
+    if preparation.ends > 0 {
+        route += &format!("-ends{}", preparation.ends);
+    }
     Ok(root().join(format!(
         "target/yld2000_fe/{set}-{route}-{model}-{fields}-{group}.csv"
     )))
 }
 
-fn read_fit(model: &str, fields: Fields, route: Route, group: &str) -> Result<Material, Failure> {
-    let path = stored(model, fields, route, group)?;
+fn read_fit(
+    model: &str,
+    fields: Fields,
+    preparation: Preparation,
+    group: &str,
+) -> Result<Material, Failure> {
+    let path = stored(model, fields, preparation, group)?;
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("{}: {e}. Run `fit` first", path.display()))?;
     let values: Vec<f64> = (text.trim().split(','))
@@ -533,7 +692,7 @@ fn read_fit(model: &str, fields: Fields, route: Route, group: &str) -> Result<Ma
 fn fit<M: Describe>(
     model: &str,
     fields: Fields,
-    route: Route,
+    preparation: Preparation,
     groups: &[String],
     bounds: &Bounds<M>,
     starts: &[M],
@@ -547,7 +706,8 @@ fn fit<M: Describe>(
     println!("| truth | | | | | {} | | | | |", describe(&truth));
     let mut notes = Vec::new();
     for group in groups {
-        let tests = (group.split('+').map(|pull| Test::load(pull, route)))
+        let tests = (Member::group(group)?.iter())
+            .map(|member| Test::load(member, preparation))
             .collect::<Result<Vec<_>, _>>()?;
         let clock = Instant::now();
         let fits = identify(&tests, fields, bounds, starts)?;
@@ -599,7 +759,7 @@ fn fit<M: Describe>(
             println!("  ^ converged {}, on bounds {active:?}", best.converged);
         }
         eprintln!("{group}: {seconds:.1} s for {} starts, one run", fits.len());
-        let path = stored(model, fields, route, group)?;
+        let path = stored(model, fields, preparation, group)?;
         fs::create_dir_all(path.parent().ok_or("no folder")?)?;
         let values: Vec<_> = (best.params.values().as_ref().iter())
             .map(f64::to_string)
@@ -654,25 +814,32 @@ fn cell_area(theta: usize) -> f64 {
     (edge(theta) - edge(theta + 1)) * 10.0_f64.to_radians()
 }
 
+/// Stress `(11, 22, 12)` in axes turned by `angle` degrees.
+fn in_material_axes([a, b, c]: [f64; 3], angle: f64) -> [f64; 3] {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    [
+        cos * cos * a + sin * sin * b + 2.0 * sin * cos * c,
+        sin * sin * a + cos * cos * b - 2.0 * sin * cos * c,
+        sin * cos * (b - a) + (cos * cos - sin * sin) * c,
+    ]
+}
+
 /// Plastic work of the true material by direction of stress in material axes, for exact
 /// strain, normalised to 1.
-fn work_by_direction(pull: &str) -> Result<Map, Failure> {
-    let problem = Test::load(pull, Route::Exact)?.problem()?;
+fn work_by_direction(member: &Member, ends: usize) -> Result<Map, Failure> {
+    let route = Route::Exact;
+    let test = Test::load(&member.exact(), Preparation { route, ends })?;
+    let problem = test.problem()?;
     let strain = problem.strain();
     let mut history = StressHistory::for_strain(strain);
     FastModel::new(ELASTICITY, TRUTH)?.stress_into(strain, &mut history)?;
     let truth = TRUTH.describe()?;
-    let (sin, cos) = (90.0 - pull.parse::<f64>()?).to_radians().sin_cos();
     let mut map = [[0.0; CELLS]; CELLS];
     for i in 0..strain.len() {
         let mut p = 0.0;
         for t in 0..strain.ntime() {
             let (a, b, c) = history.at(i, t);
-            let s = [
-                cos * cos * a + sin * sin * b + 2.0 * sin * cos * c,
-                sin * sin * a + cos * cos * b - 2.0 * sin * cos * c,
-                sin * cos * (b - a) + (cos * cos - sin * sin) * c,
-            ];
+            let s = in_material_axes([a, b, c], test.angle);
             // On the yield surface seq = Y(p) gives p back.
             let hardened = 1.0 / truth.ratio(s) - LAW.y0;
             let new = (hardened.max(0.0) / LAW.k).powf(1.0 / LAW.n);
@@ -734,7 +901,12 @@ fn size(region: &Region) -> f64 {
     100.0 * (0..CELLS).map(area).sum::<f64>() / std::f64::consts::PI
 }
 
-fn regions(model: &str, fields: Fields, route: Route) -> Result<(), Failure> {
+fn regions(
+    model: &str,
+    fields: Fields,
+    preparation: Preparation,
+    groups: &[String],
+) -> Result<(), Failure> {
     let truth = TRUTH.describe()?;
     let true_levels = levels(&truth, &truth);
     // Stress differences in % at equal plastic work, and of the direction of flow in degrees.
@@ -750,17 +922,19 @@ fn regions(model: &str, fields: Fields, route: Route) -> Result<(), Failure> {
         let dot: f64 = a.flow(s).iter().zip(b.flow(s)).map(|(a, b)| a * b).sum();
         dot.min(1.0).acos().to_degrees()
     };
+    // Each test of a group counts the same.
     let mut seen = Vec::new();
-    for pull in PULLS {
-        seen.push((pull.to_string(), work_by_direction(pull)?));
-    }
-    let mut together = [[0.0; CELLS]; CELLS];
-    for (_, map) in &seen[1..4] {
-        for (sum, v) in together.iter_mut().flatten().zip(map.iter().flatten()) {
-            *sum += v / 3.0;
+    for group in groups {
+        let members = Member::group(group)?;
+        let mut together = [[0.0; CELLS]; CELLS];
+        for member in &members {
+            let map = work_by_direction(member, preparation.ends)?;
+            for (sum, v) in together.iter_mut().flatten().zip(map.iter().flatten()) {
+                *sum += v / members.len() as f64;
+            }
         }
+        seen.push((group.clone(), together));
     }
-    seen.push(("30+45+60".into(), together));
 
     println!(
         "Plastic work by direction of stress, % (theta from 0, equibiaxial, to 90, shear, down; phi from 0, rolling, to 90 across; `.` is none, `*` marks the inside)"
@@ -804,7 +978,7 @@ fn regions(model: &str, fields: Fields, route: Route) -> Result<(), Failure> {
         };
         let theta = quantiles(&|i| map[i].iter().sum());
         let phi = quantiles(&|j| map.iter().map(|row| row[j]).sum());
-        let material = read_fit(model, fields, route, &name)?;
+        let material = read_fit(model, fields, preparation, &name)?;
         let [a, b] = [&inside, &outside].map(|r| mean_over(r, |s| stress(&material, &truth, s)));
         let [c, d] = [&inside, &outside].map(|r| mean_over(r, |s| flow(&material, &truth, s)));
         println!(
@@ -816,12 +990,19 @@ fn regions(model: &str, fields: Fields, route: Route) -> Result<(), Failure> {
         );
         fits.push((name, material, inside, outside));
     }
+    let single = |pull: &str| fits.iter().find(|fit| fit.0 == pull);
+    let pairs: Vec<_> = [("30", "45"), ("45", "60"), ("30", "60")]
+        .iter()
+        .filter_map(|(a, b)| single(a).zip(single(b)))
+        .collect();
+    if pairs.is_empty() {
+        return Ok(());
+    }
     println!(
         "\n| Two fits | Inside both, % of the hemisphere | outside both | Stress difference inside both, % | outside both | ratio | Flow direction inside both, degrees | outside both | ratio |"
     );
     println!("|---|---|---|---|---|---|---|---|---|");
-    for (i, j) in [(1, 2), (2, 3), (1, 3)] {
-        let (a, b) = (&fits[i], &fits[j]);
+    for (a, b) in pairs {
         let inside = combine(&a.2, &b.2, |x, y| x && y);
         let outside = combine(&a.3, &b.3, |x, y| x && y);
         let [s, t] = [&inside, &outside].map(|r| mean_over(r, |d| stress(&a.1, &b.1, d)));
@@ -862,11 +1043,11 @@ fn likeness(model: [[f64; 3]; 3], real: [[f64; 3]; 3]) -> [f64; 2] {
     ]
 }
 
-fn compare(fields: Fields, route: Route) -> Result<(), Failure> {
+fn compare(fields: Fields, preparation: Preparation) -> Result<(), Failure> {
     let mut r = [[0.0; 3]; 3];
     let mut stress = [[0.0; 3]; 3];
     for (i, pull) in ["30", "45", "60"].iter().enumerate() {
-        let material = read_fit("hill", fields, route, pull)?;
+        let material = read_fit("hill", fields, preparation, pull)?;
         r[i] = AXES.map(|a| material.lankford(a));
         stress[i] = AXES.map(|a| material.tension(a, 0.002));
     }
@@ -921,16 +1102,21 @@ fn compare(fields: Fields, route: Route) -> Result<(), Failure> {
 
 fn main() -> Result<(), Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (mut fields, mut route, mut groups) = (Fields::Total, Route::Exact, Vec::new());
+    let (mut fields, mut groups) = (Fields::Total, Vec::new());
+    let mut preparation = Preparation {
+        route: Route::Exact,
+        ends: 0,
+    };
     let mut model = "hill";
     for arg in args.iter().skip(1) {
         match arg.as_str() {
             "total" => fields = Fields::Total,
             "fixed" => fields = Fields::Fixed,
             "yld2000" => model = "yld2000",
-            "exact" => route = Route::Exact,
-            "linear" => route = Route::Linear,
-            group if group.split('+').all(|p| PULLS.contains(&p)) => groups.push(group.into()),
+            "exact" => preparation.route = Route::Exact,
+            "linear" => preparation.route = Route::Linear,
+            ends if ends.starts_with("ends=") => preparation.ends = ends[5..].parse()?,
+            group if Member::group(group).is_ok() => groups.push(group.into()),
             other => return Err(format!("unknown argument {other}").into()),
         }
     }
@@ -950,7 +1136,7 @@ fn main() -> Result<(), Failure> {
                 upper: all([500.0, 1500.0, 1.0], 3.0),
             };
             let starts: Vec<_> = (0..STARTS).map(|_| random.yld()).collect();
-            fit("yld2000", Fields::Total, route, &groups, &bounds, &starts)
+            fit("yld2000", Fields::Total, preparation, &groups, &bounds, &starts)
         }
         Some("fit") => {
             let bounds = Bounds {
@@ -958,10 +1144,10 @@ fn main() -> Result<(), Failure> {
                 upper: Hill::from_values(UPPER),
             };
             let starts: Vec<_> = (0..STARTS).map(|_| random.hill()).collect();
-            fit("hill", fields, route, &groups, &bounds, &starts)
+            fit("hill", fields, preparation, &groups, &bounds, &starts)
         }
-        Some("regions") => regions(model, fields, route),
-        Some("compare") => compare(fields, route),
+        Some("regions") => regions(model, fields, preparation, &groups),
+        Some("compare") => compare(fields, preparation),
         _ => Err(
             "use check, control, fit, regions or compare; see the top of studies/anisotropy_fe/yld2000_fe.rs"
                 .into(),
@@ -1005,6 +1191,97 @@ mod tests {
         };
         let flow = hill.describe().unwrap().flow([0.0, 1.0, 0.0]);
         assert!((flow[0] / flow[1] + 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_member_names_its_folder_and_finds_exact_strain() {
+        let parse = |text| Member::parse(text, Path::new("shapes/deep"));
+        let own = parse("45").unwrap();
+        assert_eq!(
+            (own.folder.as_path(), own.pull.as_str()),
+            (Path::new("shapes/deep"), "45")
+        );
+        let other = parse("glass_noise2:60").unwrap();
+        assert_eq!(other.folder, Path::new("shapes/glass_noise2"));
+        assert_eq!(other.pull, "60");
+        assert_eq!(other.exact().folder, Path::new("shapes/glass"));
+        assert_eq!(own.exact(), own);
+        for wrong in ["44", ":45", "glass:", "glass:44", ""] {
+            assert_eq!(parse(wrong), None, "{wrong}");
+        }
+    }
+
+    /// A folder of its own for each test.
+    fn write_sheet(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("yld2000_fe_{name}_{}", std::process::id()));
+        let (rows, cols, pitch) = (30, 12, 0.1);
+        let grid = |value: &dyn Fn(f64, f64) -> f64| {
+            let row = |i: usize| {
+                let cells: Vec<_> = (0..cols)
+                    .map(|j| value(pitch * j as f64, pitch * i as f64).to_string())
+                    .collect();
+                cells.join(",") + "\n"
+            };
+            (0..rows).map(row).collect::<String>()
+        };
+        let write = |path: &str, text: String| {
+            let path = folder.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        for part in ["45", "45_exact"] {
+            write(&format!("{part}/X.csv"), grid(&|x, _| x));
+            write(&format!("{part}/Y.csv"), grid(&|_, y| y));
+            write(&format!("{part}/FGlob.csv"), "100\n200\n".into());
+        }
+        write("45_exact/area.csv", grid(&|_, _| THICKNESS * pitch * pitch));
+        // Linear in x and y, so the local fit returns the same F.
+        for (t, e) in [0.001, 0.002].into_iter().enumerate() {
+            write(
+                &format!("45/Ux/{t}.csv"),
+                grid(&|x, y| -0.4 * e * x + 0.2 * e * y),
+            );
+            write(&format!("45/Uy/{t}.csv"), grid(&|_, y| e * y));
+            for (name, v) in [
+                ("c11", 1.0 - 0.4 * e),
+                ("c12", 0.2 * e),
+                ("c21", 0.0),
+                ("c22", 1.0 + e),
+            ] {
+                write(&format!("45_exact/F/{name}/{t}.csv"), grid(&|_, _| v));
+            }
+        }
+        folder
+    }
+
+    #[test]
+    fn both_routes_remove_the_same_rows() {
+        let folder = write_sheet("rows");
+        let member = Member::parse("45", &folder).unwrap();
+        let load = |route, ends| Test::load(&member, Preparation { route, ends }).unwrap();
+        for route in [Route::Exact, Route::Linear] {
+            assert_eq!(load(route, 0).coords.shape(), (30, 12));
+            let less = load(route, 8);
+            assert_eq!(less.coords.shape(), (14, 12));
+            assert_eq!(less.deformation.shape, (14, 12));
+            assert!((less.coords.y[[0, 0]] - 0.8).abs() < 1e-12);
+            assert!((less.coords.calc_roi_height() - 1.4).abs() < 1e-9);
+            let f = &less.deformation.time_steps[1];
+            assert_eq!(f.c22.dim(), (14, 12));
+            assert!(f.c22.iter().all(|v| (v - 1.002).abs() < 1e-9));
+            assert!(f.c12.iter().all(|v| (v - 0.0004).abs() < 1e-9));
+            less.problem().unwrap();
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn stress_turns_into_material_axes() {
+        // Tension along y, with the rolling direction along y and at 45 degrees to it.
+        let s = in_material_axes([0.0, 2.0, 0.0], 90.0);
+        assert!((s[0] - 2.0).abs() < 1e-12 && s[1].abs() < 1e-12 && s[2].abs() < 1e-12);
+        let s = in_material_axes([0.0, 2.0, 0.0], 45.0);
+        assert!(s.iter().all(|v| (v - 1.0).abs() < 1e-12));
     }
 
     #[test]
