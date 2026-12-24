@@ -15,7 +15,7 @@
 //! is elastic. The second gives the uniform column of the paper, see [`stress_history`].
 //! It exists for this comparison only.
 //!
-//! Needs `data/paper_2017_linear`; `docs/perf-log.md` has the command which makes it.
+//! Needs `data/paper_2017_linear`; `studies/paper_2017/log.md` has the command which makes it.
 //! White noise on strain is what the paper uses. It is not the noise of DIC.
 
 use std::error::Error;
@@ -159,7 +159,7 @@ impl Test {
     fn load(dataset: Dataset) -> Result<Self, Box<dyn Error>> {
         if !Path::new(&dataset.path()).is_dir() {
             return Err(format!(
-                "{} is missing: docs/perf-log.md tells how to make it",
+                "{} is missing: studies/paper_2017/log.md tells how to make it",
                 dataset.dir
             )
             .into());

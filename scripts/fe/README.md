@@ -13,7 +13,7 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 ```
 
 - `specimen.py`: the pipeline. A shape is a rectangular sheet less ellipses, which are holes, or notches where they cross the edge: `--cut X,Y,R` or `X,Y,RX,RY,ANGLE`, repeated. `--work` keeps the files of CalculiX, `--reuse` exports them again on another grid.
-  `--points NX,NY`, `--centroids`, `--small-strain` and `--clamped` are for the test of the 2017 paper (`--shape paper-2017`, command in `docs/perf-log.md`).
+  `--points NX,NY`, `--centroids`, `--small-strain` and `--clamped` are for the test of the 2017 paper (`--shape paper-2017`, command in `studies/paper_2017/log.md`).
   `--hardening ludwik` with `--y0`, `--k`, `--n` gives Y = Y0 + K p^n instead of linear hardening with `--y0`, `--h`; see [below](#ludwik-hardening). `model.json` in every folder records the law and its parameters.
 - `noise.py`: noise of DIC on exact displacements, with the correlation of overlapping subsets.
 - `compare_abaqus.py`: runs an Abaqus mesh in CalculiX and compares displacements and force at every load step.

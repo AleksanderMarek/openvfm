@@ -1,6 +1,6 @@
 # Protocol: Hill48 on the measured DC04 tests
 
-Written on 2026-12-23 for issue 39, before the first fit of any deep-notched test other than DN-45-3. Changes after that are listed at the end with their reasons. Results are in `docs/perf-log.md`; the code is `examples/dc04.rs`.
+Written on 2026-12-23 for issue 39, before the first fit of any deep-notched test other than DN-45-3. Changes after that are listed at the end with their reasons. Results are in `studies/dc04/log.md`; the code is `studies/dc04/dc04.rs`.
 
 ## What was known when this was written
 

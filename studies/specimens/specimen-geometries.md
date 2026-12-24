@@ -91,15 +91,15 @@ The truth should be Yld2000-2D near DC04, not Hill48, since Hill48 is too easy t
 
 Read in full or nearly so, unless noted. DOIs were checked against Crossref.
 
-1. Thoby et al. 2022, [10.1016/j.commatsci.2022.111260](https://doi.org/10.1016/j.commatsci.2022.111260), [postprint](https://hal.science/hal-03636642). [Note](../literature/thoby-2022-robustness-of-specimen-criteria.md).
+1. Thoby et al. 2022, [10.1016/j.commatsci.2022.111260](https://doi.org/10.1016/j.commatsci.2022.111260), [postprint](https://hal.science/hal-03636642). [Note](../../docs/literature/thoby-2022-robustness-of-specimen-criteria.md).
 2. Germain et al. 2025, ESAFORM, [10.21741/9781644903599-169](https://doi.org/10.21741/9781644903599-169).
-3. Germain et al. 2025, IDDRG, [10.1051/matecconf/202540801075](https://doi.org/10.1051/matecconf/202540801075). [Note on 2 and 3](../literature/germain-2025-heterogeneous-tests-forming-validation.md).
+3. Germain et al. 2025, IDDRG, [10.1051/matecconf/202540801075](https://doi.org/10.1051/matecconf/202540801075). [Note on 2 and 3](../../docs/literature/germain-2025-heterogeneous-tests-forming-validation.md).
 4. Zhang et al. 2022, [10.1016/j.ijmecsci.2021.106891](https://doi.org/10.1016/j.ijmecsci.2021.106891). Results and conclusions.
 5. Marek et al. 2020, [in this repository](../../reference/papers/marek-2020-experimental-validation.pdf). Relevant parts.
 6. Maček et al. 2020, [10.3390/met10040542](https://doi.org/10.3390/met10040542).
 7. Nishiwaki, Tsutamori, Hu 2025, [10.1088/1742-6596/3104/1/012032](https://doi.org/10.1088/1742-6596/3104/1/012032).
 8. Jones et al. 2024, [10.1038/s41597-024-03949-y](https://doi.org/10.1038/s41597-024-03949-y); data, drawings and outlines, CC0, 287 GB in all: [10.25452/figshare.plus.25483534](https://doi.org/10.25452/figshare.plus.25483534).
-9. Zhang et al. 2022, [10.1016/j.ijsolstr.2022.111543](https://doi.org/10.1016/j.ijsolstr.2022.111543). Sections 4.2 to 5. [Note](../literature/zhang-2022-identifiability-yld2000.md).
+9. Zhang et al. 2022, [10.1016/j.ijsolstr.2022.111543](https://doi.org/10.1016/j.ijsolstr.2022.111543). Sections 4.2 to 5. [Note](../../docs/literature/zhang-2022-identifiability-yld2000.md).
 10. Zhang et al. 2022, [10.4028/p-m5q583](https://doi.org/10.4028/p-m5q583).
 11. Gonçalves et al. 2025, [10.1007/s11340-025-01168-z](https://doi.org/10.1007/s11340-025-01168-z).
 12. Gonçalves et al. 2023, [10.21741/9781644902479-123](https://doi.org/10.21741/9781644902479-123).
@@ -109,8 +109,8 @@ Read in full or nearly so, unless noted. DOIs were checked against Crossref.
 16. Emami, Khan, Gross 2026, [10.1016/j.ijmecsci.2026.111271](https://doi.org/10.1016/j.ijmecsci.2026.111271). **Abstract only.**
 17. Bertin, Hild, Roux 2017, [10.1016/j.crme.2017.04.001](https://doi.org/10.1016/j.crme.2017.04.001). Mostly.
 
-18. Gonçalves et al. 2024, [10.1016/j.ijmecsci.2023.108821](https://doi.org/10.1016/j.ijmecsci.2023.108821). Results and conclusions. [Note](../literature/goncalves-2024-key-performance-indicators.md).
-19. Zhang et al. 2023, [10.1016/j.ijsolstr.2023.112534](https://doi.org/10.1016/j.ijsolstr.2023.112534). Results and conclusions. [Note](../literature/zhang-2023-multiple-experiments.md).
+18. Gonçalves et al. 2024, [10.1016/j.ijmecsci.2023.108821](https://doi.org/10.1016/j.ijmecsci.2023.108821). Results and conclusions. [Note](../../docs/literature/goncalves-2024-key-performance-indicators.md).
+19. Zhang et al. 2023, [10.1016/j.ijsolstr.2023.112534](https://doi.org/10.1016/j.ijsolstr.2023.112534). Results and conclusions. [Note](../../docs/literature/zhang-2023-multiple-experiments.md).
 
 Sources 18 and 19 were added after the first version. They weaken candidate 1 and leave the recommendation as it was.
 

@@ -2,7 +2,7 @@
 //! parameters, pulled at 0, 30, 45, 60 and 90 degrees to the rolling direction. Unlike in
 //! `dc04 -- truth`, strain, stress and force are those of one material in equilibrium.
 //! `scripts/fe/hill_dn.sh` makes the data; expectations and results are in the section
-//! "Hill48 in equilibrium" of `docs/perf-log.md`.
+//! "Hill48 in equilibrium" of `studies/anisotropy_fe/log.md`.
 //!
 //! ```text
 //! cargo run --release --example hill_fe -- check [PULL...]
@@ -15,7 +15,7 @@
 //!   `--method`). GROUP is one pull or several, as `30+45+60`.
 //!
 //! `HILL_DN` is the folder of the data, `data/hill_dn` by default. Starts, bounds and
-//! settings are those of `docs/dc04-protocol.md`.
+//! settings are those of `studies/dc04/protocol.md`.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -415,6 +415,6 @@ fn main() -> Result<(), Failure> {
             }
             fit(fields, route, &groups)
         }
-        _ => Err("use check or fit; see the top of examples/hill_fe.rs".into()),
+        _ => Err("use check or fit; see the top of studies/anisotropy_fe/hill_fe.rs".into()),
     }
 }
