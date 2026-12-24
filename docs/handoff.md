@@ -1,10 +1,10 @@
 # Handoff, 2026-12-23
 
-Where the work stands, for a new session. `AGENTS.md` has the rules and facts, `docs/perf-log.md` all measurements, `docs/adr` the decisions on architecture. Update or delete this file once it is out of date.
+Where the work stands, for a new session. `AGENTS.md` has the rules and facts, `docs/lessons` what we learned, `docs/records` all measurements, `docs/adr` the decisions on architecture. Update or delete this file once it is out of date.
 
 ## State
 
-Everything is merged and pushed. Added on 2026-12-23, each with a section in the perf-log:
+Everything is merged and pushed. Added on 2026-12-23, each with a section in `docs/records` or `studies`:
 
 - Local plane fit as default from displacements to F; E = 200500 MPa for the image datasets.
 - Treatment of spurious elastic unloading (`--unloading`), off by default, for all materials.

@@ -1,7 +1,7 @@
 //! How many load steps an identification needs, which ones matter, and what tells that a
 //! test has too few. Load steps are left out of FE tests with many of them. Protocol,
-//! results and the commands which make the data: "How many load steps are enough" in
-//! `docs/perf-log.md`.
+//! results and the commands which make the data: "How many load steps are enough",
+//! `docs/records/load-steps.md`.
 //!
 //! ```text
 //! cargo run --release --example load_steps -- steps CASE [FIELDS...]
@@ -60,7 +60,7 @@ const LIMIT: [f64; 2] = [0.5, 0.05];
 const MARGIN: f64 = 0.8;
 /// Plastic strain of half of the points where the parts of the history meet.
 const PART: f64 = 0.002;
-/// The second rule, see the log: fewest steps, and largest change of the result in % if
+/// The second rule, see the record: fewest steps, and largest change of the result in % if
 /// every second one is left out.
 const RULE: [f64; 2] = [10.0, 0.35];
 

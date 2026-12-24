@@ -42,7 +42,7 @@ fn plastic_strain_is_read_off_the_stress() {
     }
 }
 
-/// `docs/perf-log.md` tabulates the results. The folders are made by
+/// `docs/records/displacements-from-images.md` tabulates the results. The folders are made by
 /// `scripts/dic/correlate.py`, so without them there is nothing to check.
 #[test]
 fn image_displacements_give_the_documented_parameters() {

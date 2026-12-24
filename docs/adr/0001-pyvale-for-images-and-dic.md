@@ -10,6 +10,6 @@ The full chain is FE, speckle pattern, images, DIC, identification. We use [pyva
 
 - pyvale changes quickly, so its version is pinned (`scripts/dic/pyproject.toml`) and raised on purpose, with the DIC results compared before and after.
 - It is a dependency of the Python side. The Rust solver builds and runs without Python.
-- Its accuracy for our specimens was measured in issue 19 and suffices: see "Images by Riley" in `docs/perf-log.md`.
+- Its accuracy for our specimens was measured in issue 19 and suffices: see "Images by Riley" in `docs/records/riley-images.md`.
 - Camera noise on images is in neither library. It lives in `scripts/dic/camera.py`.
 - In documents we refer to pyvale as a project, not to its authors.
