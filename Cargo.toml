@@ -5,7 +5,6 @@ edition = "2024"
 rust-version = "1.89"
 
 [dependencies]
-csv = "1.4.0"
 levenberg-marquardt = "0.15.0"
 ndarray = "0.15"
 nalgebra = "0.34"
