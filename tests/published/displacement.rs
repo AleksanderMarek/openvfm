@@ -3,12 +3,12 @@
 
 use std::sync::OnceLock;
 
-use vfm_rust::datasets::{Dataset, Measurements};
-use vfm_rust::displacement::{
+use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
+use vfm_rust::io::datasets::{Dataset, Measurements};
+use vfm_rust::strain::displacement::{
     DeformationField, Displacements, GradientOptions, Smoothing, Spacing, Trim, cell_areas,
     deformation_gradient, specimen_fields,
 };
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
 use vfm_rust::{Force, GradientSeries, VirtualGradient};
 
 const THICKNESS: f64 = 1.5;

@@ -13,8 +13,10 @@
 //! With `ln U` for the strain and `W` for the virtual strain, a large-deformation
 //! problem has the form of a small-strain one, plus the factor `J`.
 //!
-//! These functions are the readable reference. [`crate::fast`] has its own
-//! version, organised for speed.
+//! These functions are the readable reference. Its fast counterpart is
+//! `src/fast/prepare.rs`, organised for speed, which takes [`Polar`] from here for
+//! stretches too large for its series. The program also uses [`spatial_log_strain`]
+//! and, for the map viewer, [`log_strain`] and [`material_virtual_field`].
 
 use std::fmt;
 

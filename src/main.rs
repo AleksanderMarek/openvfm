@@ -5,16 +5,16 @@ use std::time::Instant;
 
 use ndarray::Array2;
 
-use vfm_rust::bending::{Bending, BendingFound};
+use vfm_rust::strain::bending::{Bending, BendingFound};
 use vfm_rust::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening, VoceHardening,
 };
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{
+use vfm_rust::io::datasets::{
     Dataset, Datasets, DisplacementDataset, DisplacementTest, Entry, Formulation, Measurements,
     Truth, deformation_from_folder, stress_errors,
 };
-use vfm_rust::displacement::{
+use vfm_rust::strain::displacement::{
     DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
     specimen_fields, without_ends,
 };
@@ -24,16 +24,16 @@ use vfm_rust::fast::{
     StressHistory, SwiftParams, Unloading, UnloadingCount, UpdateRule, VoceParams, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::kinematics;
-use vfm_rust::load_steps::{self, CURVES_FROM, FEWEST_STEPS, LARGEST_CHANGE};
-use vfm_rust::loaders::LoadError;
-use vfm_rust::local_fit::{
+use vfm_rust::reference::kinematics;
+use vfm_rust::strain::load_steps::{self, CURVES_FROM, FEWEST_STEPS, LARGEST_CHANGE};
+use vfm_rust::io::loaders::LoadError;
+use vfm_rust::strain::local_fit::{
     EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges,
     fitted_fields_by_edge, suggested_width,
 };
 use vfm_rust::models::Coords;
-use vfm_rust::modes::{MIN_STEPS, Modes, ModesFound, keep_modes};
-use vfm_rust::optimization::LevenbergMarquardtOptimizer;
+use vfm_rust::strain::modes::{MIN_STEPS, Modes, ModesFound, keep_modes};
+use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
 use vfm_rust::vfs::create_uniform_c22_virtual_field;
 use vfm_rust::{Force, GradientSeries, StrainInput, TimeSeries, VirtualGradient};
 

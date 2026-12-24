@@ -8,12 +8,12 @@ use vfm_rust::constitutive::hardening::{
 use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::datasets::{Dataset, Measurements, stress_errors};
 use vfm_rust::fast::{
     Backend, Elasticity, FastModel, HillParams, LinearHardeningParams, LudwikParams, PackedStrain,
     Parameters, StressHistory, SwiftParams, YieldStresses, Yld2000Params,
 };
-use vfm_rust::kinematics::log_strain;
+use vfm_rust::io::datasets::{Dataset, Measurements, stress_errors};
+use vfm_rust::reference::kinematics::log_strain;
 use vfm_rust::{GradientSeries, Tensor2D, TimeSeries};
 
 const E: f64 = 200_000.0;

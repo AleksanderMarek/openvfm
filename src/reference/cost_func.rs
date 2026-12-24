@@ -1,4 +1,8 @@
 //! VFM residuals and cost.
+//!
+//! The readable reference: it takes a stored stress field. Its fast counterpart is
+//! [`Problem::evaluate`](crate::fast::Problem::evaluate), which sums the virtual work
+//! while the stress is computed (`src/fast/mod.rs` and `src/fast/kernel.rs`).
 
 use ndarray::Array2;
 

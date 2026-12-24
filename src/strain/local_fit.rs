@@ -1,6 +1,6 @@
 //! Deformation gradient from polynomials fitted to the displacements around each
 //! point, an alternative to smoothing and differences
-//! ([`crate::displacement::deformation_gradient`]).
+//! ([`crate::strain::displacement::deformation_gradient`]).
 //!
 //! The fit is by least squares with Gaussian weights, over a square window of
 //! `2 ceil(3 sigma) + 1` points, and the derivatives of the polynomial at the point
@@ -20,7 +20,7 @@
 //! free sides, and at the loaded ends the material goes on beyond the measured region.
 //! [`fitted_fields_by_edge`] uses the quadratics at notches and holes only. Rows at the
 //! loaded ends, whose windows are cut too, can be removed after the fit
-//! ([`crate::displacement::without_ends`]).
+//! ([`crate::strain::displacement::without_ends`]).
 //!
 //! **Order.** In a complete window, orders 1 and 2 give the same derivatives, those
 //! of a Gaussian average, and so do 3 and 4. Order 2 differs from 1 only near edges,
@@ -36,30 +36,30 @@
 //!
 //! [`suggested_width`] is this rule.
 //!
-//! After the fit, [`crate::modes`] removes the noise which changes between steps.
+//! After the fit, [`crate::strain::modes`] removes the noise which changes between steps.
 //!
-//! **Dropped points** are those of [`crate::displacement`]. A fit could give them a
+//! **Dropped points** are those of [`crate::strain::displacement`]. A fit could give them a
 //! gradient, but they have no size, and both methods then use the same points. A point
 //! with neighbours along both axes always has enough of them for a plane.
 //!
 //! **Bending** is taken out of `F` by the functions which know the thickness, if the
-//! displacement out of the plane was measured, see [`crate::bending`].
+//! displacement out of the plane was measured, see [`crate::strain::bending`].
 //!
 //! **Speed.** A plane on a grid with straight columns and rows needs sums of the
-//! displacements over separable weights only, at edges too, see `src/filter.rs`. Other
+//! displacements over separable weights only, at edges too, see `src/strain/filter.rs`. Other
 //! fits solve a least squares problem at every point near an edge.
 
 use ndarray::{Array2, ArrayView1, Axis};
 use rayon::prelude::*;
 
-use crate::bending::{Bending, without_bending};
-use crate::displacement::{
+use crate::models::Gradient2D;
+use crate::strain::bending::{Bending, without_bending};
+use crate::strain::displacement::{
     DeformationField, DisplacementError, Displacements, Kept, SpecimenFields, Trim, cell_areas,
     check_shapes, kept_ranges, measured_points, weighted_step, with_coordinates,
 };
-use crate::filter::{Grid as Field, PlaneFit};
-use crate::models::Gradient2D;
-use crate::modes::{Modes, ModesFound, keep_modes};
+use crate::strain::filter::{Grid as Field, PlaneFit};
+use crate::strain::modes::{Modes, ModesFound, keep_modes};
 
 /// A polynomial in X and Y fitted around each point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -716,7 +716,7 @@ fn fields(
     Ok((field.with_areas(area, bending), modes))
 }
 
-/// As [`crate::displacement::specimen_fields`], with local fits instead of smoothing
+/// As [`crate::strain::displacement::specimen_fields`], with local fits instead of smoothing
 /// and differences.
 pub fn fitted_fields(
     measured: &Displacements,

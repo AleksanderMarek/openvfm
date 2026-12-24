@@ -5,9 +5,11 @@ use nalgebra::DMatrix;
 use vfm_rust::constitutive::hardening::{Hardening, LinearHardening, SwiftHardening};
 use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
 use vfm_rust::constitutive::{ConstitutiveModel, IdentifiableModel};
-use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::datasets::Measurements;
-use vfm_rust::optimization::{FreeParameters, LevenbergMarquardtOptimizer, OptimizationResult};
+use vfm_rust::io::datasets::Measurements;
+use vfm_rust::reference::cost_func::compute_residuals;
+use vfm_rust::reference::optimization::{
+    FreeParameters, LevenbergMarquardtOptimizer, OptimizationResult,
+};
 use vfm_rust::{Coords, Force, StrainInput, StrainWithIncrement, VirtualField};
 
 pub const E: f64 = 200_000.0;

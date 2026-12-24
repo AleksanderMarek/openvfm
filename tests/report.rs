@@ -6,11 +6,11 @@ use std::collections::HashMap;
 
 use common::{Specimen, TempFolder};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::{Dataset, Formulation};
 use vfm_rust::fast::{
     FastVonMises, LinearHardeningParams, LmOptions, Problem, SensitivityKind, StressHistory,
 };
-use vfm_rust::report::{self, Map, Report, START, ViewOptions};
+use vfm_rust::io::datasets::{Dataset, Formulation};
+use vfm_rust::io::report::{self, Map, Report, START, ViewOptions};
 
 const TEMPLATE: &str = include_str!("../examples/view/template.html");
 

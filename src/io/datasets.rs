@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 
 pub use config::{Datasets, Entry, FOLDER_FILE};
 
-use crate::displacement::{Displacements, Trim};
 use crate::fast::{Elasticity, FastError, LinearHardeningParams, LudwikParams};
-use crate::loaders::LoadError;
+use crate::io::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
+use crate::strain::displacement::{Displacements, Trim};
 use crate::vfs::create_uniform_c22_virtual_field;
 
 /// The true parameters of a dataset with any hardening law.

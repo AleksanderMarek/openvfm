@@ -5,15 +5,15 @@ mod common;
 use common::sheet;
 use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
-use vfm_rust::bending::Bending;
-use vfm_rust::displacement::{DisplacementError, Displacements, Trim, without_ends};
 use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
-use vfm_rust::local_fit::{
+use vfm_rust::strain::bending::Bending;
+use vfm_rust::strain::displacement::{DisplacementError, Displacements, Trim, without_ends};
+use vfm_rust::strain::local_fit::{
     EDGE_WIDENING, EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields,
     fitted_fields_at_edges, fitted_fields_by_edge, fitted_gradient, fitted_gradient_by_edge,
     suggested_width,
 };
-use vfm_rust::modes::{Modes, keep_modes};
+use vfm_rust::strain::modes::{Modes, keep_modes};
 use vfm_rust::{Gradient2D, GradientSeries};
 
 const SHAPE: (usize, usize) = (34, 40);

@@ -13,10 +13,10 @@
 use nalgebra::{DMatrix, SymmetricEigen};
 use rayon::prelude::*;
 
-use crate::displacement::DisplacementError;
 use crate::fast::simd::{Backend, Simd, SimdTask, dispatch};
-use crate::filter::{Aligned, combine};
 use crate::models::{Gradient2D, GradientSeries};
+use crate::strain::displacement::DisplacementError;
+use crate::strain::filter::{Aligned, combine};
 
 /// How many modes to keep.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

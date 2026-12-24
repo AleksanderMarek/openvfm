@@ -8,16 +8,16 @@ use std::sync::OnceLock;
 use common::{TempFolder, specimen};
 use vfm_rust::constitutive::ConstitutiveModel;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::datasets::{Dataset, Formulation, Measurements};
 use vfm_rust::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain,
     Problem, StressHistory,
 };
-use vfm_rust::kinematics::{
+use vfm_rust::io::datasets::{Dataset, Formulation, Measurements};
+use vfm_rust::reference::cost_func::compute_residuals;
+use vfm_rust::reference::kinematics::{
     KinematicsError, apply_elastic_volume_change, log_strain, material_virtual_field,
 };
-use vfm_rust::optimization::LevenbergMarquardtOptimizer;
+use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
 use vfm_rust::{
     Force, Gradient2D, GradientSeries, StrainInput, TimeSeries, VirtualField, VirtualGradient,
 };

@@ -11,14 +11,14 @@ use vfm_rust::constitutive::hardening::{Hardening, LinearHardening, VoceHardenin
 use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::displacement::{Displacements, GradientOptions, specimen_fields};
 use vfm_rust::fast::{
     Elasticity, FastModel, HillParams, LinearHardeningParams, LudwikParams, PackedStrain,
     Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
     SwiftParams, Unloading, Yld2000Params, Yld2000Rolling,
 };
-use vfm_rust::kinematics::{log_strain, material_virtual_field, spatial_log_strain};
+use vfm_rust::reference::cost_func::compute_residuals;
+use vfm_rust::reference::kinematics::{log_strain, material_virtual_field, spatial_log_strain};
+use vfm_rust::strain::displacement::{Displacements, GradientOptions, specimen_fields};
 use vfm_rust::{
     Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualField, VirtualGradient,
 };

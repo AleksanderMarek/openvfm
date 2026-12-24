@@ -6,10 +6,12 @@ use std::sync::OnceLock;
 use vfm_rust::constitutive::ConstitutiveModel;
 use vfm_rust::constitutive::hardening::{Hardening, LudwikHardening};
 use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::datasets::{Dataset, Measurements};
-use vfm_rust::kinematics::{apply_elastic_volume_change, log_strain, material_virtual_field};
-use vfm_rust::optimization::LevenbergMarquardtOptimizer;
+use vfm_rust::io::datasets::{Dataset, Measurements};
+use vfm_rust::reference::cost_func::compute_residuals;
+use vfm_rust::reference::kinematics::{
+    apply_elastic_volume_change, log_strain, material_virtual_field,
+};
+use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
 use vfm_rust::{
     Coords, Force, Gradient2D, GradientSeries, StrainInput, TimeSeries, VirtualGradient,
 };

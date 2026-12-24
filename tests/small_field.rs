@@ -6,7 +6,7 @@ use common::{Specimen, specimen};
 use vfm_rust::fast::{
     Elasticity, FastVonMises, LinearHardeningParams, PackedStrain, StressHistory,
 };
-use vfm_rust::kinematics::Polar;
+use vfm_rust::reference::kinematics::Polar;
 
 const ELASTICITY: Elasticity = Elasticity {
     youngs_modulus: 200_000.0,

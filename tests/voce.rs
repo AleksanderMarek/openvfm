@@ -14,7 +14,6 @@ use vfm_rust::constitutive::hardening::{Hardening, VoceHardening};
 use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::constitutive::yld2000::Yld2000Plasticity;
-use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Bounds, Elasticity, FastError, FastModel, Fit, HardeningParameters, HillParams,
     LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
@@ -22,7 +21,10 @@ use vfm_rust::fast::{
     VoceParams, YieldStresses, Yld2000Law, Yld2000Params, Yld2000Rolling, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::kinematics::{apply_elastic_volume_change, log_strain, spatial_log_strain};
+use vfm_rust::io::datasets::Dataset;
+use vfm_rust::reference::kinematics::{
+    apply_elastic_volume_change, log_strain, spatial_log_strain,
+};
 use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
