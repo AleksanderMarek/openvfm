@@ -142,4 +142,4 @@ Von Mises with Ludwik hardening, coarse meshes (2200 to 5000 elements), 15 steps
 
 ## Not done
 
-Production runs with Yld2000-2D at five angles (state in [log.md](log.md)), solids for the tight radii, buckling, images.
+Solids for the tight radii, buckling, images.
