@@ -296,9 +296,9 @@ def main() -> None:
         if not args.work:
             parser.error("--reuse needs --work")
         settings = json.loads((args.work / "model.json").read_text())
-        # gmsh does not number a mesh the same way twice, so it was saved.
         if args.exact and settings["element"] == "CPS8":
             parser.error(NO_EXACT)
+        # gmsh does not number a mesh the same way twice, so it was saved.
         model = Mesh(**np.load(args.work / "mesh.npz"))
         results = read_results(
             args.work, model, settings["thickness"], len(settings["pull"])
