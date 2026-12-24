@@ -594,7 +594,9 @@ def test_isotropic_yld2000_is_von_mises(tmp_path, monkeypatch):
         force = abs(b.force / a.force - 1).max()
         stress = b.stress - a.stress
         rms, largest = np.sqrt((stress**2).mean()), abs(stress).max()
-        print(f"{exponent}: force {force:.2%}, {rms:.3f} RMS, {largest:.2f} MPa at most")
+        print(
+            f"{exponent}: force {force:.2%}, {rms:.3f} RMS, {largest:.2f} MPa at most"
+        )
         assert force < 1e-3 and rms < 0.3 and largest < 5
 
 

@@ -75,7 +75,7 @@ struct Real {
     stress: Option<[[f64; 3]; 3]>,
 }
 
-const REAL: [Real; 2] = [
+const REAL: [Real; 3] = [
     Real {
         name: "issue 44, provisional: DN-30-1, DN-45-3, DN-60-1, total, first correction of bending",
         r: [[1.50, 1.10, 0.91], [1.34, 1.12, 1.28], [0.98, 1.02, 1.66]],
@@ -88,6 +88,16 @@ const REAL: [Real; 2] = [
             [206.0, 196.0, 181.0],
             [194.0, 205.0, 194.0],
             [189.0, 214.0, 200.0],
+        ]),
+    },
+    // Added after the fits: the fixed fields need a real pattern from the same fields.
+    Real {
+        name: "perf-log, bending not removed: all sound tests of an angle, raw, fixed",
+        r: [[1.52, 1.35, 0.71], [1.45, 1.06, 1.49], [1.20, 1.02, 1.73]],
+        stress: Some([
+            [212.0, 173.0, 173.0],
+            [183.0, 203.0, 184.0],
+            [182.0, 208.0, 197.0],
         ]),
     },
 ];
