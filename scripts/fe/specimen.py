@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 from fe import (
     ELEMENTS,
+    Hill,
     Located,
     Ludwik,
     Material,
@@ -48,6 +49,12 @@ SHAPES = {
         Sheet(45.0, 32.0, [Cut(-22.5, 0, 13.5, 13.5), Cut(22.5, 0, 13.5, 13.5)]),
         17.8,
         0.5,
+    ),
+    # Fig. 2b of Marek, Davis, Kim and Pierron, 2020: 45 x 135 mm with grips, notches of
+    # radius 11 mm. The paper does not give the length of the grips: 30 mm is assumed.
+    # Region and pull are about those of the test DN-45-3.
+    "deep-notched": Shape(
+        Sheet(45.0, 75.0, [Cut(-22.5, 0, 11, 11), Cut(22.5, 0, 11, 11)]), 17.6, 1.5
     ),
     # An off-centre hole and two different notches at different heights.
     "hole-notches": Shape(
@@ -196,6 +203,18 @@ def main() -> None:
         parser.add_argument(
             f"--{name}", type=float, help=f"{what} [default: {', '.join(defaults)}]"
         )
+    parser.add_argument(
+        "--hill",
+        metavar="S22,S33,S12",
+        help="Hill48 with these yield stresses in MPa and Ludwik hardening along the "
+        "rolling direction; needs CCX with umat_hill.f, see README.md",
+    )
+    parser.add_argument(
+        "--angle",
+        type=float,
+        help="with --hill: degrees from x to the rolling direction, positive towards y; "
+        "90 minus the angle between pull and rolling direction",
+    )
     parser.add_argument("--size", type=float, default=0.6, help="of elements, mm")
     parser.add_argument(
         "--size-at-cuts", type=float, default=0.2, help="of elements, mm"
@@ -232,6 +251,15 @@ def main() -> None:
             material = material_of(
                 args.hardening, {name: getattr(args, name) for name in PARAMETERS}
             )
+            if args.hill:
+                if args.hardening != "ludwik" or args.angle is None:
+                    raise ValueError("--hill needs --hardening ludwik and --angle")
+                s22, s33, s12 = map(float, args.hill.split(","))
+                material = Hill(
+                    **asdict(material), s22=s22, s33=s33, s12=s12, angle=args.angle
+                )
+            elif args.angle is not None:
+                raise ValueError("--angle is for --hill")
         except ValueError as error:
             parser.error(str(error))
         settings = {
