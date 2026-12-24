@@ -10,12 +10,16 @@ gives neighbouring points the correlation of overlapping subsets (0.33 at a step
 with a subset of 21) and cut subsets more noise. Every image is drawn anew, and the
 noise of the reference image is subtracted from all load steps.
 
+Give every test its own seed: tests on one grid with one seed get the same noise, which then
+does not average out when they are fitted together.
+
 The default size is that of pyvale on the images of `data/image_clean` with independent
 noise of 1.9 to 2.0 grey levels. The error which correlation makes without noise is not
 included.
 """
 
 import argparse
+import json
 import shutil
 from pathlib import Path
 
@@ -75,13 +79,23 @@ def main() -> None:
         metavar=("UX", "UY"),
         help="standard deviation in one image, in complete subsets [default: 0.0120 0.0109]",
     )
-    parser.add_argument("--mm-per-pixel", type=float, default=MM_PER_PIXEL)
+    parser.add_argument(
+        "--mm-per-pixel",
+        type=lambda text: text if text == "grid" else float(text),
+        default=MM_PER_PIXEL,
+        help="a number, or `grid`: the pitch in model.json of the input over --step "
+        "[default: %(default)s]",
+    )
     parser.add_argument("--subset", type=int, default=21, help="pixels [default: 21]")
     parser.add_argument(
         "--step", type=int, default=8, help="pixels between points [default: 8]"
     )
     args = parser.parse_args()
 
+    scale = args.mm_per_pixel
+    if scale == "grid":
+        scale = json.loads((args.input / "model.json").read_text())["pitch"] / args.step
+    print(f"seed {args.seed}, {1000 * scale:.2f} um per pixel")
     valid = np.isfinite(read_grid(args.input / "X.csv"))
     weights = subset_weights(valid, args.subset, args.step)
     random = np.random.default_rng(args.seed)
@@ -90,7 +104,7 @@ def main() -> None:
         shutil.copy(args.input / name, args.output / name)
     steps = len((args.input / "FGlob.csv").read_text().split())
     for name, pixels in zip(("Ux", "Uy"), args.pixels):
-        size = pixels * args.mm_per_pixel
+        size = pixels * scale
         reference = weights @ random.standard_normal(weights.shape[1])
         for t in range(steps):
             values = read_grid(args.input / name / f"{t}.csv")

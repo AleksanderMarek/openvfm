@@ -15,16 +15,17 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 - `specimen.py`: the pipeline. A shape is a rectangular sheet less ellipses, which are holes, or notches where they cross the edge: `--cut X,Y,R` or `X,Y,RX,RY,ANGLE`, repeated. `--work` keeps the files of CalculiX, `--reuse` exports them again on another grid.
   `--points NX,NY`, `--centroids`, `--small-strain` and `--clamped` are for the test of the 2017 paper (`--shape paper-2017`, command in `studies/paper_2017/log.md`).
   `--hardening ludwik` with `--y0`, `--k`, `--n` gives Y = Y0 + K p^n instead of linear hardening with `--y0`, `--h`; see [below](#ludwik-hardening). `model.json` in every folder records the law and its parameters.
-- `noise.py`: noise of DIC on exact displacements, with the correlation of overlapping subsets.
+- `noise.py`: noise of DIC on exact displacements, with the correlation of overlapping subsets. `--mm-per-pixel grid --step 9` takes the pixel size from the grid of the data. Give every test its own seed.
 - `compare_abaqus.py`: runs an Abaqus mesh in CalculiX and compares displacements and force at every load step.
 - `shapes.py`, `outline.py`: specimens with other outlines, see [below](#other-outlines).
+- `regions.py`: where a specimen deforms, how far its region moves, and what the camera sees at the start and the end.
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
 - `hill_dn.sh`, `section_force.py`, `umat.py`: see [Hill48](#hill48) and [Yld2000-2D](#yld2000-2d).
 - `test_fe.py`, `test_outline.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
 
 ## Other outlines
 
-`--shape spline-notch`, `d-specimen`, `hourglass` or `perforated-cross`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`studies/specimens/specimen-shapes.md`](../../studies/specimens/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
+`--shape spline-notch`, `d-specimen`, `hourglass`, `perforated-cross` or `compliant`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`studies/specimens/specimen-shapes.md`](../../studies/specimens/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
 
 ```sh
 uv run --project scripts/fe scripts/fe/specimen.py --shape hourglass --clamped --output <folder> --exact <folder>
@@ -33,6 +34,8 @@ uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py studies/
 
 - **A new shape** is a function in `shapes.py`: closed loops of `Line`, `Arc` and `Spline` in mm, the outer one first, then holes. `rounded` makes a polygon with radii at its corners, `mirrored` the other half. State the source of each dimension. The two ends must be straight, along x, the lowest and highest lines.
 - **Elements** have an eighth of the radius at each curve, but at least `--size-at-cuts` and at most `--size`.
+- **Region and field of view**: `VIEWS` in `shapes.py` has the edge of interest of each shape and the movement of its region from FE. `region_for` finds height and pitch, `picture` the field of view.
+- `deep-notched-tall` is the sheet of `deep-notched` with a region that holds the whole notch.
 - **The grid** spans the widest row of the region, so it is not centred on x = 0 for the D. `--width`, `--height`, `--cut` and `--points` do not apply. `scripts/dic` does not know these shapes yet.
 - **Areas** in `area.csv` are those of the parts of cells inside the outline. A cell with its centre outside gives its part to the nearest point. The uniform field then agrees with the reaction within about 0.05%. Sheets with ellipses keep whole cells, so that old data can be made again; `--exact-areas` changes that and removes the 0.14% of the deep-notched specimen.
 - **Whole sections**: virtual work needs every piece of every row, bridges included. `specimen.py` prints how many pieces have no point.

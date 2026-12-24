@@ -195,6 +195,9 @@ def mesh(
         if isinstance(sheet, Outline):
             # The frontal one for quadrilaterals leaves almost flat corners at tight radii.
             gmsh.option.setNumber("Mesh.Algorithm", 6)
+            # Joining triangles must not leave a flat corner either, as in `compliant`, where a
+            # short arc meets a line. The default, 0.01, lets those of 0.04 pass.
+            gmsh.option.setNumber("Mesh.RecombineMinimumQuality", 0.2)
         gmsh.model.mesh.generate(2)
         gmsh.model.mesh.setOrder(order)
 

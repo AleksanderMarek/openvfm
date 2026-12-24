@@ -10,9 +10,10 @@
 # DN-45-3; yld2000 is the reference of the paper from dogbone and bulge tests (Table 4, 10 MPa).
 # SIZES="1.0 0.3" sets the elements far from and at the notches, PULLS the angles, SHAPE one
 # of `specimen.py` instead of deep-notched, with its own elements, grid and pull; PULL is the
-# last displacement in mm, STEPS their number.
+# last displacement in mm, STEPS their number. deep-notched is the low region of the measured
+# tests, for data/hill_dn and data/yld2000_dn; deep-notched-tall has the whole notch.
 set -eu
-[ $# -ge 2 ] || { sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 1; }
+[ $# -ge 2 ] || { sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1; }
 here=$(dirname "$0"); output=$1; work=$2; threads=${3:-3}
 case ${MATERIAL:-hill} in
 hill) material="--y0 174.3 --k 504.4 --n 0.51 --hill 176.7,190.5,106.3" ;;
@@ -22,6 +23,7 @@ esac
 shape=${SHAPE:-deep-notched}
 case $shape in
 deep-notched) sizes=${SIZES:-1.0 0.3}; more="--pull ${PULL:-1.5} --pitch 0.14" ;;
+deep-notched-tall) sizes=${SIZES:-}; more="--exact-areas ${PULL:+--pull $PULL}" ;;
 *) sizes=${SIZES:-}; more=${PULL:+--pull $PULL} ;;
 esac
 if [ -n "$sizes" ]; then
