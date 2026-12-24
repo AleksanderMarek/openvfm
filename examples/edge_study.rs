@@ -1031,7 +1031,7 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
 
 type Hill = HillParams<LudwikParams>;
 
-/// Of the deep-notched specimen, and the bounds of `docs/dc04-protocol.md`.
+/// Material of the FE tests with Hill48 (`scripts/fe`), and wide bounds.
 const HILL: [f64; 6] = [174.3, 504.4, 0.51, 176.7, 190.5, 106.3];
 const HILL_LOWER: [f64; 6] = [80.0, 100.0, 0.1, 80.0, 80.0, 45.0];
 const HILL_UPPER: [f64; 6] = [300.0, 1500.0, 0.9, 300.0, 300.0, 180.0];
@@ -1041,7 +1041,7 @@ const HILL_STARTS: [[f64; 6]; 2] = [
     [220.0, 800.0, 0.7, 230.0, 160.0, 130.0],
 ];
 
-/// As in `hill_fe`: the largest RMS difference in % of the flow curves in tension from
+/// The largest RMS difference in % of the flow curves in tension from
 /// 0.002 to 0.1, and of the r-values, over every 5 degrees from 0 to 90.
 fn hill_errors(found: Hill) -> Result<[f64; 2]> {
     let of = |p: Hill| HillCoefficients::new(p.hardening.y0, p.yield_stresses);
