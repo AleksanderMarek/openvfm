@@ -14,7 +14,7 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - `render.py`, `look.py`, `camera.py`, `dic.py`: the parts, to use from Python.
 - Tests: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 20 s.
 
-`docs/perf-log.md` has the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
+`docs/records/displacements-from-images.md` and `docs/records/riley-images.md` have the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
 
 ## From FE to parameters
 
@@ -87,4 +87,4 @@ uv run --project scripts/dic scripts/dic/known_motions.py --output data/known_mo
 - **The axes tilt with the sheet**, unless `--keep-tilt` is given. On a tilted sheet the slope of the thinning surface looks like strain in a plane F: a tilt of 0.4 degrees moves H by 60 MPa with the uniform field, even with exact displacements. `exact/` keeps the tilt, `exact_level/` does not; identify from the latter.
 - **Keep the specimen in view**: the images have a margin of 40 pixels around the grid (`--margin`). If the moving end travels about as far, its points leave the images, and correlation fails there or the edge points are off by 0.1 pixels and more.
 - **Edges**: pyvale correlates the whole square subset, with the background in it; its option for partial subsets and the mask only select points. The nearest points to an edge are off by up to 0.07 pixels, so those with less than 0.6 of their subset on the specimen are left out and the grid is extrapolated there. A background as bright as the specimen (`--background 120`) lowers the errors at straight edges by about a third.
-- **Errors**: `known_motions.py` measures them, with the results in `docs/perf-log.md`. In the plane they are no larger than those of 2D DIC, and motion out of plane adds none. W scatters about 6 times as much as U and V.
+- **Errors**: `known_motions.py` measures them, with the results in `docs/records/stereo-dic.md`. In the plane they are no larger than those of 2D DIC, and motion out of plane adds none. W scatters about 6 times as much as U and V.

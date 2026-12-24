@@ -118,7 +118,7 @@ ln U and ln V have the same principal values and differ by the rotation R. Incre
 - **Large deformation**: internal work is `sum(P_ij G_ij area)`, with `P = J sigma F^-T` and `G_ij = du_i/dX_j`. So `P12` goes with `du_x/dY` and `P21` with `du_y/dX`: the first index is the direction of the force, the second the normal of the undeformed section. Some books call the transpose the first Piola-Kirchhoff stress, or nominal stress.
 - **Small strain**: `sum((s11 G11 + s22 G22 + s12 (G12 + G21)) area)`, without J.
 - `J = exp((1 - 2 nu) / E (s11 + s22))`, the elastic volume change. It multiplies the work, not the stress returned. *MATLAB*: `det(F_2D) (1 + eps33)`.
-- *MATLAB* computes `J F^-1 sigma`, the transpose of P, but pairs its 12 component with `du_1/dX_2`. So sensitivity-based fields get slightly wrong shear work there. The uniform field has only `G22` and is not affected. `docs/perf-log.md` has the size of the effect.
+- *MATLAB* computes `J F^-1 sigma`, the transpose of P, but pairs its 12 component with `du_1/dX_2`. So sensitivity-based fields get slightly wrong shear work there. The uniform field has only `G22` and is not affected. `docs/records/sensitivity-fields.md` has the size of the effect.
 
 *Checked by the example above, one component of `G` at a time; `work_and_stress_match_the_scalar_reference` in `tests/large_deformation.rs`.*
 

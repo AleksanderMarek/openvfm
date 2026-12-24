@@ -390,7 +390,7 @@ fn every_treatment_of_unloading_is_accepted_and_counts() {
 }
 
 /// Values of `examples/dic_study.rs` and `tests/displacement.rs`, in
-/// `docs/perf-log.md`, with the E and method they were made with. Without the data
+/// `docs/records/displacements-from-images.md`, with the E and method they were made with. Without the data
 /// there is nothing to check.
 #[test]
 fn named_displacements_give_the_documented_parameters() {
@@ -502,7 +502,7 @@ fn the_default_method_is_the_linear_fit_with_all_modes() {
     assert!(text.contains("local linear fit, sigma 3"), "{text}");
 }
 
-/// The "New defaults" table of `docs/perf-log.md`. Fifty load steps, so that all
+/// The "New defaults" table of `docs/records/new-defaults.md`. Fifty load steps, so that all
 /// modes differs from the automatic choice.
 #[test]
 fn image_data_use_the_new_defaults() {
