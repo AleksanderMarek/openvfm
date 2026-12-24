@@ -430,7 +430,7 @@ impl<M: Material, const TREAT: bool> SimdTask for PlasticStrainTask<'_, M, TREAT
         let k = self.material.splat::<S>();
         let step_len = NC * BLOCK;
         let blocks = self.strain.chunks_exact(self.ntime * step_len);
-        for (strain, out) in blocks.zip(self.out.chunks_exact_mut(BLOCK)) {
+        for (strain, out) in blocks.zip(self.out.as_chunks_mut::<BLOCK>().0) {
             for at in (0..BLOCK).step_by(S::LANES) {
                 let (mut state, mut unused) = k.start();
                 let mut memory = Memory::new(self.unloading);
