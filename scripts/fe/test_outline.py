@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fe import Located
-from mesh import Cut, Sheet, mesh, quality
+from mesh import Cut, Sheet, mesh, quality, radius_of
 from outline import (
     Arc,
     Line,
@@ -194,9 +194,7 @@ def test_deep_notched_as_an_outline_is_the_sheet():
 def test_shapes(name):
     shape = OUTLINES[name]
     outline = Outline.read(json.loads(json.dumps(shape.sheet.record())))
-    # Coarse, but gmsh gives `compliant` two flat elements then.
-    coarse = 1 if name == "compliant" else 2
-    model = mesh(outline, coarse * shape.size, coarse * shape.size_at_cuts)
+    model = mesh(outline, 2 * shape.size, 2 * shape.size_at_cuts)
     assert quality(model).min() > 0.25
     exact = area_of(outline.outer.polygon(0.01))
     exact -= sum(area_of(hole.polygon(0.01)) for hole in outline.holes)
@@ -285,6 +283,60 @@ def test_outlines_from_cad(name):
         row = outline.intervals(y)
         assert np.allclose(row, -row[::-1, ::-1], atol=1e-6)
         assert np.allclose(row, outline.intervals(-y), atol=1e-6)
+
+
+# Of quarter models, read from the CAD of both shapes: size, points where parts meet, and
+# (radius, a point in the middle of the arc).
+CAD = {
+    "compliant": (
+        (65.7, 140),
+        [
+            (11.25, 47.7085),
+            (12.6092, 43.6463),
+            (23.3754, 29.359),
+            (27, 18.5263),
+            (27.8158, 10.016),
+            (32.85, 0),
+            (6.5223, 0),
+            (4.227, 5.0912),
+            (0, 16.1641),
+            (15.3, 4.275),
+            (18.2683, 8.7105),
+            (9.4298, 27.4623),
+            (12.6, 6.975),
+        ],
+        [
+            (0.9, (6.9104, 36.2995)),
+            (2.25, (0, 16.1641)),
+            (2.7, (18.647, 5.8339)),
+            (18, (26.0698, 24.2378)),
+            (5.4, (27.2079, 11.3858)),
+            (6.75, (32.5901, 1.8551)),
+            (6.75, (6.0085, 2.5831)),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", CAD)
+def test_joints_and_radii_of_the_cad(name):
+    size, joints, arcs = CAD[name]
+    outline = OUTLINES[name].sheet
+    assert np.allclose(outline.limits(), np.outer([-0.5, 0.5], size), atol=1e-4)
+    curves = [c for loop in outline.loops() for c in loop.curves(0.01)]
+    for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        for p in joints:
+            ends = np.array([c[0] for c in curves])
+            distance = np.hypot(*(ends - np.multiply(p, (sx, sy))).T).min()
+            assert distance < 2e-4, (sx, sy, p)
+        for radius, p in arcs:
+            at = np.multiply(p, (sx, sy))
+            distance, curve = min(
+                ((np.hypot(*(c - at).T).min(), c) for c in curves if len(c) > 2),
+                key=lambda pair: pair[0],
+            )
+            assert distance < 6e-3, (sx, sy, p)
+            assert np.isclose(radius_of(curve), radius, rtol=2e-3), (sx, sy, p)
 
 
 def test_printed_dimensions():
