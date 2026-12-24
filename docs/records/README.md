@@ -11,6 +11,7 @@ Measurements in full: tables, commands, designs and limits written beforehand. T
 
 - [`von-mises-speed.md`](von-mises-speed.md): Timings of von Mises with linear hardening, all kinds of fields, and what made it fast
 - [`rust-1.100.md`](rust-1.100.md): Old and new compiler and packages
+- [`python-bindings.md`](python-bindings.md): The package for Python: same parameters as the command line, time added
 
 ## Accuracy, fields and materials
 

@@ -231,6 +231,7 @@ Every use from code goes through `vfm_rust::fast`. `cargo doc --open` shows exam
 | `src/vfs` | virtual fields and the virtual mesh |
 | `src/io` | CSV readers, datasets, results for the map viewer |
 | `src/cli` | the command line |
+| [`python`](python/README.md) | the same solver as a Python package, from NumPy arrays |
 | `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
 | `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
 | `reference` | the original MATLAB code, its reports, and papers |
@@ -279,6 +280,6 @@ CI uses Rust 1.100.1 and no data, so the checks of published numbers are reporte
 VFM_BACKEND=portable cargo test --release            # or avx2, avx512
 ```
 
-The tests which run CalculiX, and those of `scripts/dic`, run only by hand: "CalculiX and DIC tests" under Actions, "Run workflow" ([`manual.yml`](.github/workflows/manual.yml)). CI sets no limits on speed.
+The tests which run CalculiX, and those of `scripts/dic` and `python`, run only by hand: "CalculiX, DIC and Python tests" under Actions, "Run workflow" ([`manual.yml`](.github/workflows/manual.yml)). CI sets no limits on speed.
 
 Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).

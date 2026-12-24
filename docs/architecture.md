@@ -45,6 +45,8 @@ The command line is in `cli/` and belongs to the program, not the library. The f
 
 The full-field maps come from `examples/view.rs` and `io/report.rs`.
 
+The package for Python is in `python/` at the root, a crate of its own over the same library: `deformation.rs` does the work of `read`, `problem.rs` of `prepare`, `fit.rs` of the fits, and `with_model!` in `material.rs` picks the types of criterion and law at run time.
+
 ## When sensitivity-based fields are updated
 
 With `--fields total` or `incremental`, the fields and the scales of the residuals **are recomputed during the identification**:
