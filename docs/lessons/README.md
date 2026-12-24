@@ -38,7 +38,7 @@ The present times are in [`speed.md`](../speed.md).
 
 ## FE and images
 
-- [**CalculiX matches Abaqus only with eight-node elements in a thin model**](finite-elements.md): 0.06% in force.
+- [**CalculiX matches Abaqus only with eight-node elements in a thin model**](finite-elements.md): 0.06% in force. Mesh, element and increments move the flow curve by less than 0.1%, far less than preprocessing.
 - [**Rendered images are accurate enough**](synthetic-images.md); it is their noise which must be realistic. Ideal images have less than half the real scatter.
 - [**Two cameras avoid false strain**](stereo-dic.md), if the axes tilt with the sheet and edge points are chosen with care.
 

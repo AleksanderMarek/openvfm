@@ -9,8 +9,21 @@
 - `*PLASTIC` hardens in Cauchy stress. An older part of the record says Kirchhoff and is corrected there.
 - Ludwik tables of more than 200 rows made CalculiX fail, and plastic strains of 1e-23 in them raised the force at first yield 1.6 times. `fe.py` now avoids both.
 
-**Checks on the second specimen**: eight increments per load step instead of four move H by 1 MPa without smoothing, a finer mesh by up to 4 MPa.
+**The FE model is not what limits an identification.** At tight notches (0.7 mm elements, 0.25 mm at the cuts), change of the flow curve in %, uniform / total:
+
+| Change | Size |
+|---|---|
+| 12 increments per load step instead of 4 | 0.007 / 0.005 |
+| Another mesh of the same sizes | up to 0.039 / 0.019 |
+| Other element sizes, down to half | up to 0.057 / 0.073 |
+| `CPS8` instead of `CPS8R` | 0.070 / 0.094 |
+| For comparison: error of the default fit from exact displacements to strain | 2.98 / 2.84 |
+
+- **Do not read differences below about 0.1% between two methods** from one FE model of this kind.
+- **gmsh does not repeat a mesh** from the same sizes. To see the effect of another setting, keep the mesh (`convergence.py same-mesh`).
+- **Force does not show it**: it changes by at most 0.014%, while strain within 1 mm of the outline differs by 234e-6 RMS from that with elements half the size.
+- One shape and one material; scatter from three meshes.
 
 **"Exact" data have limits.** Coordinates rounded to six digits leave 27e-6 of noise in F for the first specimen, 3e-6 for those from CalculiX. Stress at edge points is not exact at all, see [accuracy](solver-accuracy.md).
 
-**Records**: [CalculiX against Abaqus](../records/calculix-second-specimen.md#against-abaqus), [Ludwik](../records/ludwik-hardening.md#calculix), [demonstrator](../records/demonstrator.md)
+**Records**: [convergence at tight notches](../records/fe-convergence.md), [CalculiX against Abaqus](../records/calculix-second-specimen.md#against-abaqus), [Ludwik](../records/ludwik-hardening.md#calculix), [demonstrator](../records/demonstrator.md)

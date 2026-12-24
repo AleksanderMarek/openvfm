@@ -1,6 +1,8 @@
 # Is the FE model of a specimen with tight notches fine enough?
 
-> **UNFINISHED, paused on 2026-12-24.** The six planned variants are done, and the limit of 0.05 is missed. Four runs which say why are missing, so there is no conclusion yet. See [State](#state) at the end.
+> **Yes, for identification.** Another mesh size, element or number of increments moves the flow curve by at most 0.09%, while the default fit from exact displacements to strain is wrong by 2.98 / 2.84% (uniform / total) on this specimen. See [Conclusion](#conclusion).
+>
+> **The limit of 0.05 below no longer applies.** An agent proposed it; the user dropped it on 2026-12-24, after the first six runs had missed it: limits on recovered parameters make sense only in smoke tests with F directly from FE. The protocol and the verdicts of the first table are kept as history.
 
 2026-12-24, issue 36. The same question was answered for the demonstrator specimen, whose notches are wide (radii of 8 to 9 mm at the root): mesh, integration and increments moved the fits by at most 0.01 points. Here it is `hole-notches`, the specimen of `fe_hole_notches`: a hole of radius 3 mm, notches of 2.5 and 1.5 mm.
 
@@ -72,33 +74,72 @@ Strain 22 at the last step against the finest mesh (half), RMS / largest in 1e-6
 - Force changes by at most 0.014% and shows none of this.
 - Against the finest mesh, interpolation within elements and displacements of the nodes contribute about equally to the difference in strain.
 
-## State
+## Results of the four runs on the same meshes
 
-**Paused a second time on 2026-12-24, after 14:17.** The branch `worktree-agent-ac3db2bdd36c7d394` contains the earlier work merged with master. Two jobs were started there and left to finish by themselves; **nobody has looked at their results, nor checked that they finished**:
+2026-12-24, same machine and points. `compare` returned the first six fits unchanged to the last digit. "Error" and "moved" as in the first table.
 
-- The four runs on the same mesh, in `data/fe_convergence/hole_notches/work/{same_full,same_increments,remeshed_1,remeshed_2}`. A run is complete if its folder has a `specimen.log`, which is written last.
-- The full demonstrator, in `data/fe_convergence/demonstrator_full`. It is complete if `stamps/` has `fe`, `images`, `dic` and `vfm` and `report/` has the document.
+| Model | Elements | Time, s, 1 thread | Force against standard, last / largest, % | Uniform: Y0, H, error, moved | Total: Y0, H, error, moved |
+|---|---|---|---|---|---|
+| `CPS8`, mesh of the standard | 3996 | 1247 | +0.0042 / 0.0142 | 209.928, 1606.90, +0.119, -0.067 | 209.989, 1601.97, +0.037, -0.091 |
+| 12 increments, mesh of the standard | 3996 | 1215 | -0.0006 / 0.0093 | 210.065, 1604.48, +0.113, +0.007 | 210.090, 1604.59, +0.123, -0.005 |
+| Standard, second mesh | 4012 | 528 | -0.0001 / 0.0008 | 210.062, 1605.64, +0.136, +0.030 | 210.096, 1604.26, +0.119, -0.010 |
+| Standard, third mesh | 3988 | 516 | -0.0002 / 0.0008 | 210.080, 1603.48, +0.097, -0.009 | 210.099, 1603.74, +0.109, -0.019 |
 
-Both folders are in `data/` **of the worktree** `.claude/worktrees/agent-ac3db2bdd36c7d394`, on a copy of the first six runs. git ignores them, so copy them to `data/fe_convergence` of the main checkout before the worktree is removed. `convergence_first_six.json` there keeps the values of the first table, as `compare` overwrites `convergence.json`.
+With the first six runs, each change of the model can be read twice, on two meshes, and the scatter from three:
 
-After the merge, `ruff check` and the Python tests of `test_convergence.py`, `test_specimen.py` and the demonstrator pass. `cargo test --release` was started, its result not read (`target/test.log`).
+| Effect | Mesh | Curve moved, uniform / total, % | Strain 22, RMS inside / within 1 mm, 1e-6 |
+|---|---|---|---|
+| `CPS8` instead of `CPS8R` | first | -0.067 / -0.091 | 70 / 210 |
+| | third | -0.070 / -0.094 | 68 / 204 |
+| 12 increments instead of 4 | first | +0.007 / -0.005 | 3 / 6 |
+| | second | +0.007 / -0.005 | 3 / 6 |
+| Another mesh of the same sizes | first to second | +0.030 / -0.010 | 35 / 119 |
+| | first to third | -0.009 / -0.019 | 34 / 116 |
+| | second to third | -0.039 / -0.010 | 27 / 71 |
+| Coarse mesh | new | +0.054 / +0.056 | |
+| Fine mesh | new | +0.057 / -0.043 | |
+| Elements half the size | new | -0.057 / -0.073 | 69 / 234 |
 
-**Finished before**: the six runs above, in `data/fe_convergence/hole_notches`, with their fits and `convergence.json`; the small run of the demonstrator, in `data/fe_convergence/demonstrator_quick`. There strain 22 of the two meshes differs by 234e-6 RMS inside (500 allowed) and 459e-6 within 1 mm of the outline (1000 allowed).
+## The demonstrator in full
 
-**Missing**
+`run.py --set run.threads=5 --output data/fe_convergence/demonstrator_full`, 6.0 minutes. Strain 22 of its two meshes at the last step differs by **77e-6 RMS inside and 134e-6 within 1 mm of the outline** (largest 781e-6 and 859e-6). The tolerances of 100e-6 and 200e-6, set before the run, were met. They were removed afterwards with the limit above: the demonstrator reports these numbers and does not judge them.
 
-- `compare` with the four runs on the same mesh, and its table here.
-- Reading the full run of the demonstrator: whether its tolerances of 100e-6 and 200e-6 are met is not known.
-- The conclusion here, the lesson in `docs/lessons/finite-elements.md`, and, if the limit stays missed, a proposal for structured rings around the notches.
-- `docs/demonstrator.md` must be made again on the user's laptop, with `--repeat` and `--realistic` too: new tolerances change the settings, and recorded runs with other settings are not shown.
+## Conclusion
 
-Next commands, from the root of the worktree. `compare` needs all four runs complete. `same-mesh` solves all four again, so use it only if one is missing; the demonstrator skips stages which are complete.
+Flow curve, %, uniform / total, hole and tight notches:
 
-```sh
-export CCX=<path to ccx>
-cargo build --release
-# only if a run is missing:
-# uv run --project scripts/fe scripts/fe/convergence.py same-mesh data/fe_convergence/hole_notches
-uv run --project scripts/fe scripts/fe/convergence.py compare data/fe_convergence/hole_notches
-uv run --project scripts/demonstrator scripts/demonstrator/run.py --set run.threads=5 --output data/fe_convergence/demonstrator_full
-```
+| Source | Size |
+|---|---|
+| 12 increments instead of 4 | 0.007 / 0.005 |
+| Another mesh of the same sizes, largest of three pairs | 0.039 / 0.019 |
+| Coarser, finer or half-size elements, largest | 0.057 / 0.073 |
+| Full integration | 0.070 / 0.094 |
+| Error against the truth with exact F, all ten models | 0.09 to 0.16 / 0.01 to 0.14 |
+| Error from exact displacements, `--method quadratic` | 1.82 / 1.80 |
+| Error from exact displacements, default fit | 2.98 / 2.84 |
+| Error from noisy images, default fit, worst seed | 2.50 / 1.78 |
+
+The last three are from [`free-edges.md`](free-edges.md), other runs with the same standard sizes.
+
+**Shown**
+
+- The standard model is fine enough to study how displacements become strain: those errors are about 20 to 40 times the largest effect of the FE model.
+- Four increments per step are enough. The effect is the same on two meshes and below the scatter between meshes.
+- `CPS8` moves the curve by the same amount on two meshes, 2 to 5 times the scatter. So this is an effect of the element, not of the new mesh as suspected after the first table.
+- Mesh size acts more than scatter for total fields with half-size elements (0.073 against 0.019). For the uniform field the two are of similar size (0.057 against 0.039).
+- Differences below about 0.1% between two methods, judged on one FE model of this kind, can come from the FE model.
+
+**Supposed, not shown**
+
+- Half-size `CPS8R` moves total fields the same way as `CPS8`, towards the truth. This fits an error of `CPS8R` at this size which a finer mesh removes, but `CPS8` was not run on a finer mesh.
+- With the uniform field about 0.1% of error remains with finer elements, more increments and full integration alike. Its cause was not looked for.
+
+**Limits**: one shape, one material with linear hardening. Scatter comes from three meshes, all of the standard sizes, and the coarse, fine and half-size models have one mesh each.
+
+The numbers give no reason for structured rings of elements around the notches.
+
+## Data and what is left
+
+Results are in `data/fe_convergence` (not in git): `hole_notches`, with `convergence_all_ten.json` for all ten models and `convergence.json` for the first six, and `demonstrator_full`, whose `report_with_tolerances` is the report before the tolerances were removed.
+
+`docs/demonstrator.md` does not have the table of strain yet; it appears when the document is made again on the user's laptop. Its settings and recorded runs stay valid, as no setting changed.

@@ -27,7 +27,7 @@ Measurements in full: tables, commands, designs and limits written beforehand. T
 - [`raw-displacements.md`](raw-displacements.md): Command line, ragged outlines, faster F and areas
 - [`smoothing-and-local-fits.md`](smoothing-and-local-fits.md): Bias from edges, width, order, modes in time, unloaded images
 - [`calculix-second-specimen.md`](calculix-second-specimen.md): CalculiX against Abaqus, a second specimen, the width rule on it
-- [`fe-convergence.md`](fe-convergence.md): **Unfinished.** Mesh, integration and increments at tight notches
+- [`fe-convergence.md`](fe-convergence.md): Mesh, integration and increments at tight notches, against the scatter between meshes and errors of preprocessing
 - [`new-defaults.md`](new-defaults.md): Both specimens side by side, and the results with the present defaults
 - [`free-edges.md`](free-edges.md): Protocol and comparison of `--method quadratic`
 - [`edges-by-kind.md`](edges-by-kind.md): `--method by-edge`, `--ends`, corners of notches and loaded ends, true cell areas
