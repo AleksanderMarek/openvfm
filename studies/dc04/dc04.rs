@@ -11,8 +11,11 @@
 //! cargo run --release --example dc04 -- edges
 //! cargo run --release --example dc04 -- truth [exact|noise|sign]
 //! cargo run --release --example dc04 -- fit ROUTE+ORDER [FIELDS] [GROUP...]
-//! cargo run --release --example dc04 -- orders
+//! cargo run --release --example dc04 -- orders [ROWS]
 //! cargo run --release --example dc04 -- bending ROUTE [FIELDS]
+//! cargo run --release --example dc04 -- fit ROUTE[+ORDER][:ends8][:even|:odd|:double] [FIELDS] [GROUP...]
+//! cargo run --release --example dc04 -- compare ROUTE ROUTE...
+//! cargo run --release --example dc04 -- path ROUTE [FIELDS]
 //! ```
 //!
 //! - `export` compares the new export of DN-45-3 with `data/dn45`.
@@ -35,7 +38,16 @@
 //!   six tests have. Plain routes keep F as measured. As controls, `ROUTE-4` reverses the
 //!   sign, and `ROUTE+4thin` leaves the thinning in W. Groups with six tests: `45+60good`
 //!   and `30+45+60good` (epipolar error below 1 pixel), `45+60w` and `30+45+60w` (all six).
-//! - `orders` compares orders of the polynomial, and `bending` prints the stored fits.
+//! - `orders` compares orders of the polynomial, without ROWS rows at each loaded end, and
+//!   `bending` prints the stored fits.
+//! - `:ends8` leaves out 8 rows at each loaded end, after the fit of F and the removal of
+//!   bending, which use them. `:even` and `:odd` leave out every second load step, and
+//!   `:double` has one more between any two, from `data/dc04_double`
+//!   (`scripts/export_data/dc04.py --double`). Each is stored in a folder of its own.
+//! - `compare` prints the stored fits of several routes, how far they are from those of the
+//!   first, how far repeats of one angle are apart, and the force of tests not in the fit.
+//! - `path` fits the residuals of ROUTE again with the stress integrated through twice as
+//!   many load steps: the error which the steps make.
 //!
 //! `DC04_THREADS` sets the number of threads, 4 by default.
 
@@ -43,7 +55,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use ndarray::Array2;
+use ndarray::{Array2, s};
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, HillParams, LmOptions, LudwikParams, Parameters,
@@ -54,7 +66,8 @@ use vfm_rust::io::datasets::DisplacementTest;
 use vfm_rust::io::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
 use vfm_rust::reference::kinematics::apply_elastic_volume_change;
 use vfm_rust::strain::bending::{Bending, Surfaces, THINNING_SIGMA};
-use vfm_rust::strain::displacement::{DeformationField, Displacements};
+use vfm_rust::strain::displacement::{DeformationField, Displacements, without_ends};
+use vfm_rust::strain::load_steps::{halves, select};
 use vfm_rust::strain::local_fit::{
     FitOptions, LocalFit, fitted_gradient, fitted_gradient_at_edges,
 };
@@ -152,6 +165,7 @@ fn groups() -> Vec<(String, Vec<&'static str>)> {
     out.push(("set1".into(), vec!["DN-30-2", "DN-45-3", "DN-60-2"]));
     out.push(("set2".into(), vec!["DN-30-1", "DN-45-1", "DN-60-1"]));
     // Tests with W, those with a good calibration and all.
+    out.push(("45w".into(), WITH_W[2..4].to_vec()));
     out.push(("45+60good".into(), WITH_W[2..5].to_vec()));
     out.push((
         "30+45+60good".into(),
@@ -211,6 +225,86 @@ fn table(file: &Path) -> Result<Vec<Vec<f64>>, Failure> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let row = |line: &str| line.split(',').map(str::parse).collect::<Result<_, _>>();
     Ok(text.lines().skip(1).map(row).collect::<Result<_, _>>()?)
+}
+
+/// Load steps of a test which are fitted.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Steps {
+    /// Those of the author's files, or of Table 7.
+    #[default]
+    All,
+    /// Every second one, counted back from the last.
+    Even,
+    /// The others, and the last.
+    Odd,
+    /// All, and one image between any two.
+    Double,
+}
+
+/// What `fit` does with the data of a test, `raw+3:ends8:odd` for example.
+#[derive(Clone, Copy)]
+struct Treatment {
+    route: Route,
+    correction: Option<Correction>,
+    /// Rows to leave out at each loaded end.
+    ends: usize,
+    steps: Steps,
+}
+
+impl Treatment {
+    fn parse(text: &str) -> Result<Self, Failure> {
+        let mut parts = text.split(':');
+        let (route, correction) = parse_route(parts.next().unwrap_or_default())?;
+        let mut out = Self {
+            route,
+            correction,
+            ends: 0,
+            steps: Steps::All,
+        };
+        for part in parts {
+            let steps = match part {
+                "even" => Steps::Even,
+                "odd" => Steps::Odd,
+                "double" => Steps::Double,
+                _ => {
+                    let rows = part.strip_prefix("ends").and_then(|n| n.parse().ok());
+                    match rows {
+                        // Always written in one way, since results are stored by name.
+                        Some(rows) if rows > 0 && out.ends == 0 && out.steps == Steps::All => {
+                            out.ends = rows;
+                            continue;
+                        }
+                        _ => {
+                            return Err(format!(
+                                "{part}: use ROUTE[:endsN][:even|:odd|:double], in this order"
+                            )
+                            .into());
+                        }
+                    }
+                }
+            };
+            if out.steps != Steps::All {
+                return Err("only one of even, odd and double".into());
+            }
+            out.steps = steps;
+        }
+        if out.steps == Steps::Double && !matches!(route, Route::Raw | Route::Quadratic) {
+            return Err("twice the load steps exist for raw and quadratic only".into());
+        }
+        Ok(out)
+    }
+}
+
+/// Folder with the data of a test, and the column of its `steps.csv` which marks the load
+/// steps to use.
+fn source(name: &str, route: Route, steps: Steps) -> (PathBuf, usize) {
+    let data = root().join("data");
+    match (route, steps) {
+        (Route::Prepared, _) => (data.join("dc04").join(name), 1),
+        (_, Steps::Double) => (data.join(format!("dc04_double/{name}_displacement")), 3),
+        (Route::Table7, _) => (data.join(format!("dc04/{name}_displacement")), 2),
+        _ => (data.join(format!("dc04/{name}_displacement")), 1),
+    }
 }
 
 fn read_prepared(folder: &Path) -> Result<(Coords, Force, GradientSeries), Failure> {
@@ -304,13 +398,15 @@ fn cell_areas(x: &Array2<f64>, y: &Array2<f64>) -> Array2<f64> {
 
 impl Test {
     fn load(name: &str, route: Route) -> Result<Self, Failure> {
-        let folder = root().join("data/dc04");
-        let raw = folder.join(format!("{name}_displacement"));
+        Self::read(name, route, Steps::All)
+    }
+
+    /// Thinned steps are left to [`Test::prepare`].
+    fn read(name: &str, route: Route, steps: Steps) -> Result<Self, Failure> {
+        let (folder, column) = source(name, route, steps);
         let (coords, force, deformation) = match route {
-            Route::Prepared => read_prepared(&folder.join(name))?,
-            Route::Raw => read_raw(&raw, 1, false)?,
-            Route::Quadratic => read_raw(&raw, 1, true)?,
-            Route::Table7 => read_raw(&raw, 2, false)?,
+            Route::Prepared => read_prepared(&folder)?,
+            _ => read_raw(&folder, column, route == Route::Quadratic)?,
         };
         Ok(Self {
             coords,
@@ -319,6 +415,69 @@ impl Test {
             material_angle: 90.0 - pull(name),
             true_stress: None,
         })
+    }
+
+    /// Load steps and rows are left out last, so that bending is paired with all load steps
+    /// and every window uses all rows.
+    fn prepare(name: &str, how: Treatment) -> Result<Self, Failure> {
+        let mut test = Self::read(name, how.route, how.steps)?;
+        let stereo = match how.correction {
+            Some(_) => {
+                let steps = step_numbers(name, how.route, how.steps)?;
+                Some((OutOfPlane::load(name, "")?, steps))
+            }
+            None => None,
+        };
+        test.treat(name, how, stereo)?;
+        Ok(test)
+    }
+
+    /// `stereo` is needed for bending, with the numbers of the load steps of this test.
+    fn treat(
+        &mut self,
+        name: &str,
+        how: Treatment,
+        stereo: Option<(OutOfPlane, Vec<f64>)>,
+    ) -> Result<(), Failure> {
+        if let Some(correction) = how.correction {
+            let (stereo, steps) = stereo.ok_or("bending needs stereo DIC")?;
+            self.correct(name, &stereo, &steps, correction)?;
+        }
+        let [even, odd] = halves(self.force.len());
+        match how.steps {
+            Steps::Even => self.keep_steps(&even)?,
+            Steps::Odd => self.keep_steps(&odd)?,
+            Steps::All | Steps::Double => {}
+        }
+        self.remove_ends(how.ends)
+    }
+
+    fn keep_steps(&mut self, steps: &[usize]) -> Result<(), Failure> {
+        let missing = "a load step is not there";
+        self.force = Force::from_vec(select(&self.force.values, steps).ok_or(missing)?);
+        self.deformation.time_steps = select(&self.deformation.time_steps, steps).ok_or(missing)?;
+        Ok(())
+    }
+
+    /// Leave out `count` rows at each loaded end. The height of the region follows from the
+    /// points which are left; their areas stay.
+    fn remove_ends(&mut self, count: usize) -> Result<(), Failure> {
+        if count == 0 {
+            return Ok(());
+        }
+        let kept = without_ends(&self.coords.x, None, count)?;
+        let cut = |of: &Array2<f64>| {
+            of.slice(s![kept.rows.clone(), kept.cols.clone()])
+                .to_owned()
+        };
+        let Coords { x, y, area } = &self.coords;
+        self.coords = Coords::from_arrays(cut(x), cut(y), cut(area));
+        for step in &mut self.deformation.time_steps {
+            let [c11, c12, c21, c22] = step.components().map(cut);
+            *step = Gradient2D { c11, c12, c21, c22 };
+        }
+        self.deformation.shape = self.coords.shape();
+        Ok(())
     }
 
     /// With the uniform virtual field.
@@ -494,23 +653,23 @@ impl OutOfPlane {
 }
 
 /// The load steps of a test, as numbered in the files.
-fn step_numbers(name: &str, route: Route) -> Result<Vec<f64>, Failure> {
-    let folder = match route {
-        Route::Prepared => format!("data/dc04/{name}"),
-        _ => format!("data/dc04/{name}_displacement"),
-    };
-    let column = if route == Route::Table7 { 2 } else { 1 };
-    let rows = table(&root().join(folder).join("steps.csv"))?;
+fn step_numbers(name: &str, route: Route, steps: Steps) -> Result<Vec<f64>, Failure> {
+    let (folder, column) = source(name, route, steps);
+    let rows = table(&folder.join("steps.csv"))?;
     let used = rows.iter().filter(|row| row[column] > 0.0);
     Ok(used.map(|row| row[0]).collect())
 }
 
 impl Test {
-    fn correct(&mut self, name: &str, route: Route, how: Correction) -> Result<(), Failure> {
-        let stereo = OutOfPlane::load(name, "")?;
-        let steps = step_numbers(name, route)?;
+    fn correct(
+        &mut self,
+        name: &str,
+        stereo: &OutOfPlane,
+        steps: &[f64],
+        how: Correction,
+    ) -> Result<(), Failure> {
         let surfaces = stereo.surfaces(how.order, how.thinning)?;
-        let surfaces = surfaces.at_times(&stereo.times, &steps)?;
+        let surfaces = surfaces.at_times(&stereo.times, steps)?;
         let measured = self.deformation.clone();
         let places = (&self.coords.x, &self.coords.y);
         let found = surfaces.remove_from(&mut self.deformation, places, THICKNESS, None)?;
@@ -542,7 +701,7 @@ impl Test {
 
 /// Fit residual, noise of the curvature, and swing at the edges against the order of the
 /// polynomial. Strains are those at the surface, `(t / 2) w,ij`, in 1e-6.
-fn orders() -> Result<(), Failure> {
+fn orders(ends: usize) -> Result<(), Failure> {
     let half = 0.5 * THICKNESS;
     println!(
         "| Test | Order | Residual unloaded, um | last step | Noise of bending strain 11, 22, 12, RMS | the same in the middle | Removed at the last step: 11, 22, 12, RMS | Largest within 1 mm of the outline, over all steps | elsewhere |"
@@ -553,7 +712,8 @@ fn orders() -> Result<(), Failure> {
             OutOfPlane::load(name, "_unloaded")?,
             OutOfPlane::load(name, "")?,
         );
-        let test = Test::load(name, Route::Prepared)?;
+        let mut test = Test::load(name, Route::Prepared)?;
+        test.remove_ends(ends)?;
         let (x, y) = (&test.coords.x, &test.coords.y);
         let points: Vec<_> = (x.indexed_iter())
             .filter(|(_, x)| x.is_finite())
@@ -672,6 +832,16 @@ fn print_bending(route: Route, fields: &str) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+fn prepare(
+    names: &[&'static str],
+    how: Treatment,
+) -> Result<BTreeMap<&'static str, Test>, Failure> {
+    names
+        .iter()
+        .map(|n| Ok((*n, Test::prepare(n, how)?)))
+        .collect()
 }
 
 fn load(names: &[&'static str], route: Route) -> Result<BTreeMap<&'static str, Test>, Failure> {
@@ -809,16 +979,16 @@ fn stored(route: &str) -> PathBuf {
 }
 
 fn fit(name: &str, fields: &str, wanted: &[String]) -> Result<(), Failure> {
-    let (route, correction) = parse_route(name)?;
+    let how = Treatment::parse(name)?;
     let folder = stored(name);
     let kind = Fields::parse(fields)?;
     let chosen: Vec<_> = (groups().into_iter())
         .filter(|(name, tests)| {
-            let possible = correction.is_none() || tests.iter().all(|t| WITH_W.contains(t));
+            let possible = how.correction.is_none() || tests.iter().all(|t| WITH_W.contains(t));
             // Those which only this comparison needs are not part of the protocol.
             let extra = name.ends_with("good") || name.ends_with('w');
             let asked = if wanted.is_empty() {
-                correction.is_some() || !extra
+                how.correction.is_some() || !extra
             } else {
                 wanted.contains(name)
             };
@@ -831,12 +1001,7 @@ fn fit(name: &str, fields: &str, wanted: &[String]) -> Result<(), Failure> {
     let mut names: Vec<&str> = chosen.iter().flat_map(|(_, t)| t.clone()).collect();
     names.sort_unstable();
     names.dedup();
-    let mut tests = load(&names, route)?;
-    if let Some(correction) = correction {
-        for (name, test) in &mut tests {
-            test.correct(name, route, correction)?;
-        }
-    }
+    let tests = prepare(&names, how)?;
     std::fs::create_dir_all(&folder)?;
     for (name, members) in chosen {
         let members: Vec<&Test> = members.iter().map(|t| &tests[t]).collect();
@@ -1424,6 +1589,219 @@ fn edges() -> Result<(), Failure> {
 // ------------------------------------------------------------------------- checks
 
 /// The new export of DN-45-3 against `data/dn45`, by points and load steps in common.
+/// Whether a fit is one to compare with: converged, with r-values above 0, off the bounds.
+fn sound(fit: &Stored) -> Result<bool, Failure> {
+    let criterion = Material::new(fit.params)?.criterion;
+    Ok(fit.converged > 0
+        && DIRECTIONS.iter().all(|a| criterion.lankford(*a) > 0.0)
+        && bounds().active(&fit.params).is_empty())
+}
+
+/// Stored fits of several routes side by side, in the measures of the second part of
+/// `studies/dc04/protocol.md`.
+fn compare(routes: &[String]) -> Result<(), Failure> {
+    if routes.is_empty() {
+        return Err("compare needs at least one route".into());
+    }
+    let reference = Reference::load()?;
+    let mut data = Vec::new();
+    for name in routes {
+        let how = Treatment::parse(name)?;
+        let names: Vec<_> = (TESTS.iter())
+            .filter(|(t, sound)| *sound && (how.correction.is_none() || WITH_W.contains(t)))
+            .map(|(t, _)| *t)
+            .collect();
+        data.push(prepare(&names, how)?);
+    }
+    for fields in ["total", "fixed"] {
+        let fits = (routes.iter())
+            .map(|r| read_fits(&stored(r), fields))
+            .collect::<Result<Vec<_>, _>>()?;
+        println!(
+            "\n### {fields} fields\n\n| Tests | Route | Y0, K, n | Stress at 0.002, 0/45/90 | r, 0/45/90 | SSR | Converged, same | Sound | From the first route: stress, % / r | Force of unseen tests, RMS %, by angle: mean | Dogbones 0/45/90, RMS % |"
+        );
+        println!("|---|---|---|---|---|---|---|---|---|---|---|");
+        for (group, _) in groups() {
+            let first = fits[0].iter().find(|f| f.group == group);
+            for ((route, fits), tests) in routes.iter().zip(&fits).zip(&data) {
+                let Some(fit) = fits.iter().find(|f| f.group == group) else {
+                    continue;
+                };
+                let m = Material::new(fit.params)?;
+                let distance = match first {
+                    Some(first) if sound(first)? && sound(fit)? => {
+                        let [stress, r] = largest_errors(fit.params, first.params)?;
+                        format!("{stress:.2} / {r:.3}")
+                    }
+                    _ => "-".into(),
+                };
+                let (mut angles, mut means) = (Vec::new(), Vec::new());
+                for angle in [30.0, 45.0, 60.0] {
+                    let unseen = (tests.iter())
+                        .filter(|(t, _)| pull(t) == angle && !fit.members.contains(t));
+                    let errors = unseen
+                        .map(|(_, t)| Ok(t.force_error(fit.params)?[0]))
+                        .collect::<Result<Vec<_>, FastError>>()?;
+                    if !errors.is_empty() {
+                        let mean = errors.iter().sum::<f64>() / errors.len() as f64;
+                        angles.push(format!("{angle}: {mean:.2}"));
+                        means.push(mean);
+                    }
+                }
+                let strain = grid(0.002, 0.1);
+                let dogbones: Vec<_> = (DIRECTIONS.iter().zip(&reference.dogbone))
+                    .map(|(a, t)| format!("{:.1}", differences(&m.tension(*a, &strain), t)[0]))
+                    .collect();
+                let [y0, k, n, ..] = fit.params.values();
+                println!(
+                    "| {group} | {route} | {y0:.1}, {k:.0}, {n:.3} | {} | {} | {:.3e} | {}, {} | {} | {distance} | {}: **{:.2}** | {} |",
+                    DIRECTIONS
+                        .map(|a| format!("{:.1}", m.tension(a, &[0.002])[0]))
+                        .join(", "),
+                    DIRECTIONS
+                        .map(|a| format!("{:.2}", m.criterion.lankford(a)))
+                        .join(", "),
+                    fit.ssr,
+                    fit.converged,
+                    fit.same,
+                    if sound(fit)? { "yes" } else { "NO" },
+                    angles.join(", "),
+                    means.iter().sum::<f64>() / means.len() as f64,
+                    dogbones.join(", "),
+                );
+            }
+        }
+        println!("\nRepeats of one angle, {fields} fields: stress, % / r between single fits\n");
+        println!("| Tests | {} |", routes.join(" | "));
+        println!("|---{}|", "|---".repeat(routes.len()));
+        for (i, (a, _)) in TESTS.iter().enumerate() {
+            for (b, _) in &TESTS[i + 1..] {
+                if pull(a) != pull(b) {
+                    continue;
+                }
+                let mut cells = Vec::new();
+                for fits in &fits {
+                    let one = |name: &str| fits.iter().find(|f| f.group == name);
+                    cells.push(match (one(a), one(b)) {
+                        (Some(a), Some(b)) if sound(a)? && sound(b)? => {
+                            let [stress, r] = largest_errors(a.params, b.params)?;
+                            format!("{stress:.2} / {r:.3}")
+                        }
+                        _ => "-".into(),
+                    });
+                }
+                if cells.iter().any(|c| c != "-") {
+                    println!("| {a}, {b} | {} |", cells.join(" | "));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `field` of a test with the load steps `steps` of `all`, for the one with all of them:
+/// nothing at the others.
+fn spread(field: &VirtualGradient, scale: f64, steps: &[usize], all: usize) -> VirtualGradient {
+    let (rows, cols) = field.gradient.shape;
+    let mut out = VirtualGradient {
+        gradient: GradientSeries {
+            time_steps: vec![Gradient2D::zeros(rows, cols); all],
+            shape: field.gradient.shape,
+        },
+        displacement: vec![0.0; all],
+    };
+    for (i, &t) in steps.iter().enumerate() {
+        let [c11, c12, c21, c22] = field.at_time(i).components().map(|c| c * scale);
+        out.gradient.time_steps[t] = Gradient2D { c11, c12, c21, c22 };
+        out.displacement[t] = scale * field.displacement[i];
+    }
+    out
+}
+
+/// The stored sound fits of a route against fits of the same residuals (load steps, virtual
+/// fields, scales) with the stress integrated through twice as many load steps.
+fn path(name: &str, fields: &str) -> Result<(), Failure> {
+    let coarse_data = Treatment::parse(name)?;
+    let fine_data = Treatment {
+        steps: Steps::Double,
+        ..coarse_data
+    };
+    if coarse_data.steps != Steps::All {
+        return Err("path needs a route with all load steps".into());
+    }
+    let kind = Fields::parse(fields)?;
+    let options = LmOptions {
+        max_evaluations: 500,
+        ..Default::default()
+    };
+    println!("| Tests, {fields} | Load steps | Stress, % | r | Converged |\n|---|---|---|---|---|");
+    for fit in read_fits(&stored(name), fields)? {
+        if !sound(&fit)? {
+            continue;
+        }
+        let coarse = prepare(&fit.members, coarse_data)?;
+        let fine = prepare(&fit.members, fine_data)?;
+        let (mut full, mut generators, mut places) = (Vec::new(), Vec::new(), Vec::new());
+        for test in &fit.members {
+            let all = step_numbers(test, fine_data.route, Steps::Double)?;
+            let used = step_numbers(test, coarse_data.route, Steps::All)?;
+            let place = (used.iter())
+                .map(|step| all.iter().position(|a| a == step))
+                .collect::<Option<Vec<_>>>()
+                .ok_or("a load step is missing in the doubled data")?;
+            places.push((place, all.len()));
+            full.push(fine[test].problem()?);
+            let problem = coarse[test].problem()?;
+            let generator = SensitivityFields::for_model(
+                &problem,
+                &coarse[test].coords,
+                SensitivityOptions::default(),
+            )?;
+            generators.push((problem, generator));
+        }
+        let mut params = fit.params;
+        let mut converged = false;
+        for _ in 0..20 {
+            for (i, test) in fit.members.iter().enumerate() {
+                let test = &coarse[test];
+                let (problem, generator) = &mut generators[i];
+                let list: Vec<_> = if kind == Fields::Total {
+                    problem.update_sensitivity_fields(generator, params)?;
+                    (0..6)
+                        .map(|p| (generator.to_gradient(p, &test.coords), generator.scale(p)))
+                        .collect()
+                } else {
+                    let list = symmetric_fields(test)?;
+                    list.into_iter().map(|field| (field, 1.0)).collect()
+                };
+                let (place, all) = &places[i];
+                let list: Vec<_> = (list.iter())
+                    .map(|(field, scale)| spread(field, *scale, place, *all))
+                    .collect();
+                full[i].set_virtual_fields(&list)?;
+            }
+            let next = identify_tests(&full, params, Some(&bounds()), &options)?;
+            let pairs = params.values().into_iter().zip(next.params.values());
+            let settled = pairs.into_iter().all(|(a, b)| (a / b - 1.0).abs() < 1e-5);
+            params = next.params;
+            converged = next.converged && (settled || kind != Fields::Total);
+            if converged || !next.converged {
+                break;
+            }
+        }
+        let [stress, r] = largest_errors(params, fit.params)?;
+        let steps: Vec<_> = (places.iter())
+            .map(|(place, all)| format!("{} in {all}", place.len()))
+            .collect();
+        println!(
+            "| {} | {} | {stress:.3} | {r:.4} | {converged} |",
+            fit.group,
+            steps.join(", ")
+        );
+    }
+    Ok(())
+}
+
 fn export() -> Result<(), Failure> {
     let folder = root().join("data/dn45");
     let (coords, force, old) = read_prepared(&folder)?;
@@ -1939,12 +2317,182 @@ fn main() -> Result<(), Failure> {
         }
         Some("report") => report(route()?),
         Some("edges") => edges(),
-        Some("orders") => orders(),
+        Some("orders") => orders(args.get(1).map_or(Ok(0), |n| n.parse())?),
+        Some("compare") => compare(args.get(1..).unwrap_or_default()),
+        Some("path") => path(args.get(1).map_or("", String::as_str), args.get(2).map_or("total", String::as_str)),
         Some("bending") => print_bending(route()?, args.get(2).map_or("total", String::as_str)),
         Some("truth") => truth(args.get(1).map_or("", String::as_str)),
         _ => Err(
-            "use export, angles, lean, fit, report, edges, orders, bending or truth; see the top of studies/dc04/dc04.rs"
+            "use export, angles, lean, fit, report, edges, orders, bending, compare, path or truth; see the top of studies/dc04/dc04.rs"
                 .into(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_with_rows_and_load_steps_are_told_apart() {
+        let plain = Treatment::parse("raw").unwrap();
+        assert!(plain.route == Route::Raw && plain.correction.is_none());
+        assert_eq!((plain.ends, plain.steps), (0, Steps::All));
+        let all = Treatment::parse("quadratic+3:ends8:odd").unwrap();
+        assert!(all.route == Route::Quadratic);
+        assert_eq!(all.correction.map(|c| (c.order, c.sign)), Some((3, 1.0)));
+        assert_eq!((all.ends, all.steps), (8, Steps::Odd));
+        let control = Treatment::parse("prepared-4:ends2").unwrap();
+        assert_eq!(control.correction.map(|c| c.sign), Some(-1.0));
+        assert_eq!(control.ends, 2);
+        for wrong in [
+            "raw:ends0",
+            "raw:ends",
+            "raw:odd:ends8",
+            "raw:even:odd",
+            "raw:ends8:ends8",
+            "raw:8",
+            "raw:",
+            "prepared:double",
+            "table7:double",
+            "raw+:ends8",
+        ] {
+            assert!(Treatment::parse(wrong).is_err(), "{wrong}");
+        }
+        assert_ne!(stored("raw+3:ends8"), stored("raw+3"));
+    }
+
+    const ROWS: usize = 24;
+    const COLS: usize = 12;
+    const PITCH: f64 = 0.5;
+    /// Numbers of the load steps, and the curvature 22 of the sheet at each, in 1/mm. It
+    /// does not follow the load, so that a wrong pairing shows.
+    const NUMBERS: [f64; 5] = [10.0, 20.0, 40.0, 50.0, 60.0];
+    const CURVATURE: [f64; 5] = [1e-4, 9e-4, 2e-4, 7e-4, 4e-4];
+    /// The gradient 22 of the middle of the sheet at the last row and last load step.
+    const LARGEST: f64 = 5e-4;
+
+    fn grid(f: impl Fn(f64, f64) -> f64) -> Array2<f64> {
+        let at = |k: usize, count: usize| PITCH * (k as f64 - 0.5 * (count - 1) as f64);
+        Array2::from_shape_fn((ROWS, COLS), |(i, j)| f(at(j, COLS), -at(i, ROWS)))
+    }
+
+    /// 1 at the middle of the first row, falling to 0.5 at the last.
+    fn along(y: f64) -> f64 {
+        0.75 + 0.25 * y / (0.5 * PITCH * (ROWS - 1) as f64)
+    }
+
+    /// F22 - 1 of the middle of the sheet at a load step.
+    fn middle(step: usize, y: f64) -> f64 {
+        LARGEST * (step + 1) as f64 / 5.0 * along(y)
+    }
+
+    /// A strip which bends in its length, measured at its face, and its stereo DIC.
+    fn bent_strip() -> (Test, OutOfPlane) {
+        let steps = (0..NUMBERS.len()).map(|t| Gradient2D {
+            c11: grid(|_, _| 1.0),
+            c12: grid(|_, _| 0.0),
+            c21: grid(|_, _| 0.0),
+            c22: grid(|_, y| 1.0 + middle(t, y) - 0.5 * THICKNESS * CURVATURE[t]),
+        });
+        let deformation = GradientSeries {
+            time_steps: steps.collect(),
+            shape: (ROWS, COLS),
+        };
+        let area = Array2::from_elem((ROWS, COLS), THICKNESS * PITCH * PITCH);
+        let test = Test {
+            coords: Coords::from_arrays(grid(|x, _| x), grid(|_, y| y), area),
+            force: Force::from_vec((1..=5).map(|t| 100.0 * f64::from(t)).collect()),
+            deformation,
+            material_angle: 45.0,
+            true_stress: None,
+        };
+        let measured = Displacements {
+            x: grid(|x, _| x),
+            y: grid(|_, y| y),
+            steps: vec![(grid(|_, _| 0.0), grid(|_, _| 0.0)); 5],
+            uz: Some(CURVATURE.map(|k| grid(|_, y| 0.5 * k * y * y)).to_vec()),
+        };
+        let times = NUMBERS.to_vec();
+        (test, OutOfPlane { measured, times })
+    }
+
+    fn treated(how: &str) -> Test {
+        let (mut test, stereo) = bent_strip();
+        let how = Treatment::parse(how).unwrap();
+        test.treat("strip", how, Some((stereo, NUMBERS.to_vec())))
+            .unwrap();
+        test
+    }
+
+    #[test]
+    fn rows_and_load_steps_are_left_out_after_bending() {
+        let whole = treated("raw+2");
+        let height = PITCH * ROWS as f64;
+        assert!((whole.coords.calc_roi_height() - height).abs() < 1e-9);
+        for (how, steps) in [
+            ("raw+2:ends3", &[0, 1, 2, 3, 4][..]),
+            ("raw+2:ends3:odd", &[1, 3, 4]),
+        ] {
+            let test = treated(how);
+            assert_eq!(test.deformation.shape, (ROWS - 6, COLS));
+            assert_eq!(test.deformation.ntime(), steps.len());
+            assert!((test.coords.calc_roi_height() - (height - 6.0 * PITCH)).abs() < 1e-9);
+            for (i, &t) in steps.iter().enumerate() {
+                assert_eq!(test.force.values[i], 100.0 * (t + 1) as f64);
+                let [kept, all] = [&test, &whole].map(|s| &s.deformation.time_steps);
+                for ((row, col), &f) in kept[i].c22.indexed_iter() {
+                    // The same as without rows removed, to the last bit, and right.
+                    assert_eq!(f, all[t].c22[[row + 3, col]]);
+                    let y = test.coords.y[[row, col]];
+                    assert_eq!(y, whole.coords.y[[row + 3, col]]);
+                    assert!(
+                        (f - 1.0 - middle(t, y)).abs() < 2e-6,
+                        "{how} {t} {row}: {f}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The force of the uniform field is the mean of the stress over the region which is
+    /// left, times the cross-section, and does not depend on how many rows are removed
+    /// where the stress is the same along the strip.
+    #[test]
+    fn the_shorter_region_carries_the_same_force() {
+        let (mut test, _) = bent_strip();
+        for (t, f) in test.deformation.time_steps.iter_mut().enumerate() {
+            let axial = LARGEST * (t + 1) as f64 / 5.0;
+            f.c22.fill(1.0 + axial);
+            f.c11.fill(1.0 - ELASTICITY.poisson_ratio * axial);
+        }
+        let section = THICKNESS * PITCH * COLS as f64;
+        let strong = Hill::from_values([300.0, 100.0, 0.5, 300.0, 300.0, 173.2]);
+        let mut forces = Vec::new();
+        for ends in [0, 3, 8] {
+            test.remove_ends(ends).unwrap();
+            let found = test.problem().unwrap().evaluate(strong).unwrap();
+            let force = found.residuals.iter().zip(&test.force.values);
+            forces.push(force.map(|(r, f)| r + f).collect::<Vec<_>>());
+        }
+        let expected = ELASTICITY.youngs_modulus * LARGEST * section;
+        let last = forces[0].last().unwrap();
+        assert!((last / expected - 1.0).abs() < 2e-3, "{last} {expected}");
+        for other in &forces[1..] {
+            for (a, b) in other.iter().zip(&forces[0]) {
+                assert!((a / b - 1.0).abs() < 1e-7, "{a} {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn fields_of_fewer_steps_are_spread_over_all() {
+        let mut field = VirtualGradient::uniform_tension((2, 3), 2, 4.0);
+        field.displacement = vec![1.0, 2.0];
+        let out = spread(&field, 3.0, &[1, 3], 4);
+        assert_eq!(out.displacement, [0.0, 3.0, 0.0, 6.0]);
+        assert_eq!(out.at_time(0).at_point(0, 0), [0.0; 4]);
+        let used = field.at_time(1).at_point(1, 2).map(|g| 3.0 * g);
+        assert_eq!(out.at_time(3).at_point(1, 2), used);
     }
 }

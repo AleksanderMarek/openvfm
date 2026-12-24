@@ -16,6 +16,7 @@ toml = { version = "1.2", default-features = false, features = ["parse", "preser
 [[example]]
 name = "dc04"
 path = "studies/dc04/dc04.rs"
+test = true
 
 [[example]]
 name = "hill_fe"
