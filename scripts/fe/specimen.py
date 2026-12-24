@@ -159,6 +159,13 @@ def material_of(law: str, given: dict[str, float | None]) -> Material | Ludwik:
     return LAWS[law](**values)
 
 
+# Stress between integration points is bilinear through 2 x 2 of them.
+NO_EXACT = (
+    "--exact does not work with CPS8, which has 3 x 3 integration points in the plane "
+    "where 2 x 2 are expected: use CPS8R, or leave --exact out"
+)
+
+
 def names_of(law: type) -> list[str]:
     return [field.name for field in fields(law)]
 
@@ -281,12 +288,16 @@ def main() -> None:
     shape = SHAPES[args.shape]
     if isinstance(shape.sheet, Outline) and (args.width or args.height or args.cut):
         parser.error("--width, --height and --cut are for sheets, not for outlines")
+    if args.exact and args.element == "CPS8" and not args.reuse:
+        parser.error(NO_EXACT)
     size = args.size or shape.size
     size_at_cuts = args.size_at_cuts or shape.size_at_cuts
     if args.reuse:
         if not args.work:
             parser.error("--reuse needs --work")
         settings = json.loads((args.work / "model.json").read_text())
+        if args.exact and settings["element"] == "CPS8":
+            parser.error(NO_EXACT)
         # gmsh does not number a mesh the same way twice, so it was saved.
         model = Mesh(**np.load(args.work / "mesh.npz"))
         results = read_results(

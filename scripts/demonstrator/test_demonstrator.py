@@ -13,10 +13,12 @@ from checks import (
     outline,
     reconstruct,
     section_forces,
+    strain_of_meshes,
     strip_data,
     strip_force,
     yield_stress,
 )
+from fe import Mesh
 from report import correlation, fill, read_fit, without_motion
 
 S = run.read_settings()
@@ -93,6 +95,26 @@ def test_outline_and_section_force_of_a_homogeneous_state():
     _, forces = section_forces(S, x, y, f, stress)
     volume = np.exp((1 - 2 * NU) / E * 200)
     assert np.allclose(forces, volume * 200 / 1.05 * (right - left) * 1.5)
+
+
+def test_strain_of_two_meshes_near_the_outline_and_inside():
+    # One square of 10 mm, held and pulled at its ends, so its outline is two sides.
+    nodes = np.array([[-5.0, -5], [5, -5], [5, 5], [-5, 5]])
+    mesh = Mesh(
+        nodes, np.array([[0, 1, 2, 3]]), np.array([0, 1]), np.array([2, 3]), 0
+    ).quadratic()
+    x, y = np.meshgrid(np.arange(-4.75, 5, 0.5), np.arange(-4.75, 5, 0.5))
+    first = np.zeros((3, *x.shape))
+    second = first + np.array([1e-6, 2e-6, 3e-6])[:, None, None]
+    second[1, np.abs(x) > 4] = -8e-6
+    # A point which only one mesh has.
+    second[:, 0, 0] = np.nan
+    found = strain_of_meshes(x, y, first, second, mesh, 1.0)
+    assert found["near"]["points"] == 4 * 20 - 1
+    assert found["inside"]["points"] == 16 * 20
+    assert np.allclose(found["inside"]["rms"], [1e-6, 2e-6, 3e-6])
+    assert np.allclose(found["near"]["rms"], [1e-6, 8e-6, 3e-6])
+    assert np.isclose(found["all"]["max"][1], 8e-6)
 
 
 def test_scatter_without_motion():

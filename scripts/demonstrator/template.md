@@ -56,6 +56,12 @@ All settings are in [`scripts/demonstrator/settings.toml`](../scripts/demonstrat
 
 The strip drifts by a steady {{fe_strip:.3f}}%, which is the known error of CalculiX in large increments. With a tolerance of 0.05% that is met, but not by much. FE stress is not used further, because CalculiX meets plane stress on average and not at every point.
 
+**Force says little about strain at a notch**, so the strain of the two meshes is compared as well, at the same points and at the last load step, in 1e-6:
+
+{{table_fe_strain}}
+
+Part of the difference is not an error of the displacements: within an element strain is nearly linear, and it jumps to the next one, so each mesh draws steep strain in its own steps. How this divides, and what it does to a fit, was measured on a specimen with tighter notches: [`fe-convergence.md`](records/fe-convergence.md).
+
 ![FE strain](demonstrator/fe_strain.png)
 
 **Look for**: large strain not only at the notches. At the end {{area_1pc:.0f}}% of the points have a plastic strain above 0.01, the median is {{p_median:.3f}} and the largest {{p_max:.3f}}. The shear changes sign across the specimen.

@@ -151,8 +151,12 @@ def fe(s: dict, out: Path) -> None:
         "--work", out / "fe/work",
     )  # fmt: skip
     coarse = specimen_command(
-        "coarse", "coarse_", threads // 3, "--output", out / "fe/coarse"
-    )
+        "coarse",
+        "coarse_",
+        threads // 3,
+        "--output", out / "fe/coarse",
+        "--exact", out / "fe/coarse_exact",
+    )  # fmt: skip
     run_all([fine, coarse], out / "logs", 2)
     strip_check(s, out / "fe/strip")
 

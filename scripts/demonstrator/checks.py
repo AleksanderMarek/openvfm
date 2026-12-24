@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from boundary import to_outline
 from fe import Ludwik, Mesh, solve
 from scipy.optimize import brentq
 
@@ -170,6 +171,32 @@ def section_forces(
         values = np.r_[p22[row][ok][0], p22[row][ok], p22[row][ok][-1]]
         forces.append(np.trapezoid(values, at) * s["specimen"]["thickness"])
     return heights, np.array(forces)
+
+
+def strain_of_meshes(
+    x: np.ndarray,
+    y: np.ndarray,
+    first: np.ndarray,
+    second: np.ndarray,
+    mesh,
+    near: float,
+) -> dict[str, dict]:
+    """How far the strain (components, rows, columns) of the second mesh is from that of the
+    first at one load step: RMS and largest of each component, and the number of points, for
+    those within `near` mm of the outline of the specimen and for those inside. The upper and
+    lower end of the region are not part of the outline. Points in one mesh only are left out."""
+    both = np.isfinite(first).all(0) & np.isfinite(second).all(0)
+    close = to_outline(mesh, np.stack([x[both], y[both]], 1)) < near
+    error = (second - first)[:, both]
+    found = {}
+    for name, where in (("inside", ~close), ("near", close), ("all", close | True)):
+        part = error[:, where]
+        found[name] = {
+            "points": int(where.sum()),
+            "rms": np.sqrt((part**2).mean(1)).tolist(),
+            "max": np.abs(part).max(1).tolist(),
+        }
+    return found
 
 
 # --- A second stress update --------------------------------------------------------------
