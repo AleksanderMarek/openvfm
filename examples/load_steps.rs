@@ -41,6 +41,7 @@ use vfm_rust::fast::{
     Yld2000Params, Yld2000Rolling, identify_tests, identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics::log_strain;
+use vfm_rust::load_steps::{FEWEST_STEPS, LARGEST_CHANGE, curve_change, every, halves, percentile};
 use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
 use vfm_rust::models::Gradient2D;
 use vfm_rust::modes::Modes;
@@ -66,7 +67,7 @@ const MARGIN: f64 = 0.8;
 const PART: f64 = 0.002;
 /// The second rule, see the record: fewest steps, and largest change of the result in % if
 /// every second one is left out.
-const RULE: [f64; 2] = [10.0, 0.35];
+const RULE: [f64; 2] = [FEWEST_STEPS as f64, LARGEST_CHANGE];
 
 // ----------------------------------------------------------------------- materials
 
@@ -107,11 +108,8 @@ impl Law for LudwikParams {
 
     fn difference(&self, other: &Self, top: f64) -> Result<[f64; 2], Failure> {
         let y = |m: &Self, p: f64| m.y0 + m.k * p.powf(m.n);
-        let largest = (0..=200)
-            .map(|i| 0.001 + (top - 0.001) * f64::from(i) / 200.0)
-            .map(|p| (y(self, p) / y(other, p) - 1.0).abs())
-            .fold(0.0, f64::max);
-        Ok([100.0 * largest, 0.0])
+        let change = curve_change(|p| y(self, p), |p| y(other, p), top);
+        Ok([change, 0.0])
     }
 }
 
@@ -264,20 +262,6 @@ fn schedule(all: usize, n: usize, power: f64, shift: f64) -> Vec<usize> {
         .collect();
     out.dedup();
     out
-}
-
-/// Every `k`-th step counted back from the last.
-fn every(all: usize, k: usize) -> Vec<usize> {
-    let mut out: Vec<usize> = (0..all).rev().step_by(k).collect();
-    out.reverse();
-    out
-}
-
-/// Both ways to leave out every second step but not the last.
-fn halves(all: usize) -> [Vec<usize>; 2] {
-    let mut other = every(all - 1, 2);
-    other.push(all - 1);
-    [every(all, 2), other]
 }
 
 /// `n` steps, evenly in the numbering, of `first..end`, with the last one of them.
@@ -549,14 +533,6 @@ fn off_line(from: Vector, at: Vector, to: Vector) -> f64 {
     }
     let along = dot(v, u) / square;
     size(std::array::from_fn(|i| v[i] - along * u[i]))
-}
-
-fn percentile(values: &mut [f64], share: f64) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    values.sort_by(f64::total_cmp);
-    values[((values.len() - 1) as f64 * share).round() as usize]
 }
 
 /// `[point][step]`, at the points which are measured at every step.
@@ -1391,10 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn halves_share_only_the_last_step() {
-        assert_eq!(halves(6), [vec![1, 3, 5], vec![0, 2, 4, 5]]);
-        assert_eq!(halves(5), [vec![0, 2, 4], vec![1, 3, 4]]);
-        assert_eq!(every(10, 4), [1, 5, 9]);
+    fn thinned_steps_are_even_in_the_numbering() {
         assert_eq!(thinned(10, 20, 2), [14, 19]);
         assert_eq!(thinned(0, 3, 8), [0, 1, 2]);
     }

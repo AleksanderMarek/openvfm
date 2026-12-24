@@ -1,9 +1,16 @@
 //! The command line on raw displacements in a folder. Named datasets are in
 //! `tests/published`.
 
+mod common;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+
+use common::{Specimen, TempFolder};
+use vfm_rust::fast::{Elasticity, LinearHardeningParams};
+use vfm_rust::load_steps::select;
+use vfm_rust::{Coords, Force, GradientSeries, TimeSeries};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
@@ -730,5 +737,190 @@ fn help_lists_the_datasets_of_the_file() {
     let names = known.prepared.iter().map(|d| &d.name);
     for name in names.chain(known.displacements.iter().map(|d| &d.name)) {
         assert!(text.contains(&format!("\n  {name} ")), "{name}: {text}");
+    }
+}
+
+/// The part of the output which `--check-steps` adds, as lines.
+fn check_section(text: &str) -> Vec<&str> {
+    let lines = text.lines().skip_while(|l| !l.starts_with("load steps:"));
+    lines.collect()
+}
+
+/// Steps, parameters and change in % of the row `half` of a linear fit.
+fn half_row(text: &str, half: &str) -> (usize, [f64; 2], f64) {
+    let section = check_section(text);
+    let row = section.iter().find(|l| l.starts_with(half));
+    let row = row.unwrap_or_else(|| panic!("no row {half}: {text}"));
+    let words: Vec<&str> = row.split_whitespace().collect();
+    let number = |w: &str| w.trim_end_matches('%').parse::<f64>().unwrap();
+    let params = [number(words[2]), number(words[3])];
+    (words[1].parse().unwrap(), params, number(words[4]))
+}
+
+/// Load steps of [`thinned_specimen`] before its force falls.
+const LOADING: usize = 48;
+
+/// The made-up notched specimen of [`common`] with its non-proportional strain path, at
+/// the steps `kept` of the first [`LOADING`] of the 80 which made its force. The force
+/// balances the uniform field at E and these Y0 and H.
+fn thinned_specimen(kept: &[usize], large: bool) -> TempFolder {
+    let elasticity = Elasticity {
+        youngs_modulus: E,
+        poisson_ratio: NU,
+    };
+    let truth = LinearHardeningParams { y0: Y0, h: H };
+    let fine = Specimen::new(1, 80);
+    let force = fine.force(elasticity, truth, large);
+    let Coords { x, y, area } = &fine.coords;
+    let thinned = Specimen {
+        coords: Coords::from_arrays(x.clone(), y.clone(), area.clone()),
+        deformation: GradientSeries {
+            time_steps: select(&fine.deformation.time_steps, kept).unwrap(),
+            shape: fine.deformation.shape,
+        },
+        strain: TimeSeries {
+            time_steps: select(&fine.strain.time_steps, kept).unwrap(),
+            shape: fine.strain.shape,
+        },
+    };
+    // The tests run at the same time, each with its own folders.
+    let name = std::thread::current().name().unwrap_or("").to_string();
+    let folder = TempFolder::new(&format!("cli_{name}_{large}_{}_{}", kept.len(), kept[0]));
+    let force = Force::from_vec(select(&force.values, kept).unwrap());
+    thinned.write(&folder.0, &force, large, None);
+    folder
+}
+
+fn prepared_output(folder: &TempFolder, extra: &[&str]) -> String {
+    let mut args = vec![folder.0.to_str().unwrap()];
+    args.extend([
+        "--youngs-modulus",
+        "200000",
+        "--poisson-ratio",
+        "0.3",
+        "--start",
+        "210,1600",
+    ]);
+    args.extend(extra);
+    output(&args)
+}
+
+#[test]
+fn check_steps_moves_little_with_fine_steps_and_more_with_coarse_ones() {
+    let largest = |kept: &[usize], counts: [usize; 2]| {
+        let folder = thinned_specimen(kept, true);
+        let text = prepared_output(&folder, &["--check-steps"]);
+        assert!(text.contains("plastic strain 0.001 to 0."), "{text}");
+        let guidance = "guidance: with a change above 0.35% in stress, or fewer than 10 steps";
+        assert!(text.contains(guidance), "{text}");
+        let halves = ["even", "odd"].map(|half| half_row(&text, half));
+        assert_eq!(halves.map(|h| h.0), counts, "{text}");
+        halves[0].2.max(halves[1].2)
+    };
+    // All the loading, and every sixth step of it.
+    let every_step: Vec<usize> = (0..LOADING).collect();
+    let sixth: Vec<usize> = (0..8).map(|i| 6 * i + 5).collect();
+    let fine = largest(&every_step, [24, 25]);
+    let coarse = largest(&sixth, [4, 5]);
+    assert!(fine < 0.35 && coarse > 2.0 * fine, "{coarse} {fine}");
+}
+
+#[test]
+fn check_steps_fits_the_halves_it_says_in_both_formulations() {
+    let fourth: Vec<usize> = (0..12).map(|i| 4 * i + 3).collect();
+    // `even` counts back from the last step, `odd` takes the others and the last.
+    let even: Vec<usize> = (0..6).map(|i| fourth[2 * i + 1]).collect();
+    let mut odd: Vec<usize> = (0..6).map(|i| fourth[2 * i]).collect();
+    odd.push(fourth[11]);
+    // The force balances the uniform field only, so the sensitivity-based fields see a
+    // material which is not there, and with large deformation a half does not converge.
+    let cases: [(bool, &[&str]); 2] = [(true, &["uniform"]), (false, &["uniform", "total"])];
+    for (large, fields) in cases {
+        let whole = thinned_specimen(&fourth, large);
+        let halves = [&even, &odd].map(|steps| thinned_specimen(steps, large));
+        for &fields in fields {
+            let extra = ["--fields", fields];
+            let text = prepared_output(&whole, &[&extra[..], &["--check-steps"]].concat());
+            for (name, folder) in ["even", "odd"].into_iter().zip(&halves) {
+                let (_, params, _) = half_row(&text, name);
+                let (alone, row) = row(&prepared_output(folder, &extra), "210, 1600");
+                assert!(!row.contains("NOT CONVERGED"), "{row}");
+                // From another start, so not to the last digit.
+                assert!(
+                    (params[0] - alone[0]).abs() < 0.01 && (params[1] - alone[1]).abs() < 0.5,
+                    "{large}, {fields}, {name}: {params:?} {row}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn check_steps_takes_displacements_and_adds_to_the_output_without_it() {
+    let folder = Folder::new("check_steps");
+    // Without the timings, which differ from run to run.
+    let untimed = |text: &str| -> Vec<String> {
+        let timed = ["load  ", "F and areas", "prepare", "virtual mesh"];
+        let line = |l: &str| {
+            if l.starts_with("210, 1600") {
+                let words: Vec<&str> = l.split_whitespace().collect();
+                words[..words.len() - 2].join(" ")
+            } else if timed.iter().any(|t| l.starts_with(t)) {
+                String::new()
+            } else {
+                l.to_string()
+            }
+        };
+        text.lines().map(line).collect()
+    };
+    for fields in ["uniform", "total", "incremental"] {
+        let mut args = vec![folder.path(), "--start", "210,1600", "--fields", fields];
+        args.extend(MATERIAL);
+        let plain = untimed(&output(&args));
+        args.push("--check-steps");
+        let text = output(&args);
+        let checked = untimed(&text);
+        assert_eq!(checked[..plain.len()], plain[..], "{text}");
+        assert!(!plain.iter().any(|l| l.contains("load steps:")));
+        assert_eq!(checked[plain.len()], "");
+        assert!(
+            checked[plain.len() + 1].starts_with("load steps:"),
+            "{text}"
+        );
+        assert_eq!(half_row(&text, "even").0, 3);
+        assert_eq!(half_row(&text, "odd").0, 4);
+        let incremental = fields == "incremental";
+        assert_eq!(
+            text.contains("NOTE: not valid for incremental"),
+            incremental
+        );
+        assert_eq!(text.contains("guidance:"), !incremental);
+    }
+}
+
+#[test]
+fn check_steps_says_when_there_are_too_few_to_halve() {
+    let plastic = |stress: f64| f64::max(stress - Y0, 0.0) / H;
+    let cases = [
+        (
+            &[260.0, 300.0][..],
+            "linear",
+            "2 are too few to halve; --check-steps needs at least 3",
+        ),
+        (
+            &[200.0, 260.0, 280.0, 300.0],
+            "ludwik",
+            "4 are too few to halve; --check-steps needs at least 5",
+        ),
+    ];
+    for (stresses, law, expected) in cases {
+        let folder = Folder::with(&format!("few_{law}"), stresses, plastic);
+        let mut args = vec![folder.path(), "--smoothing", "none", "--hardening", law];
+        args.extend(MATERIAL);
+        args.push("--check-steps");
+        let out = run(&args);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{out:?}");
+        assert!(text.contains(expected), "{text}");
     }
 }

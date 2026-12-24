@@ -25,6 +25,7 @@ use vfm_rust::fast::{
     identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics;
+use vfm_rust::load_steps::{self, CURVES_FROM, FEWEST_STEPS, LARGEST_CHANGE};
 use vfm_rust::loaders::LoadError;
 use vfm_rust::local_fit::{
     EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges,
@@ -92,6 +93,10 @@ for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
                   virtual work of every load step (work_*.csv), and what was
                   identified from, which makes DIR a FOLDER with prepared strain
   --scalar        also run the slow scalar reference
+  --check-steps   tell whether the test has enough load steps: after the fits, leave
+                  out every second step, once for each half, fit again and report how
+                  far the flow curve moves. Two more fits; not valid for incremental
+                  fields
   --help          show this text
 
 Displacements only:
@@ -428,6 +433,7 @@ struct Options {
     threads: usize,
     repeats: usize,
     scalar: bool,
+    check_steps: bool,
     write: Option<PathBuf>,
 }
 
@@ -630,11 +636,13 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
     let (mut starts, mut lower, mut upper) = (Vec::new(), None, None);
     let (mut threads, mut repeats, mut scalar) = (0, 20, false);
     let mut write = None;
+    let mut check_steps = false;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
             "--help" | "-h" => return Ok(None),
             "--scalar" => scalar = true,
+            "--check-steps" => check_steps = true,
             "--threads" => threads = parse_count(&value()?)?,
             "--repeats" => repeats = parse_count(&value()?)?,
             "--formulation" => formulation = Some(parse_formulation(&value()?)?),
@@ -695,6 +703,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
         threads,
         repeats,
         scalar,
+        check_steps,
         write,
     }))
 }
@@ -984,6 +993,26 @@ struct Input {
 }
 
 impl Input {
+    /// The load steps `steps` alone. `None` if one is not there.
+    fn at_steps(&self, steps: &[usize]) -> Option<Self> {
+        let kinematics = match &self.kinematics {
+            Kinematics::SmallStrain(e) => Kinematics::SmallStrain(TimeSeries {
+                time_steps: load_steps::select(&e.time_steps, steps)?,
+                shape: e.shape,
+            }),
+            Kinematics::LargeDeformation(f) => Kinematics::LargeDeformation(GradientSeries {
+                time_steps: load_steps::select(&f.time_steps, steps)?,
+                shape: f.shape,
+            }),
+        };
+        let Coords { x, y, area } = &self.coords;
+        Some(Self {
+            coords: Coords::from_arrays(x.clone(), y.clone(), area.clone()),
+            force: Force::from_vec(load_steps::select(&self.force.values, steps)?),
+            kinematics,
+        })
+    }
+
     fn shape(&self) -> ((usize, usize), usize) {
         match &self.kinematics {
             Kinematics::SmallStrain(e) => (e.shape, e.ntime()),
@@ -1575,6 +1604,128 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
 
     if options.scalar {
         run_scalar(options, &starts, input)?;
+    }
+    if options.check_steps {
+        let best = (fits.iter().map(|(_, fit)| fit))
+            .filter(|fit| fit.converged)
+            .min_by(|a, b| a.ssr.total_cmp(&b.ssr));
+        match best {
+            Some(fit) => check_steps(options, input, &problem, fit.params, limits)?,
+            None => println!("\nload steps: no fit converged, so there is nothing to check"),
+        }
+    }
+    Ok(())
+}
+
+/// `--check-steps`: fit each half of the load steps from `all`, the fit of all of them,
+/// and report how far the flow curve moves. `problem` is that of all steps.
+fn check_steps<M: Law>(
+    options: &Options,
+    input: &Input,
+    problem: &Problem,
+    all: M,
+    limits: Option<&Bounds<M>>,
+) -> Result<(), Box<dyn Error>> {
+    let (elasticity, unloading) = (options.source.elasticity(), options.unloading);
+    let steps = problem.strain().ntime();
+    let fewest = load_steps::fewest_to_halve(M::NAMES.len());
+    if steps < fewest {
+        println!(
+            "\nload steps: {steps} are too few to halve; --check-steps needs at least {fewest} \
+             for {} hardening, and a test with fewer than {FEWEST_STEPS} has too few",
+            M::TITLE
+        );
+        return Ok(());
+    }
+    let mut plastic = FastModel::new(elasticity, all)?
+        .with_unloading(unloading)
+        .plastic_strain(problem.strain());
+    let top = load_steps::percentile(&mut plastic, 0.99);
+    if top <= CURVES_FROM {
+        println!(
+            "\nload steps: the plastic strain reached, {top:.5}, is below {CURVES_FROM}, so \
+             there is no flow curve to compare"
+        );
+        return Ok(());
+    }
+
+    println!(
+        "\nload steps: every second one left out, once for each half; largest change of the \
+         flow curve from that of all steps, plastic strain {CURVES_FROM} to {top:.4}"
+    );
+    print!("{:<8}{:>6}", "", "steps");
+    for (name, (column, _)) in M::NAMES.iter().zip(M::COLUMNS) {
+        print!("{name:>column$}");
+    }
+    println!("{:>11}", "change");
+    let row = |name: &str, count: usize, params: M| {
+        print!("{name:<8}{count:>6}");
+        for (value, (column, decimals)) in params.values().as_ref().iter().zip(M::COLUMNS) {
+            print!("{value:>column$.decimals$}");
+        }
+    };
+    row("all", steps, all);
+    println!();
+
+    let curve = |params: M| {
+        let law = params.scalar();
+        move |p: f64| law.yield_stress(p).0
+    };
+    for (name, kept) in ["even", "odd"].into_iter().zip(load_steps::halves(steps)) {
+        let half = input.at_steps(&kept).ok_or("a load step is missing")?;
+        let fit = prepare(elasticity, &half)
+            .map(|problem| problem.with_unloading(unloading))
+            .and_then(|problem| {
+                let lm = LmOptions::default();
+                match options.kind {
+                    Some(kind) => {
+                        let settings = SensitivityOptions {
+                            kind,
+                            ..options.sensitivity
+                        };
+                        let mesh =
+                            SensitivityFields::<M>::for_model(&problem, &half.coords, settings)?;
+                        let mut tests = [(problem, mesh)];
+                        identify_tests_with_sensitivity(
+                            &mut tests,
+                            all,
+                            limits,
+                            &lm,
+                            options.update,
+                        )
+                    }
+                    None => identify_tests(&[problem], all, limits, &lm),
+                }
+            });
+        match fit {
+            Ok(fit) => {
+                row(name, kept.len(), fit.params);
+                let change = load_steps::curve_change(curve(fit.params), curve(all), top);
+                let active = limits.map_or_else(Vec::new, |b| b.active(&fit.params));
+                println!(
+                    "{change:>10.3}%{}{}",
+                    if fit.converged { "" } else { "  NOT CONVERGED" },
+                    if active.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  ON A BOUND: {}", active.join(", "))
+                    }
+                );
+            }
+            Err(error) => println!("{name:<8}{:>6}  no fit: {error}", kept.len()),
+        }
+    }
+    if options.kind == Some(SensitivityKind::Incremental) {
+        println!(
+            "NOTE: not valid for incremental fields: a small change does not show that there \
+             are enough steps (docs/lessons/load-steps.md)"
+        );
+    } else {
+        println!(
+            "guidance: with a change above {LARGEST_CHANGE}% in stress, or fewer than \
+             {FEWEST_STEPS} steps, the result depends on the load steps; many noisy steps can \
+             cause it too"
+        );
     }
     Ok(())
 }

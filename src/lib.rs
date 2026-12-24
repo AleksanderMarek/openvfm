@@ -12,6 +12,7 @@ pub mod displacement;
 pub mod fast;
 mod filter;
 pub mod kinematics;
+pub mod load_steps;
 pub mod loaders;
 pub mod local_fit;
 pub mod models;
