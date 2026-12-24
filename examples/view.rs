@@ -8,9 +8,9 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use vfm_rust::datasets::{Dataset, Datasets, Formulation, Truth};
 use vfm_rust::fast::SensitivityKind;
-use vfm_rust::report::{self, ViewOptions};
+use vfm_rust::io::datasets::{Dataset, Datasets, Formulation, Truth};
+use vfm_rust::io::report::{self, ViewOptions};
 
 const TEMPLATE: &str = include_str!("view/template.html");
 

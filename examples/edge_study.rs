@@ -35,24 +35,24 @@ use std::path::{Path, PathBuf};
 use nalgebra::{DMatrix, DVector};
 use ndarray::{Array2, s};
 use rayon::prelude::*;
-use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
-use vfm_rust::datasets::{Measurements, deformation_from_folder};
-use vfm_rust::displacement::{
-    Cut, Displacements, Outline, cell_areas, cell_areas_within, without_ends,
-};
 use vfm_rust::fast::{
     Bounds, Elasticity, FastModel, HillParams, LinearHardeningParams, LmOptions, LudwikParams,
     Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
     UpdateRule, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::kinematics::log_strain;
-use vfm_rust::local_fit::{
+use vfm_rust::io::datasets::{Measurements, deformation_from_folder};
+use vfm_rust::models::Coords;
+use vfm_rust::reference::kinematics::log_strain;
+use vfm_rust::strain::bending::Bending;
+use vfm_rust::strain::displacement::{
+    Cut, Displacements, Outline, cell_areas, cell_areas_within, without_ends,
+};
+use vfm_rust::strain::local_fit::{
     EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields, fitted_fields_at_edges,
     fitted_fields_by_edge,
 };
-use vfm_rust::models::Coords;
-use vfm_rust::modes::{Modes, keep_modes};
+use vfm_rust::strain::modes::{Modes, keep_modes};
 use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
 
 const THICKNESS: f64 = 1.5;

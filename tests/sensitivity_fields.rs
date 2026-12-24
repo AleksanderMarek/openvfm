@@ -7,11 +7,11 @@ use std::sync::OnceLock;
 
 use common::sbvf::Reference;
 use common::specimen;
-use vfm_rust::datasets::Measurements;
 use vfm_rust::fast::{
     Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule,
 };
+use vfm_rust::io::datasets::Measurements;
 use vfm_rust::vfs::{Target, VirtualMesh};
 use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
 

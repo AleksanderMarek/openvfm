@@ -27,7 +27,7 @@
 //! # Frames
 //!
 //! Stress and strain increments refer to the frame which turns with the material,
-//! see [`crate::kinematics`]. [`HillPlasticity::material_angle`] is the constant
+//! see [`crate::reference::kinematics`]. [`HillPlasticity::material_angle`] is the constant
 //! angle from the horizontal specimen axis to the rolling direction,
 //! counter-clockwise. The tensile axis of our specimens is vertical, so 0 loads
 //! along the transverse and 90 degrees along the rolling direction.

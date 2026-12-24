@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::loaders::{LoadError, read_1d_array_from_csv};
+use crate::io::loaders::{LoadError, read_1d_array_from_csv};
 
 /// F: total force on the specimen, one value per load step, positive in tension.
 pub struct Force {

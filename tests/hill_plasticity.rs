@@ -18,8 +18,8 @@ use vfm_rust::constitutive::hill_plasticity::{
     HillError, HillPlasticity, YIELD_TOLERANCE, YieldStresses,
 };
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::kinematics::log_strain;
-use vfm_rust::optimization::FreeParameters;
+use vfm_rust::reference::kinematics::log_strain;
+use vfm_rust::reference::optimization::FreeParameters;
 use vfm_rust::{Force, Gradient2D, GradientSeries, StrainInput, StrainWithIncrement, TimeSeries};
 
 type Tensor = (f64, f64, f64);

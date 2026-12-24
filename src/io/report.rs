@@ -9,13 +9,13 @@ use std::error::Error;
 use std::fmt::Write;
 use std::time::Instant;
 
-use crate::datasets::{Dataset, Formulation};
 use crate::fast::{
     FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem, SensitivityFields,
     SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
 };
-use crate::kinematics;
+use crate::io::datasets::{Dataset, Formulation};
 use crate::models::{GradientSeries, TimeSeries, VirtualGradient};
+use crate::reference::kinematics;
 
 /// Start of the identification, away from the true parameters.
 pub const START: LinearHardeningParams = LinearHardeningParams {

@@ -1,7 +1,7 @@
 //! TimeSeries: Collection of Tensor2D across time steps.
 
 use super::Tensor2D;
-use crate::loaders::{LoadError, read_2d_array_from_csv};
+use crate::io::loaders::{LoadError, read_2d_array_from_csv};
 use ndarray::Array2;
 use rayon::prelude::*;
 use std::path::Path;

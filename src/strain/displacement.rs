@@ -11,7 +11,7 @@
 //! on measured points. Nearer to an edge the window is one-sided, which biases
 //! the smoothed displacement and its gradient. This is where nearly all of the
 //! error which smoothing causes in the identified parameters comes from, and
-//! [`crate::local_fit`] avoids it.
+//! [`crate::strain::local_fit`] avoids it.
 //!
 //! **Derivatives** are central differences. Next to the outline or a notch they
 //! are one-sided, second order where two neighbours exist on that side and first
@@ -33,8 +33,8 @@
 //! Dropping it therefore changes no other point, and leaves none without neighbours.
 //!
 //! **Bending.** With the displacement out of the plane ([`Displacements::uz`]) the functions
-//! which know the thickness, [`specimen_fields`] and those of [`crate::local_fit`], take
-//! bending and twist out of `F` unless told not to, see [`crate::bending`]. Those which
+//! which know the thickness, [`specimen_fields`] and those of [`crate::strain::local_fit`], take
+//! bending and twist out of `F` unless told not to, see [`crate::strain::bending`]. Those which
 //! return `F` alone give that of the measured face.
 
 use std::fmt;
@@ -44,10 +44,10 @@ use std::path::Path;
 use ndarray::{Array2, Axis, s};
 use rayon::prelude::*;
 
-use crate::bending::{Bending, BendingFound, without_bending};
-use crate::filter::{Grid, Window, differences, differences_in_row};
-use crate::loaders::{LoadError, read_2d_array_from_csv};
+use crate::io::loaders::{LoadError, read_2d_array_from_csv};
 use crate::models::{Coords, Gradient2D, GradientSeries};
+use crate::strain::bending::{Bending, BendingFound, without_bending};
+use crate::strain::filter::{Grid, Window, differences, differences_in_row};
 
 /// Displacements on the DIC grid `[rows x columns]`. NaN outside the specimen.
 #[derive(Clone)]
@@ -257,7 +257,7 @@ impl Trim {
 /// the last ones. The specimen goes on beyond them, and any region between two cuts across
 /// the whole sheet is in equilibrium with the force, so this loses no internal work, unlike
 /// the removal of points at free edges. With a trim after the fit, the removed rows still
-/// help their neighbours, and the polynomial of [`crate::bending`] uses them.
+/// help their neighbours, and the polynomial of [`crate::strain::bending`] uses them.
 pub fn without_ends(
     x: &Array2<f64>,
     trim: Option<&Trim>,

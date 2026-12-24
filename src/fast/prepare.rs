@@ -2,7 +2,7 @@
 //!
 //! This is where the formulation is chosen. Small strain and large deformation
 //! both end as strain increments and virtual-field weights in the packed layout,
-//! so the kernel does not know the difference (see [`crate::kinematics`] for the
+//! so the kernel does not know the difference (see [`crate::reference::kinematics`] for the
 //! theory, and for a plain version of the same mapping).
 //!
 //! # Large deformation without rotations
@@ -25,8 +25,8 @@ use super::kernel::SQRT_3;
 use super::layout::{BLOCK, NC, PackedStrain, PackedVirtualFields, Stored, Turn};
 use super::simd::{self, Backend, Simd, SimdTask};
 use super::{BLOCKS_PER_TASK, FastError};
-use crate::kinematics::Polar;
 use crate::models::{GradientSeries, TimeSeries, VirtualField, VirtualGradient};
+use crate::reference::kinematics::Polar;
 
 /// Number of components of a gradient.
 pub(super) const NG: usize = 4;

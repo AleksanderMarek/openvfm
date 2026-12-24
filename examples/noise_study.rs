@@ -43,11 +43,11 @@
 use std::error::Error;
 
 use ndarray::Zip;
-use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
     FastError, FastVonMises, LinearHardeningParams, PackedStrain, Problem, SensitivityFields,
     SensitivityKind, SensitivityOptions, StressHistory, Unloading,
 };
+use vfm_rust::io::datasets::{Dataset, Measurements};
 use vfm_rust::models::Tensor2D;
 use vfm_rust::{Force, TimeSeries, VirtualGradient};
 

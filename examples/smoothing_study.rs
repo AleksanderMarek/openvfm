@@ -29,14 +29,14 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ndarray::Array2;
-use vfm_rust::bending::Bending;
-use vfm_rust::displacement::{
+use vfm_rust::fast::{Elasticity, Problem, SensitivityKind};
+use vfm_rust::models::Coords;
+use vfm_rust::strain::bending::Bending;
+use vfm_rust::strain::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
-use vfm_rust::fast::{Elasticity, Problem, SensitivityKind};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
-use vfm_rust::models::Coords;
-use vfm_rust::modes::{Modes, ModesFound, keep_modes};
+use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
+use vfm_rust::strain::modes::{Modes, ModesFound, keep_modes};
 use vfm_rust::{Force, GradientSeries, VirtualGradient};
 
 #[allow(dead_code)]

@@ -4,7 +4,7 @@
         --raw data/raw_experiments --tests data/dc04 --output data/dc04_w [NAME...]
 
 MatchID exported only the displacements in the plane. This correlates the same images again
-with pyvale for the one out of it, which `src/bending.rs` needs. For each NAME it writes
+with pyvale for the one out of it, which `src/strain/bending.rs` needs. For each NAME it writes
 
 - OUTPUT/NAME: X.csv, Y.csv, Ux/, Uy/ and Uz/ at every load step of the test, or at the
   images on both sides of a step which has none, and `steps.csv` with the number of the

@@ -34,9 +34,11 @@
 use ndarray::{Array2, s};
 use rayon::prelude::*;
 
-use crate::displacement::{DeformationField, DisplacementError, Displacements, Trim, kept_ranges};
-use crate::local_fit::plane_fit;
 use crate::models::{Gradient2D, GradientSeries};
+use crate::strain::displacement::{
+    DeformationField, DisplacementError, Displacements, Trim, kept_ranges,
+};
+use crate::strain::local_fit::plane_fit;
 
 /// What to do with bending strain, where the data have the displacement out of the plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,24 +1,16 @@
 //! VFM Rust: Virtual Fields Method solver library
 //!
 //! This library provides the core functionality for VFM computations.
-//! The binary entry point is in `main.rs`.
+//! The binary entry point is in `main.rs`, the command line in `cli/`, which is part of
+//! the binary, not of the library. `docs/architecture.md` is the map of the program.
 
 // Shared modules available to all code
-pub mod bending;
 pub mod constitutive;
-pub mod cost_func;
-pub mod datasets;
-pub mod displacement;
 pub mod fast;
-mod filter;
-pub mod kinematics;
-pub mod load_steps;
-pub mod loaders;
-pub mod local_fit;
+pub mod io;
 pub mod models;
-pub mod modes;
-pub mod optimization;
-pub mod report;
+pub mod reference;
+pub mod strain;
 pub mod vfs;
 
 // Re-export commonly used types

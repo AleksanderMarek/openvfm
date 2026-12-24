@@ -31,13 +31,13 @@ use std::time::Instant;
 use nalgebra::DMatrix;
 use vfm_rust::constitutive::hardening::LinearHardening;
 use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
-use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, HillParams, LinearHardeningParams, LmOptions,
     LudwikParams, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
     StressHistory, SwiftParams, Unloading, UpdateRule, YieldStresses, identify_tests,
     identify_tests_with_sensitivity,
 };
+use vfm_rust::io::datasets::{Dataset, Measurements};
 use vfm_rust::{Force, GradientSeries, TimeSeries};
 
 type Failure = Box<dyn std::error::Error>;

@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use common::{Specimen, TempFolder};
-use vfm_rust::bending::Bending;
 use vfm_rust::fast::{Elasticity, LinearHardeningParams};
-use vfm_rust::load_steps::select;
+use vfm_rust::strain::bending::Bending;
+use vfm_rust::strain::load_steps::select;
 use vfm_rust::{Coords, Force, GradientSeries, TimeSeries};
 
 const E: f64 = 200_000.0;
@@ -730,7 +730,7 @@ fn a_folder_of_prepared_strain_can_have_dataset_toml() {
 #[test]
 fn help_lists_the_datasets_of_the_file() {
     let text = output(&["--help"]);
-    let known = vfm_rust::datasets::Datasets::of_repository().unwrap();
+    let known = vfm_rust::io::datasets::Datasets::of_repository().unwrap();
     let first = &known.prepared[0].name;
     assert!(
         text.contains(&format!("Datasets (default {first}):")),

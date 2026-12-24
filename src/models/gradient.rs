@@ -6,7 +6,7 @@ use std::path::Path;
 use ndarray::Array2;
 
 use super::time_series::read_component_steps;
-use crate::loaders::LoadError;
+use crate::io::loaders::LoadError;
 
 /// A gradient `c_ij = d u_i / d X_j` on the grid `[Y x X]`, at one time step.
 #[derive(Clone)]
