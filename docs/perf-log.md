@@ -1924,3 +1924,30 @@ cargo run --release --example dc04 -- truth exact    # 2.4 minutes with 6 thread
 cargo run --release --example dc04 -- truth noise    # 6.9 minutes
 cargo run --release --example dc04 -- truth sign     # 2.4 minutes
 ```
+
+## Hill48 in equilibrium: FE tests of the deep-notched specimen
+
+2026-12-24, issue 28. The known-material checks above borrow measured strain, which is not in equilibrium with the material. Here strain, stress and force come from one FE model with a Hill48 UMAT, pulled at 0, 30, 45, 60 and 90 degrees to the rolling direction.
+
+### Design and expectations, committed before the first identification
+
+- **Specimen**: Fig. 2b of the 2020 paper, 45 mm wide, notches of radius 11 mm centred on the edges, so 23 mm between them; `deep-notched` in `specimen.py`. This is not `double-notch`, the specimen behind `full_data`, which has notches of 13.5 mm and 18 mm between them. The measured DN-45-3 confirms it: its grid is 23.0 mm wide at the narrowest row, 17.6 mm high, with a pitch of 0.14 mm; the same are used here. The paper gives the whole length, 135 mm, but not that of the grips: 30 mm at each end is assumed, held along X too. Thickness 1.5 mm.
+- **Material**: the published fit of DN-45-3: E = 200000, nu = 0.3, Y0 = 174.3, K = 504.4, n = 0.51, s22 = 176.7, s33 = 190.5, s12 = 106.3. Plane stress does not determine s13 and s23, so they have the isotropic value Y0 / sqrt(3) = 100.6 MPa.
+- **Angles**: material angle = 90 - pull, so DN-30 is 60 and DN-60 is 30.
+- **Fits**: starts (8), bounds and settings of [`dc04-protocol.md`](dc04-protocol.md), F of the FE model at the grid points, no smoothing.
+- **Error**: as in "Fixed against total fields with a known material": largest RMS difference of the flow curves in tension from 0.002 to 0.1, and of r, over every 5 degrees from 0 to 90. Parameters are reported but not judged.
+
+| Check | Expected | Limit |
+|---|---|---|
+| Force residual of the uniform field at the truth, RMS over the largest force | 0.05% | 0.2% |
+| Force through sections of the FE model against the reaction | 0.1% | 0.5% |
+| Coarser mesh, 45 degrees: force | 0.1% | 0.3% |
+| Exact F, total fields, one angle: stress; r | 0.3%; 0.02 | 1.0%; 0.05 |
+| Exact F, total fields, several angles | 0.2%; 0.01 | 0.7%; 0.03 |
+| Exact F, uniform field, several angles | 0.5%; 0.04 | 2.0%; 0.1 |
+| Starts which end at the truth, total fields | 8 of 8 | reported |
+| The same, uniform field, several angles | a false minimum with a large residual from some | reported |
+| Uniform field, one angle | not determined | none |
+| Displacements through the local fits, total fields | stress 1 to 2% low, r 0.1 | 3%; 0.2 |
+
+DN-60 alone is expected to be as good as the others. If it fails here, the method is at fault; if not, the failure of the real DN-60 comes from the material or the test.
