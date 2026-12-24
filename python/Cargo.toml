@@ -1,0 +1,23 @@
+[package]
+name = "vfm_rust_python"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "The VFM solver as the Python package vfm_rust"
+publish = false
+
+[lib]
+# Not vfm_rust, which is the solver. The name for Python is in pyproject.toml.
+name = "vfm_rust_python"
+crate-type = ["cdylib"]
+doc = false
+test = false
+
+[dependencies]
+# One wheel for Python 3.12 and later.
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+numpy = "0.30"
+# The version of the solver. numpy accepts 0.15 to 0.17.
+ndarray = "0.15"
+rayon = "1.12.0"
+vfm = { package = "vfm_rust", path = ".." }

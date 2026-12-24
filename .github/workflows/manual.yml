@@ -1,6 +1,6 @@
 # By hand only ("Run workflow" under Actions), no schedule: useful when CalculiX, the FE
-# scripts, scripts/dic or pyvale change.
-name: CalculiX and DIC tests
+# scripts, scripts/dic, pyvale or the package for Python change.
+name: CalculiX, DIC and Python tests
 
 on:
   workflow_dispatch:
@@ -72,3 +72,22 @@ jobs:
           python-version: "3.12"
           enable-cache: false
       - run: uv run --locked --project scripts/dic --with pytest==9.2.0 pytest -rs scripts/dic
+
+  python:
+    name: python tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          python-version: "3.12"
+          enable-cache: false
+      - run: cargo clippy --locked -p vfm_rust_python -- -D warnings
+      - run: uv run --locked --project python pytest -rs python
