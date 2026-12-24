@@ -1,15 +1,19 @@
+//! Identification with the readable optimiser and the scalar reference.
+
+mod common;
+
 use std::sync::OnceLock;
 use std::thread;
 
+use common::specimen;
 use vfm_rust::constitutive::ConstitutiveModel;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::datasets::Dataset;
-use vfm_rust::models::Coords;
+use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
 use vfm_rust::optimization::{
     IdentificationError, LevenbergMarquardtOptimizer, OptimizationResult,
 };
-use vfm_rust::{Force, StrainInput, StrainWithIncrement, VirtualField};
+use vfm_rust::{Coords, Force, StrainInput, StrainWithIncrement, VirtualField};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
@@ -17,7 +21,7 @@ const STARTS: [(f64, f64); 3] = [(210.0, 1600.0), (120.0, 500.0), (350.0, 4000.0
 
 struct Data {
     strain: StrainInput,
-    coords: Coords,
+    coords: &'static Coords,
     force: Force,
     virtual_fields: Vec<VirtualField>,
 }
@@ -25,14 +29,18 @@ struct Data {
 fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
     DATA.get_or_init(|| {
-        let data = Dataset::find("full_data").unwrap().load().unwrap();
+        let specimen = specimen();
+        let truth = LinearHardeningParams {
+            y0: 210.0,
+            h: 1600.0,
+        };
         Data {
-            virtual_fields: vec![data.uniform_field()],
+            virtual_fields: vec![specimen.uniform_field()],
             strain: StrainInput::StrainWithIncrement(StrainWithIncrement::from_time_series(
-                data.strain,
+                specimen.strain.clone(),
             )),
-            coords: data.coords,
-            force: data.force,
+            coords: &specimen.coords,
+            force: specimen.imperfect_force(Elasticity::new(E, NU), truth, false),
         }
     })
 }
@@ -48,7 +56,7 @@ fn identify_from_all_starts(force: &Force) -> Vec<((f64, f64), OptimizationResul
                         &mut model,
                         &data.strain,
                         &data.virtual_fields,
-                        &data.coords,
+                        data.coords,
                         force,
                     )
                     .unwrap();
@@ -90,14 +98,35 @@ fn recovers_parameters_from_synthetic_forces() {
     }
 }
 
+/// With a force which no parameters balance. `tests/published` has the numbers of
+/// `full_data`.
 #[test]
-fn identifies_parameters_from_measured_forces() {
-    for (start, r) in identify_from_all_starts(&data().force) {
-        report("measured", start, &r);
-        assert!(r.converged, "{start:?}: {:?}", r.termination);
-        assert!((r.parameters[0] - 211.4414).abs() < 0.01, "{start:?}");
-        assert!((r.parameters[1] - 1244.034).abs() < 0.5, "{start:?}");
-        assert!((r.cost - 13480.1).abs() < 1.0, "{start:?}");
+fn every_start_finds_the_minimum_of_the_fast_path() {
+    let data = data();
+    let specimen = specimen();
+    let problem = Problem::small_strain(
+        Elasticity::new(E, NU),
+        &specimen.strain,
+        &[specimen.uniform_gradient()],
+        &specimen.coords.area,
+        &data.force,
+    )
+    .unwrap();
+    for ((y0, h), r) in identify_from_all_starts(&data.force) {
+        let start = LinearHardeningParams { y0, h };
+        let fast = problem.identify(start, &LmOptions::default()).unwrap();
+        report("imperfect", (y0, h), &r);
+        println!("fast: {fast:?}");
+        assert!(
+            r.converged && fast.converged,
+            "{start:?}: {:?}",
+            r.termination
+        );
+        // Far from an exact fit, so that this is a minimum and not a zero.
+        assert!(r.cost > 1000.0);
+        assert!((r.parameters[0] - fast.params.y0).abs() < 0.01);
+        assert!((r.parameters[1] - fast.params.h).abs() < 0.5);
+        assert!((r.cost - fast.ssr).abs() < 0.1);
     }
 }
 
@@ -109,7 +138,7 @@ fn rejects_an_inadmissible_start() {
         &mut model,
         &data.strain,
         &data.virtual_fields,
-        &data.coords,
+        data.coords,
         &data.force,
     );
     assert_eq!(

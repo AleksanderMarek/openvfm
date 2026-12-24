@@ -1,5 +1,8 @@
-//! Von Mises with Ludwik (and Swift) hardening in the fast path. Most tests use a made-up
-//! strain field and need no data.
+//! Von Mises with Ludwik (and Swift) hardening in the fast path. The tests use made-up
+//! strain fields, the studies at the end need `data/`. `tests/published` has the numbers of
+//! the datasets.
+
+mod common;
 
 use std::f64::consts::PI;
 use std::hint::black_box;
@@ -296,8 +299,15 @@ fn compare<M: Scalar>(params: M, increments: &TimeSeries, option: Unloading) -> 
 
 #[test]
 fn stress_and_plastic_strain_match_the_scalar_reference() {
-    for large in [false, true] {
-        let increments = clean().increments(large);
+    // The second field turns more, and has other notches.
+    let fields = [false, true].map(|large| {
+        let fields = [
+            clean().increments(large),
+            common::specimen().increments(large),
+        ];
+        fields.map(|increments| (large, increments))
+    });
+    for (large, increments) in fields.into_iter().flatten() {
         let laws = [
             TRUTH,
             ludwik(120.0, 900.0, 0.12),
@@ -311,22 +321,6 @@ fn stress_and_plastic_strain_match_the_scalar_reference() {
             println!("large {large}: {stress:.1e} MPa, {peeq:.1e}");
             assert!(stress < 1e-4 && peeq < 1e-8 && different == 0);
         }
-    }
-}
-
-/// `full_data`, on every point.
-#[test]
-fn stress_matches_the_scalar_reference_on_image_data() {
-    let dataset = Dataset::find("full_data").unwrap();
-    let data = dataset.load().unwrap();
-    let f = dataset.load_deformation(&data).unwrap();
-    for (name, increments) in [
-        ("small", data.strain.compute_increments()),
-        ("large", log_strain(&f).unwrap().compute_increments()),
-    ] {
-        let (stress, peeq, different) = compare(TRUTH, &increments, Unloading::Elastic);
-        println!("{name}: {stress:.1e} MPa, {peeq:.1e}");
-        assert!(stress < 1e-4 && peeq < 1e-8 && different == 0);
     }
 }
 
@@ -643,34 +637,6 @@ fn flow_error(found: LudwikParams, truth: LudwikParams, (from, to): (f64, f64)) 
         .map(|i| from * (to / from).powf(f64::from(i) / 200.0))
         .map(|p| (flow(found, p) / flow(truth, p) - 1.0).abs())
         .fold(0.0, f64::max)
-}
-
-/// The numbers are in `docs/perf-log.md`.
-#[test]
-fn calculix_data_give_the_flow_curve_which_made_them() {
-    let Some(data) = calculix() else { return };
-    let dataset = &LUDWIK_DATASETS[0];
-    assert_eq!(
-        (dataset.truth, dataset.elasticity.youngs_modulus),
-        (TRUTH, E)
-    );
-    let force = dataset.load().unwrap().force;
-    for kind in KINDS {
-        for start in [STARTS[0], STARTS[1]] {
-            let problem = data.with_force(true, &force);
-            let fit = data.identify(problem, kind, start, Some(&bounds()));
-            let curve = flow_error(fit.params, TRUTH, (1e-4, 0.1));
-            println!(
-                "{kind:?}: {:?}, flow curve within {:.2}%",
-                fit.params,
-                100.0 * curve
-            );
-            assert!(fit.converged && curve < 5e-3);
-            assert!((fit.params.y0 / TRUTH.y0 - 1.0).abs() < 5e-3);
-            // They trade against each other, so each is far less exact than the curve.
-            assert!(largest_error(fit.params, TRUTH) < 0.05);
-        }
-    }
 }
 
 /// How well one test determines `Y0`, `K` and `n`: at the true parameters, with exact
