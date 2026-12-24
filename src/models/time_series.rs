@@ -63,7 +63,7 @@ impl TimeSeries {
     /// Compute strain increments from strain history.
     ///
     /// For time step 0, returns the first strain value (increment from zero initial state).
-    /// For time step t > 0, returns strain[t] - strain[t-1].
+    /// For time step t > 0, returns `strain[t] - strain[t-1]`.
     ///
     /// This should be computed once before optimization, not during each iteration.
     pub fn compute_increments(&self) -> Self {

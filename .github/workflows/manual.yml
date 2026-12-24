@@ -1,0 +1,74 @@
+# By hand only ("Run workflow" under Actions), no schedule: useful when CalculiX, the FE
+# scripts, scripts/dic or pyvale change.
+name: CalculiX and DIC tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-${{ github.ref == 'refs/heads/master' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fe:
+    name: scripts/fe tests with CalculiX
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1 libglu1-mesa \
+              libgomp1 libfontconfig1 libx11-6 libxext6 libxrender1 libxfixes3 \
+              libxcursor1 libxft2 libxinerama1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: scripts/fe/uv.lock
+          cache-suffix: fe
+      # Not cached: a run also tests the installer on a clean machine.
+      - name: Install CalculiX
+        run: sh scripts/fe/install_ccx.sh "$HOME/.local/share/vfm-fe"
+      # CalculiX with the Hill48 and the Yld2000-2D UMAT, so that no test is skipped.
+      - name: Build CalculiX with the UMATs
+        run: |
+          vfm=$HOME/.local/share/vfm-fe
+          JOBS=$(nproc)
+          export JOBS
+          scripts/fe/build_ccx.sh "$vfm/envs/fe" scripts/fe/umat_hill.f "$vfm/umat_hill"
+          cp -r "$vfm/umat_hill" "$vfm/umat_yld2000"
+          scripts/fe/build_ccx.sh "$vfm/envs/fe" scripts/fe/umat_yld2000.f "$vfm/umat_yld2000"
+      - run: |
+          vfm=$HOME/.local/share/vfm-fe
+          export CCX="$vfm/envs/fe/bin/ccx"
+          export CCX_HILL="$vfm/umat_hill/ccx"
+          export CCX_YLD2000="$vfm/umat_yld2000/ccx"
+          "$CCX" -v || true
+          uv run --locked --project scripts/fe --with pytest==9.2.0 pytest -rs scripts/fe
+
+  dic:
+    name: scripts/dic tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0t64 libgomp1
+      # No cache: pyvale and its dependencies (about 2.7 GB) would push the Rust caches
+      # out of the 10 GB which a repository has.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          python-version: "3.12"
+          enable-cache: false
+      - run: uv run --locked --project scripts/dic --with pytest==9.2.0 pytest -rs scripts/dic

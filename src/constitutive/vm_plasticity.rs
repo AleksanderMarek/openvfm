@@ -89,10 +89,10 @@ impl VMPlasticity {
     /// Elastic parameters (E, ν) are fixed during optimization.
     ///
     /// Parameter order depends on hardening type:
-    /// - LinearHardening: [Y0, H]
-    /// - SwiftHardening: [k, epsilon_0, n]
-    /// - VoceHardening: [yield_stress_0, yield_stress_inf, c]
-    /// - PerfectlyPlastic: [yield_stress_0]
+    /// - LinearHardening: `[Y0, H]`
+    /// - SwiftHardening: `[k, epsilon_0, n]`
+    /// - VoceHardening: `[yield_stress_0, yield_stress_inf, c]`
+    /// - PerfectlyPlastic: `[yield_stress_0]`
     pub fn get_parameters(&self) -> Vec<f64> {
         self.hardening.get_parameters()
     }

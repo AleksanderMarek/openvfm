@@ -5,6 +5,7 @@
 //! [`Backend::detect`], so one binary runs on any machine.
 
 use std::ops::{Add, Mul, Sub};
+use std::sync::OnceLock;
 
 /// A pack of `LANES` floating point numbers, one per material point.
 ///
@@ -534,12 +535,34 @@ pub enum Backend {
 }
 
 impl Backend {
-    /// Widest instruction set available on this CPU.
+    /// Widest instruction set available on this CPU, or the one which the environment
+    /// variable `VFM_BACKEND` names (`avx512`, `avx2` or `portable`), so that tests can
+    /// run all code with each. It is read once.
+    ///
+    /// # Panics
+    /// If `VFM_BACKEND` names something else, or a set which this CPU does not have.
     pub fn detect() -> Self {
-        [Self::Avx512, Self::Avx2]
-            .into_iter()
-            .find(|b| b.is_available())
-            .unwrap_or(Self::Portable)
+        static FORCED: OnceLock<Option<Backend>> = OnceLock::new();
+        let forced = FORCED.get_or_init(|| {
+            let name = std::env::var_os("VFM_BACKEND").filter(|v| !v.is_empty())?;
+            let backend = match name.to_str() {
+                Some("avx512") => Self::Avx512,
+                Some("avx2") => Self::Avx2,
+                Some("portable") => Self::Portable,
+                _ => panic!("VFM_BACKEND is {name:?}, not avx512, avx2 or portable"),
+            };
+            assert!(
+                backend.is_available(),
+                "VFM_BACKEND is {name:?}, which this processor cannot run"
+            );
+            Some(backend)
+        });
+        forced.unwrap_or_else(|| {
+            [Self::Avx512, Self::Avx2]
+                .into_iter()
+                .find(|b| b.is_available())
+                .unwrap_or(Self::Portable)
+        })
     }
 
     pub fn is_available(self) -> bool {
@@ -613,6 +636,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Says which kernel the tests run with, past the capture of the test harness.
+    #[test]
+    fn the_kernel_is_reported() {
+        use std::io::Write;
+        let how = match std::env::var_os("VFM_BACKEND").filter(|v| !v.is_empty()) {
+            Some(_) => "forced by VFM_BACKEND",
+            None => "detected",
+        };
+        let mut text = format!("KERNEL {:?} ({how})\n", Backend::detect());
+        for backend in [Backend::Avx512, Backend::Avx2, Backend::Portable] {
+            if !backend.is_available() {
+                text += &format!("SKIPPED kernel {backend:?}: this processor cannot run it\n");
+            }
+        }
+        std::io::stderr().write_all(text.as_bytes()).unwrap();
     }
 
     #[test]

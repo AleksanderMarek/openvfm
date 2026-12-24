@@ -1,0 +1,18 @@
+# Lint only; nothing is formatted by CI. Run from the root: uvx ruff@0.17.8 check
+target-version = "py312"
+
+[lint]
+# pycodestyle errors, pyflakes, likely bugs (bugbear) and pylint errors.
+select = ["E4", "E7", "E9", "F", "B", "PLE"]
+ignore = [
+    "B905", # zip without strict=
+    "E731", # short formulae as lambdas, as in the papers
+    "E741", # l as a name in formulae
+]
+
+[lint.per-file-ignores]
+# The independent reference versions: imports follow a change of sys.path, and their
+# lambdas are used within the loop iteration which defines them.
+"tests/*_reference.py" = ["B023", "E402"]
+# Temporary: issue 36 owns scripts/demonstrator.
+"scripts/demonstrator/checks.py" = ["B023"]

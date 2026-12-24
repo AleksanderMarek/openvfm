@@ -26,11 +26,11 @@ pub trait Hardening {
     /// Get parameters as a vector.
     ///
     /// The order and meaning of parameters depends on the hardening type.
-    /// - Linear: [yield_stress_0, hardening_modulus]
-    /// - Swift: [k, epsilon_0, n]
-    /// - Voce: [yield_stress_0, yield_stress_inf, c]
-    /// - Ludwik: [yield_stress_0, hardening_modulus, n]
-    /// - PerfectlyPlastic: [yield_stress_0]
+    /// - Linear: `[yield_stress_0, hardening_modulus]`
+    /// - Swift: `[k, epsilon_0, n]`
+    /// - Voce: `[yield_stress_0, yield_stress_inf, c]`
+    /// - Ludwik: `[yield_stress_0, hardening_modulus, n]`
+    /// - PerfectlyPlastic: `[yield_stress_0]`
     fn get_parameters(&self) -> Vec<f64>;
 
     /// Set parameters from a vector.
@@ -268,7 +268,7 @@ pub fn create_hardening(
 
 /// Parameters for creating hardening models.
 ///
-/// Using Option<T> for optional parameters is idiomatic Rust.
+/// Using `Option<T>` for optional parameters is idiomatic Rust.
 /// In Python, you'd use None or keyword arguments with defaults.
 pub struct HardeningParams {
     pub yield_stress_0: f64,
