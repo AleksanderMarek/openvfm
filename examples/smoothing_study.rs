@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ndarray::Array2;
+use vfm_rust::bending::Bending;
 use vfm_rust::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
@@ -99,6 +100,8 @@ impl Method {
                     fit,
                     modes: self.modes,
                     trim,
+                    // The sheets are flat.
+                    bending: Bending::Keep,
                 };
                 let (fields, modes) = fitted_fields(measured, THICKNESS, &options)?;
                 (fields.coords, fields.deformation, modes)
@@ -108,6 +111,7 @@ impl Method {
                     smoothing: (sigma > 0.0).then(|| Smoothing::centred(sigma)),
                     spacing: Spacing::PerAxis,
                     trim,
+                    bending: Bending::Keep,
                 };
                 let mut fields = specimen_fields(measured, THICKNESS, &options)?;
                 let modes = keep_modes(&mut fields.deformation, self.modes)?;

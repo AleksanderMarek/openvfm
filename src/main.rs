@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use ndarray::Array2;
 
+use vfm_rust::bending::{Bending, BendingFound};
 use vfm_rust::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
@@ -44,6 +45,7 @@ Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
 DATASET is one of those listed below. FOLDER holds raw DIC displacements on a
 grid aligned with the axes: X.csv and Y.csv (reference coordinates in mm), Ux/
 and Uy/ (one <step>.csv per load step, from 0) and FGlob.csv (force in N).
+Stereo DIC can add Uz/, the displacement towards the cameras.
 Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 --youngs-modulus and --poisson-ratio, and has no errors against truth.
 A FOLDER with strain/ instead of Ux/ and Uy/ holds prepared strain: X.csv, Y.csv,
@@ -105,6 +107,11 @@ Displacements only:
                   least 20 load steps), a number, or all [default: all]
   --unloaded DIR  Ux/ and Uy/, X.csv and Y.csv of images taken before loading, with
                   the same points and reference image; their mean is subtracted
+  --bending B     with Uz/, what to do with the strain of bending and twist, which
+                  the measured face has and the middle of the sheet has not: remove,
+                  by one polynomial of order 4 in X and Y fitted to W in each image;
+                  remove:N, of order N, from 2 to 10; or keep. Without Uz/ it changes
+                  nothing [default: remove]
   --trim R0:R1,C0:C1
                   rows and columns to identify from, 0-based, without R1 and C1;
                   derivatives use the whole grid. none keeps everything
@@ -293,6 +300,7 @@ struct Raw {
     modes: Option<Modes>,
     trim: Option<Trim>,
     unloaded: Option<PathBuf>,
+    bending: Bending,
 }
 
 /// From displacements to the deformation gradient.
@@ -379,6 +387,7 @@ struct DataArgs {
     method: Option<MethodName>,
     modes: Option<Modes>,
     unloaded: Option<PathBuf>,
+    bending: Option<Bending>,
     trim: Option<Option<Trim>>,
 }
 
@@ -392,6 +401,7 @@ impl DataArgs {
             ("--method", self.method.is_some()),
             ("--modes", self.modes.is_some()),
             ("--unloaded", self.unloaded.is_some()),
+            ("--bending", self.bending.is_some()),
             ("--trim", self.trim.is_some()),
         ];
         if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
@@ -453,6 +463,7 @@ impl DataArgs {
             trim: (self.trim).unwrap_or_else(|| dataset.as_ref().map(|d| d.trim.clone())),
             dataset,
             unloaded: self.unloaded,
+            bending: self.bending.unwrap_or_default(),
         })))
     }
 
@@ -540,6 +551,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--method" => data.method = Some(parse_method(&value()?)?),
             "--modes" => data.modes = Some(parse_modes(&value()?)?),
             "--unloaded" => data.unloaded = Some(value()?.into()),
+            "--bending" => data.bending = Some(parse_bending(&value()?)?),
             "--trim" => data.trim = Some(parse_trim(&value()?)?),
             "--fields" => kind = parse_fields(&value()?)?,
             "--mesh" => sensitivity.elements = parse_mesh(&value()?)?,
@@ -646,6 +658,21 @@ fn parse_modes(text: &str) -> Result<Modes, String> {
         count => parse_count(count)
             .map(Modes::Count)
             .map_err(|_| format!("modes must be auto, all or a positive number, not '{text}'")),
+    }
+}
+
+fn parse_bending(text: &str) -> Result<Bending, String> {
+    let order = match text {
+        "keep" => return Ok(Bending::Keep),
+        "remove" => return Ok(Bending::default()),
+        _ => text.strip_prefix("remove:").and_then(|n| n.parse().ok()),
+    };
+    match order {
+        Some(order) if (2..=10).contains(&order) => Ok(Bending::Remove { order }),
+        _ => Err(format!(
+            "unknown treatment of bending '{text}': use remove, remove:N with an order N \
+             from 2 to 10, or keep"
+        )),
     }
 }
 
@@ -900,6 +927,9 @@ struct FieldsFound {
     /// Area times thickness of the dropped points, in mm³, and as a part of the whole.
     dropped_area: (f64, f64),
     modes: Option<ModesFound>,
+    /// Whether the data have the displacement out of the plane.
+    has_uz: bool,
+    bending: Option<BendingFound>,
 }
 
 /// Deformation gradient, areas and, for small strain, the strain.
@@ -915,6 +945,7 @@ fn fields(
                 smoothing,
                 spacing,
                 trim: raw.trim.clone(),
+                bending: raw.bending,
             };
             let mut specimen = specimen_fields(measured, raw.thickness, &options)?;
             let modes = raw
@@ -928,6 +959,7 @@ fn fields(
                 fit: LocalFit::linear(sigma),
                 modes: raw.modes.unwrap_or(Modes::All),
                 trim: raw.trim.clone(),
+                bending: raw.bending,
             };
             let (specimen, modes) = fitted_fields(measured, raw.thickness, &options)?;
             (specimen, Some(modes))
@@ -936,7 +968,7 @@ fn fields(
             let modes = raw.modes.unwrap_or(Modes::All);
             let trim = raw.trim.clone();
             let (specimen, modes) =
-                fitted_fields_at_edges(measured, raw.thickness, sigma, modes, trim)?;
+                fitted_fields_at_edges(measured, raw.thickness, sigma, modes, trim, raw.bending)?;
             (specimen, Some(modes))
         }
     };
@@ -944,6 +976,8 @@ fn fields(
         dropped_area: specimen.dropped_area(),
         dropped: specimen.dropped,
         modes,
+        has_uz: measured.uz.is_some(),
+        bending: specimen.bending,
     };
     let kinematics = match formulation {
         Formulation::SmallStrain => {
@@ -1195,6 +1229,22 @@ fn print_dropped(found: &FieldsFound) {
     );
 }
 
+/// Nothing for data without the displacement out of the plane.
+fn print_bending(found: &FieldsFound) {
+    match &found.bending {
+        Some(b) => println!(
+            "bending removed, by a polynomial of order {} for W: at the surface up to {:.0}e-6, \
+             twist up to {:.0}e-6; W leaves it by {:.4} mm RMS",
+            b.order,
+            1e6 * b.bending,
+            1e6 * b.twist,
+            b.residual
+        ),
+        None if found.has_uz => println!("bending kept: F is that of the measured face"),
+        None => {}
+    }
+}
+
 /// The noise in `F` and, for local fits, the width which suits it at the yield stress
 /// `y0` which was found.
 fn print_noise(raw: &Raw, modes: &ModesFound, y0: Option<f64>, elasticity: Elasticity) {
@@ -1286,6 +1336,7 @@ fn run_law<M: Law>(options: &Options) -> Result<(), Box<dyn Error>> {
     }
     if let Some((found, _)) = &loaded.fields {
         print_dropped(found);
+        print_bending(found);
     }
     println!(
         "formulation: {}",

@@ -64,6 +64,7 @@ fn image_displacements_give_the_documented_parameters() {
                 rows: 1..108,
                 cols: 1..206,
             }),
+            ..Default::default()
         };
         let measured = Displacements::from_folder(&folder).unwrap();
         let fields = specimen_fields(&measured, 1.5, &options).unwrap();

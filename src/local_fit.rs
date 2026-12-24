@@ -35,6 +35,9 @@
 //! gradient, but they have no size, and both methods then use the same points. A point
 //! with neighbours along both axes always has enough of them for a plane.
 //!
+//! **Bending** is taken out of `F` by the functions which know the thickness, if the
+//! displacement out of the plane was measured, see [`crate::bending`].
+//!
 //! **Speed.** A plane on a grid with straight columns and rows needs sums of the
 //! displacements over separable weights only, at edges too, see `src/filter.rs`. Other
 //! fits solve a least squares problem at every point near an edge.
@@ -42,6 +45,7 @@
 use ndarray::{Array2, ArrayView1, Axis};
 use rayon::prelude::*;
 
+use crate::bending::{Bending, without_bending};
 use crate::displacement::{
     DeformationField, DisplacementError, Displacements, Kept, SpecimenFields, Trim, cell_areas,
     check_shapes, kept_ranges, measured_points, weighted_step, with_coordinates,
@@ -118,6 +122,8 @@ pub struct FitOptions {
     pub modes: Modes,
     /// Applied after the fit, so that the discarded points still contribute.
     pub trim: Option<Trim>,
+    /// Only for [`fitted_fields`].
+    pub bending: Bending,
 }
 
 /// The grid of a set of displacements.
@@ -577,17 +583,18 @@ pub fn fitted_gradient(
     measured: &Displacements,
     options: &FitOptions,
 ) -> Result<(DeformationField, ModesFound), DisplacementError> {
-    gradient(measured, options, 1.0)
+    let mut field = gradient(measured, &options.fit, 1.0, options.trim.clone())?;
+    let modes = keep_modes(&mut field.deformation, options.modes)?;
+    Ok((field, modes))
 }
 
-/// As [`fitted_gradient`], with windows wider by the factor `widening` at the outermost
-/// points.
+/// `F` by `fit`, with windows wider by the factor `widening` at the outermost points.
 fn gradient(
     measured: &Displacements,
-    options: &FitOptions,
+    fit: &LocalFit,
     widening: f64,
-) -> Result<(DeformationField, ModesFound), DisplacementError> {
-    let fit = &options.fit;
+    trim: Option<Trim>,
+) -> Result<DeformationField, DisplacementError> {
     let outermost = LocalFit {
         sigma: widening * fit.sigma,
         ..*fit
@@ -595,16 +602,37 @@ fn gradient(
     fit.check()?;
     check_shapes(measured)?;
     let grid = Grid::new(measured, fit.edge_weight)?;
-    let (rows, cols) = kept_ranges(options.trim.as_ref(), grid.x.dim())?;
+    let (rows, cols) = kept_ranges(trim.as_ref(), grid.x.dim())?;
     let trim = Trim { rows, cols };
-    let mut field = match &grid.lines {
+    match &grid.lines {
         Some(lines) if fit.order == 1 && widening == 1.0 => {
-            plane_gradient(measured, &grid, lines, fit, &trim)?
+            plane_gradient(measured, &grid, lines, fit, &trim)
         }
-        _ => polynomial_gradient(measured, &grid, fit, &outermost, &trim)?,
-    };
+        _ => polynomial_gradient(measured, &grid, fit, &outermost, &trim),
+    }
+}
+
+/// `F` by planes on the whole grid.
+pub(crate) fn plane_fit(
+    measured: &Displacements,
+    sigma: f64,
+) -> Result<DeformationField, DisplacementError> {
+    gradient(measured, &LocalFit::linear(sigma), 1.0, None)
+}
+
+/// Areas, and `F` without bending and reduced to its modes, in this order.
+fn fields(
+    measured: &Displacements,
+    thickness: f64,
+    options: &FitOptions,
+    widening: f64,
+) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
+    let trim = options.trim.as_ref();
+    let area = cell_areas(&measured.x, &measured.y, thickness, trim)?;
+    let fit = |trim| gradient(measured, &options.fit, widening, trim);
+    let (mut field, bending) = without_bending(measured, thickness, options.bending, trim, fit)?;
     let modes = keep_modes(&mut field.deformation, options.modes)?;
-    Ok((field, modes))
+    Ok((field.with_areas(area, bending), modes))
 }
 
 /// As [`crate::displacement::specimen_fields`], with local fits instead of smoothing
@@ -614,9 +642,15 @@ pub fn fitted_fields(
     thickness: f64,
     options: &FitOptions,
 ) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
-    let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
-    let (field, modes) = fitted_gradient(measured, options)?;
-    Ok((field.with_areas(area), modes))
+    fields(measured, thickness, options, 1.0)
+}
+
+/// Quadratics of width `sigma`.
+fn at_edges(sigma: f64) -> LocalFit {
+    LocalFit {
+        order: 2,
+        ..LocalFit::linear(sigma)
+    }
 }
 
 /// As [`fitted_fields`], with less bias near edges: quadratics of width `sigma`, in grid
@@ -628,27 +662,26 @@ pub fn fitted_fields_at_edges(
     sigma: f64,
     modes: Modes,
     trim: Option<Trim>,
+    bending: Bending,
 ) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
-    let area = cell_areas(&measured.x, &measured.y, thickness, trim.as_ref())?;
-    let (field, modes) = fitted_gradient_at_edges(measured, sigma, modes, trim)?;
-    Ok((field.with_areas(area), modes))
+    let options = FitOptions {
+        fit: at_edges(sigma),
+        modes,
+        trim,
+        bending,
+    };
+    fields(measured, thickness, &options, EDGE_WIDENING)
 }
 
 /// The gradient of [`fitted_fields_at_edges`], for grids whose lines are not straight and
-/// whose areas come from elsewhere.
+/// whose areas come from elsewhere. That of the measured face, with any bending.
 pub fn fitted_gradient_at_edges(
     measured: &Displacements,
     sigma: f64,
     modes: Modes,
     trim: Option<Trim>,
 ) -> Result<(DeformationField, ModesFound), DisplacementError> {
-    let options = FitOptions {
-        fit: LocalFit {
-            order: 2,
-            ..LocalFit::linear(sigma)
-        },
-        modes,
-        trim,
-    };
-    gradient(measured, &options, EDGE_WIDENING)
+    let mut field = gradient(measured, &at_edges(sigma), EDGE_WIDENING, trim)?;
+    let modes = keep_modes(&mut field.deformation, modes)?;
+    Ok((field, modes))
 }

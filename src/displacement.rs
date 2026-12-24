@@ -31,6 +31,11 @@
 //! virtual work nor the height of the region counts it. Its displacement is still a
 //! good measurement and serves the smoothing and the differences of its neighbours.
 //! Dropping it therefore changes no other point, and leaves none without neighbours.
+//!
+//! **Bending.** With the displacement out of the plane ([`Displacements::uz`]) the functions
+//! which know the thickness, [`specimen_fields`] and those of [`crate::local_fit`], take
+//! bending and twist out of `F` unless told not to, see [`crate::bending`]. Those which
+//! return `F` alone give that of the measured face.
 
 use std::fmt;
 use std::ops::Range;
@@ -39,6 +44,7 @@ use std::path::Path;
 use ndarray::{Array2, Axis, s};
 use rayon::prelude::*;
 
+use crate::bending::{Bending, BendingFound, without_bending};
 use crate::filter::{Grid, Window, differences, differences_in_row};
 use crate::loaders::{LoadError, read_2d_array_from_csv};
 use crate::models::{Coords, Gradient2D, GradientSeries};
@@ -51,11 +57,14 @@ pub struct Displacements {
     pub y: Array2<f64>,
     /// `(ux, uy)` at each load step.
     pub steps: Vec<(Array2<f64>, Array2<f64>)>,
+    /// Out of the plane, **positive towards the cameras**, at each load step, if stereo DIC
+    /// measured it. Relative to axes which tilt with the sheet.
+    pub uz: Option<Vec<Array2<f64>>>,
 }
 
 impl Displacements {
     /// Read `X.csv`, `Y.csv`, `Ux/<step>.csv` and `Uy/<step>.csv`, with steps
-    /// numbered from 0.
+    /// numbered from 0, and `Uz/<step>.csv` if there is such a folder.
     pub fn from_folder(folder: &Path) -> Result<Self, LoadError> {
         let x = read_2d_array_from_csv(&folder.join("X.csv"))?;
         let y = read_2d_array_from_csv(&folder.join("Y.csv"))?;
@@ -96,13 +105,36 @@ impl Displacements {
                 "coordinate and displacement grids differ in shape",
             ));
         }
-        Ok(Self { x, y, steps })
+        let uz = if folder.join("Uz").is_dir() {
+            if count("Uz")? != ntime {
+                return Err(LoadError::inconsistent(
+                    folder,
+                    "Uz and Ux differ in number of steps",
+                ));
+            }
+            let read = |t| read_2d_array_from_csv(&folder.join("Uz").join(format!("{t}.csv")));
+            let uz = (0..ntime)
+                .into_par_iter()
+                .map(read)
+                .collect::<Result<Vec<_>, LoadError>>()?;
+            if uz.iter().any(|w| w.dim() != x.dim()) {
+                return Err(LoadError::inconsistent(
+                    folder,
+                    "coordinates and Uz differ in shape",
+                ));
+            }
+            Some(uz)
+        } else {
+            None
+        };
+        Ok(Self { x, y, steps, uz })
     }
 
     /// Subtract the mean of `unloaded`: displacements of the same points in images
     /// taken before loading, measured from the same reference image. What they show is
     /// the noise of the reference, which is otherwise in every load step alike. The mean
     /// of `n` images leaves `1 / n` of its variance, so a single one gains nothing.
+    /// `uz` is treated alike if both have it, and stays as it is otherwise.
     pub fn subtract_unloaded(&mut self, unloaded: &Displacements) -> Result<(), DisplacementError> {
         let valid = measured_points(self)?;
         if measured_points(unloaded)? != valid {
@@ -121,6 +153,12 @@ impl Displacements {
             *ux -= &x;
             *uy -= &y;
         });
+        if let (Some(uz), Some(unloaded)) = (&mut self.uz, &unloaded.uz) {
+            let mut mean = Array2::zeros(valid.dim());
+            unloaded.iter().for_each(|w| mean += w);
+            mean /= count;
+            uz.par_iter_mut().for_each(|w| *w -= &mean);
+        }
         Ok(())
     }
 }
@@ -206,6 +244,8 @@ pub struct GradientOptions {
     /// Applied after differentiation, so that the discarded points still
     /// contribute to their neighbours.
     pub trim: Option<Trim>,
+    /// Only for [`specimen_fields`].
+    pub bending: Bending,
 }
 
 /// The deformation gradient and the reference coordinates of its points.
@@ -225,6 +265,8 @@ pub struct SpecimenFields {
     pub deformation: GradientSeries,
     /// As in [`DeformationField`].
     pub dropped: Vec<(usize, usize)>,
+    /// `None` if nothing was removed.
+    pub bending: Option<BendingFound>,
 }
 
 impl SpecimenFields {
@@ -589,7 +631,7 @@ fn mean_pitch(
 
 /// The grids agree and there are load steps.
 pub(crate) fn check_shapes(measured: &Displacements) -> Result<(), DisplacementError> {
-    let Displacements { x, y, steps } = measured;
+    let Displacements { x, y, steps, uz } = measured;
     let shape = x.dim();
     let differs = |(ux, uy): &(Array2<f64>, Array2<f64>)| ux.dim() != shape || uy.dim() != shape;
     if y.dim() != shape || steps.iter().any(differs) {
@@ -597,6 +639,13 @@ pub(crate) fn check_shapes(measured: &Displacements) -> Result<(), DisplacementE
     }
     if steps.is_empty() {
         return Err(DisplacementError::Shape("no load steps"));
+    }
+    if let Some(uz) = uz
+        && (uz.len() != steps.len() || uz.iter().any(|w| w.dim() != shape))
+    {
+        return Err(DisplacementError::Shape(
+            "displacements in the plane and out of it",
+        ));
     }
     Ok(())
 }
@@ -748,23 +797,36 @@ pub fn cell_areas(
 
 /// Coordinates, areas and the deformation gradient of a test, from which
 /// [`crate::fast::Problem::large_deformation`] identifies it with the force.
-/// `options.trim` applies to all three.
+/// `options.trim` applies to all three. Without bending, by `options.bending`.
 pub fn specimen_fields(
     measured: &Displacements,
     thickness: f64,
     options: &GradientOptions,
 ) -> Result<SpecimenFields, DisplacementError> {
     let area = cell_areas(&measured.x, &measured.y, thickness, options.trim.as_ref())?;
-    let field = deformation_gradient(measured, options)?;
-    Ok(field.with_areas(area))
+    let trim = options.trim.as_ref();
+    let gradient = |trim| {
+        let options = GradientOptions {
+            trim,
+            ..options.clone()
+        };
+        deformation_gradient(measured, &options)
+    };
+    let (field, bending) = without_bending(measured, thickness, options.bending, trim, gradient)?;
+    Ok(field.with_areas(area, bending))
 }
 
 impl DeformationField {
-    pub(crate) fn with_areas(self, area: Array2<f64>) -> SpecimenFields {
+    pub(crate) fn with_areas(
+        self,
+        area: Array2<f64>,
+        bending: Option<BendingFound>,
+    ) -> SpecimenFields {
         SpecimenFields {
             coords: Coords::from_arrays(self.x, self.y, area),
             deformation: self.deformation,
             dropped: self.dropped,
+            bending,
         }
     }
 }

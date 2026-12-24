@@ -4,6 +4,7 @@ use std::path::Path;
 
 use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
+use vfm_rust::bending::Bending;
 use vfm_rust::displacement::{DisplacementError, Displacements, Trim};
 use vfm_rust::fast::{Elasticity, Problem};
 use vfm_rust::local_fit::{
@@ -59,6 +60,7 @@ fn displacements(
         steps: (0..steps)
             .map(|t| (grid(&|x, y| u(t, x, y).0), grid(&|x, y| u(t, x, y).1)))
             .collect(),
+        uz: None,
     }
 }
 
@@ -71,6 +73,7 @@ fn options(order: usize, sigma: f64, edge_weight: f64) -> FitOptions {
         },
         modes: Modes::All,
         trim: None,
+        bending: Bending::default(),
     }
 }
 
@@ -235,7 +238,8 @@ fn fits_at_edges_are_quadratics_with_a_wider_window_at_the_outermost_points() {
     data.steps[0].0 += &noise;
     let sigma = 1.6;
     let found = |data: &Displacements| {
-        let (fields, _) = fitted_fields_at_edges(data, 1.5, sigma, Modes::All, None).unwrap();
+        let (fields, _) =
+            fitted_fields_at_edges(data, 1.5, sigma, Modes::All, None, Bending::default()).unwrap();
         fields.deformation.time_steps[0].clone()
     };
     let f = found(&data);
@@ -304,7 +308,8 @@ fn fits_at_edges_follow_strain_which_rises_towards_them() {
             .fold(0.0, f64::max)
     };
     let (plane, _) = fitted_gradient(&data, &options(1, 2.0, 1.0)).unwrap();
-    let (edges, _) = fitted_fields_at_edges(&data, 1.5, 2.0, Modes::All, None).unwrap();
+    let (edges, _) =
+        fitted_fields_at_edges(&data, 1.5, 2.0, Modes::All, None, Bending::default()).unwrap();
     let plane = error(&plane.deformation.time_steps[0]);
     let edges = error(&edges.deformation.time_steps[0]);
     assert!(edges < 0.5 * plane, "{edges} against {plane}");
@@ -567,6 +572,7 @@ fn image_displacements_give_the_documented_parameters() {
                 rows: 1..108,
                 cols: 1..206,
             }),
+            bending: Bending::default(),
         };
         let (fields, _) = fitted_fields(&measured, 1.5, &options).unwrap();
         let (coords, deformation) = (fields.coords, fields.deformation);

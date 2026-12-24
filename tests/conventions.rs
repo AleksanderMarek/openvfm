@@ -12,7 +12,7 @@ use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
 use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::displacement::Displacements;
+use vfm_rust::displacement::{Displacements, GradientOptions, specimen_fields};
 use vfm_rust::fast::{
     Elasticity, FastModel, HillParams, LinearHardeningParams, LudwikParams, PackedStrain,
     Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
@@ -564,6 +564,47 @@ fn small_strain_from_displacements_is_ln_v() {
     let (found_y0, found_h) = identify(&folder.0);
     near(found_y0, y0, 0.1);
     near(found_h, h, 5.0);
+}
+
+/// W is positive towards the cameras. A sheet 1.5 mm thick, bent about x with the middle
+/// further from them than the ends (`w,22` = +0.001 / mm), is compressed by 0.00075 along
+/// y on the face they see, and not strained in its middle. A twist `w,12` goes to both
+/// shear components.
+#[test]
+fn w_is_positive_towards_the_cameras_and_bending_is_removed() {
+    let grid = |value: &dyn Fn(f64, f64) -> f64| {
+        Array2::from_shape_fn((21, 15), |(row, col)| {
+            value(0.5 * (col as f64 - 7.0), 0.5 * (10.0 - row as f64))
+        })
+    };
+    // In-plane displacement of a face on the side of positive W is -(t / 2) grad w.
+    let (k22, k12, thickness) = (1e-3, 2e-4, 1.5);
+    let half = 0.5 * thickness;
+    let mut measured = Displacements {
+        x: grid(&|x, _| x),
+        y: grid(&|_, y| y),
+        steps: vec![(
+            grid(&|_, y| -half * k12 * y),
+            grid(&|x, y| -half * (k12 * x + k22 * y)),
+        )],
+        uz: Some(vec![grid(&|x, y| 0.5 * k22 * y * y + k12 * x * y)]),
+    };
+    let options = GradientOptions::default();
+    let mut deformation = |keep: bool| {
+        if keep {
+            measured.uz = None;
+        }
+        let fields = specimen_fields(&measured, thickness, &options).unwrap();
+        fields.deformation.time_steps[0].at_point(4, 5)
+    };
+    // J of the face takes the thickness as 0.075% too large.
+    for (found, expected) in deformation(false).into_iter().zip([1.0, 0.0, 0.0, 1.0]) {
+        near(found, expected, 1e-6);
+    }
+    let face = deformation(true);
+    for (found, expected) in face.into_iter().zip([1.0, -0.00015, -0.00015, 0.99925]) {
+        near(found, expected, 1e-12);
+    }
 }
 
 /// `(Y0, H)` from the command line with small strain.
