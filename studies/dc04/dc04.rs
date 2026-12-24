@@ -1,6 +1,6 @@
 //! Hill48 with Ludwik hardening on the author's ten measured deep-notched DC04 tests, and
 //! what the fits predict of tests they have not seen. Settings and error measures are
-//! those of `docs/dc04-protocol.md`; the data come from `scripts/export_data/dc04.py`.
+//! those of `studies/dc04/protocol.md`; the data come from `scripts/export_data/dc04.py`.
 //!
 //! ```text
 //! cargo run --release --example dc04 -- export
@@ -29,7 +29,7 @@
 //! - `edges` compares the stored fits of `raw` and `quadratic`, and counts the points near
 //!   free edges.
 //! - `truth` identifies known materials on the strain of three of the tests, exact, with
-//!   noise, or with a wrong sign of the material angle: `docs/dc04-fixed-fields.md`.
+//!   noise, or with a wrong sign of the material angle: `studies/dc04/fixed-fields.md`.
 //! - `fit` with `ROUTE+4` takes bending out of F by a polynomial of order 4 for the
 //!   displacement out of the plane, from `data/dc04_w` (`scripts/dic/dc04_stereo.py`), which
 //!   six tests have. Plain routes keep F as measured. As controls, `ROUTE-4` reverses the
@@ -1757,7 +1757,7 @@ const TRUE_EXACT: [f64; 2] = [0.1, 0.01];
 const TRUE_NOISE: [f64; 2] = [3.0, 0.2];
 const SEEDS: [u64; 3] = [101, 102, 103];
 
-/// Known materials on borrowed strain, by the design in `docs/dc04-fixed-fields.md`.
+/// Known materials on borrowed strain, by the design in `studies/dc04/fixed-fields.md`.
 fn truth(what: &str) -> Result<(), Failure> {
     let (groups, seeds): (&[&[&str]], Vec<Option<u64>>) = match what {
         "exact" => (
@@ -1941,7 +1941,7 @@ fn main() -> Result<(), Failure> {
         Some("bending") => print_bending(route()?, args.get(2).map_or("total", String::as_str)),
         Some("truth") => truth(args.get(1).map_or("", String::as_str)),
         _ => Err(
-            "use export, angles, lean, fit, report, edges, orders, bending or truth; see the top of examples/dc04.rs"
+            "use export, angles, lean, fit, report, edges, orders, bending or truth; see the top of studies/dc04/dc04.rs"
                 .into(),
         ),
     }

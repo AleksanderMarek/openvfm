@@ -1,0 +1,12 @@
+# Studies
+
+Questions about one material, specimen or paper, answered with the solver. They test the solver on hard cases and teach how to prepare data; the solver does not depend on them. The commands need local data, see [`AGENTS.md`](AGENTS.md).
+
+| Study | Question | Answer so far | Command |
+|---|---|---|---|
+| [`dc04`](dc04/log.md) | Does Hill48 describe ten measured notched tests of DC04 steel, and predict tests it has not seen? | Notched tests predict each other within 2 to 5%, but no set matches the r-values and the bulge test. Rules: [`protocol.md`](dc04/protocol.md), [`fixed-fields.md`](dc04/fixed-fields.md). With bending removed: "Bending removed" in [`docs/perf-log.md`](../docs/perf-log.md) | `--example dc04` |
+| [`anisotropy_fe`](anisotropy_fe/log.md) | Does the method recover Hill48 from tests at any angle? Can a wrong yield criterion explain why the real angles disagree? | Yes. Partly: right direction, but by the rule set beforehand the answer is mixed | `--example hill_fe`, `--example yld2000_fe` |
+| [`paper_2017`](paper_2017/log.md) | Why do Tables 2 and 3 of the 2017 paper rank the virtual fields differently? | Scale of the residuals, and a likely fault of the 2017 code at high noise | `--example paper_2017` |
+| [`specimens`](specimens) | Which [uniaxial](specimens/specimen-geometries.md) and [biaxial](specimens/biaxial-tests.md) tests say most about anisotropy? | Literature only. No single shape is shown to beat several notched tests | none |
+
+The studies of methods in `examples/` (noise, smoothing, edges, perturbation) belong to the core: they decide its defaults.

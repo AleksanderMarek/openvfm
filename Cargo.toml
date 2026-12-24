@@ -9,3 +9,20 @@ levenberg-marquardt = "0.15.0"
 ndarray = "0.15"
 nalgebra = "0.34"
 rayon = "1.12.0"
+
+# Studies of one material, specimen or paper: see studies/README.md.
+[[example]]
+name = "dc04"
+path = "studies/dc04/dc04.rs"
+
+[[example]]
+name = "hill_fe"
+path = "studies/anisotropy_fe/hill_fe.rs"
+
+[[example]]
+name = "yld2000_fe"
+path = "studies/anisotropy_fe/yld2000_fe.rs"
+
+[[example]]
+name = "paper_2017"
+path = "studies/paper_2017/paper_2017.rs"

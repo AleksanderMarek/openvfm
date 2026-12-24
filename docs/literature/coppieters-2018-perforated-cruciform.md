@@ -16,7 +16,7 @@ Coppieters, Hakoyama, Debruyne, Takahashi, Kuwabara, 2018. Two papers: *Inverse 
 
 ## What it means for us
 
-- The same finding as ours on notched tests (`docs/perf-log.md`, "Hill48 fitted to a Yld2000-2D material"): a wrong criterion fits the force of its own test and fails elsewhere. A biaxial test does not cure that. It shows the error only if it is held back as a check.
+- The same finding as ours on notched tests (`studies/anisotropy_fe/log.md`, "Hill48 fitted to a Yld2000-2D material"): a wrong criterion fits the force of its own test and fails elsewhere. A biaxial test does not cure that. It shows the error only if it is held back as a check.
 - Force belongs in the cost function. In VFM it is there by construction, and no displacement boundary conditions are needed.
 
 ## Where we differ or disagree
