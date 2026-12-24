@@ -48,7 +48,8 @@ pub enum Bending {
 }
 
 impl Bending {
-    pub const DEFAULT_ORDER: usize = 4;
+    /// The user's choice, see "Bending" in `docs/records/bending.md`.
+    pub const DEFAULT_ORDER: usize = 3;
 }
 
 impl Default for Bending {

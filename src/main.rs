@@ -119,7 +119,7 @@ Displacements only:
                   the same points and reference image; their mean is subtracted
   --bending B     with Uz/, what to do with the strain of bending and twist, which
                   the measured face has and the middle of the sheet has not: remove,
-                  by one polynomial of order 4 in X and Y fitted to W in each image;
+                  by one polynomial of order 3 in X and Y fitted to W in each image;
                   remove:N, of order N, from 2 to 10; or keep. Without Uz/ it changes
                   nothing [default: remove]
   --trim R0:R1,C0:C1

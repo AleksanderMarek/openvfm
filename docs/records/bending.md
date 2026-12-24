@@ -1,6 +1,6 @@
 ## Bending removed
 
-2026-12-24, issue 42. F of the measured face becomes F of the middle of the sheet by the second derivatives of one polynomial for W in each image, order 4 by default (`src/bending.rs`, "Bending" in `conventions.md`). Bending strain below is that at the surface, in 1e-6. **Epipolar error: DN-30-2 4.8 and DN-60-2 4.7 pixels, the other four below 0.8**; the calibrations were used as measured.
+2026-12-24, issue 42. F of the measured face becomes F of the middle of the sheet by the second derivatives of one polynomial for W in each image (`src/bending.rs`, "Bending" in `conventions.md`). The default order was 4 when the measurements below were made; it is 3 since [the decision of 2026-12-24](#order-3-by-default-2026-12-24). Bending strain below is that at the surface, in 1e-6. **Epipolar error: DN-30-2 4.8 and DN-60-2 4.7 pixels, the other four below 0.8**; the calibrations were used as measured.
 
 - **DN-60-1 recovers.** With total fields all eight starts reach one minimum with r = 0.92, 1.02, 1.65, and close to it at every order from 2 to 6 with prepared data. From raw displacements it recovers at order 4, not at order 2. As measured, the best minimum had r = 0.39, 0.06, -3.26, from three starts. The good minimum is not new: one close to it was the second best before.
 - **DN-60-2 (4.7 pixels) recovers only with prepared data and order 4 or 5.** With orders 2, 3 and 6, and from raw displacements at order 4, the false minimum is still the lowest. It does not confirm DN-60-1 firmly.
@@ -61,7 +61,7 @@
 | DN-60-2 | 5 | 1.09 / 1.78 | 10, 16, 8 | 120, 155, 90 | 830 / 601 |
 | DN-60-2 | 6 | 1.08 / 1.67 | 20, 18, 13 | 175, 163, 130 | 1028 / 520 |
 
-- **Four is reasonable, and stays the default.** Noise at order 4 (4 to 41) is well below what is removed (35 to 215), and the residual at the last step falls most from order 3 to 4 in five of six tests. Orders 5 and 6 add noise and larger edge values for little residual.
+- **Four is reasonable, and stayed the default** until [order 3 took its place](#order-3-by-default-2026-12-24). Noise at order 4 (4 to 41) is well below what is removed (35 to 215), and the residual at the last step falls most from order 3 to 4 in five of six tests. Orders 5 and 6 add noise and larger edge values for little residual.
 - **Its edge values are not verified.** The largest strain goes from 105 to 147 at order 2 to 604 to 1030 at order 4, mostly at the corners of the measured region and in the yield plateau in the three tests looked at in detail (DN-45-3, DN-60-1, DN-60-2). There the second derivative rests on the polynomial, not on data around the point.
 - W at the last step leaves 1.7 to 2.9 um, 1.6 to 2 times the unloaded value, so some shape is still missed.
 
@@ -206,4 +206,60 @@ cargo run --release --example dc04 -- fit prepared+4 total DN-60-1 DN-60-2
 cargo run --release --example dc04 -- fit prepared+4 fixed DN-45-3
 cargo run --release --example dc04 -- bending prepared             # table of stored fits
 cargo run --release -- stereo_noise1 --thickness 1.5 --youngs-modulus 200500 --poisson-ratio 0.3 --bending keep
+```
+
+### Order 3 by default, 2026-12-24
+
+The user's decision (issue 56): 2, 3 and 4 are all reasonable, and where 4 is too high for the test at hand, 2 or 3 it is. The orchestrator chose 3 (`Bending::DEFAULT_ORDER`). The measurements and conclusions above stay as they were; `studies/dc04` names its order (`+4`) and does not change.
+
+Reasons:
+
+- **Flat sheet of the demonstrator**, uniform field, noise seed 3 (table below): SSR 630 N² with bending kept, 1308, 1291 and 9005 with orders 2, 3 and 4.
+- **Real tests with fixed fields** (above): orders 2 and 3 fit the same within 2%, and better than 4 in four of six tests.
+- Order 3 follows W slightly better than order 2 in four of the six tests, and equally in the other two. Its largest strain within 1 mm of the outline is 140 to 269e-6, against 604 to 1030e-6 with order 4.
+
+What it may cost:
+
+- **Order 3 removes less.** At the last step it leaves 2.19 to 3.36 um of W, against 1.67 to 2.91 with order 4, and removes much less strain in some tests (DN-45-3: 116, 77, 34 against 215, 131, 73e-6, components 11, 22, 12). If what order 4 adds is real, the default now misses it.
+- **DN-60-2** (epipolar error 4.7 pixels) reached the good minimum with total fields only with orders 4 and 5.
+- **DN-60-1 from raw displacements** reached it with order 4 and not with order 2. **Order 3 was not tried** there; this is to be checked where the raw data are.
+
+#### The demonstrator by order
+
+Data of a full run of the demonstrator: truth Y0 = 174, K = 504, n = 0.51, a sheet which does not bend. Each cell is Y0, K, n; SSR (uniform in N², total and incremental in their own scaled units, which compare only roughly); **largest error of the flow curve in %**, for plastic strain from 0.001 to 0.0982. All starts of every fit agree. The last column is the largest (false) bending strain at the surface, 1e-6.
+
+| Data | Order | Uniform | Total | Incremental | Removed |
+|---|---|---|---|---|---|
+| `dic/clean` | kept | 172.7, 483, 0.502; 141; **1.53** | 173.5, 498, 0.511; 7.55e-5; **0.76** | 172.6, 481, 0.498; 1.19e-4; **1.35** |  |
+| `dic/clean` | 2 | 172.7, 482, 0.501; 182; **1.57** | 173.5, 498, 0.511; 7.66e-5; **0.77** | 172.4, 478, 0.496; 1.19e-4; **1.43** | 1 |
+| `dic/clean` | 3 | 172.7, 482, 0.502; 182; **1.57** | 173.5, 498, 0.511; 7.68e-5; **0.77** | 172.5, 478, 0.496; 1.20e-4; **1.42** | 13 |
+| `dic/clean` | 4 | 172.2, 480, 0.498; 444; **1.56** | 173.3, 497, 0.509; 7.68e-5; **0.79** | 172.5, 481, 0.498; 1.29e-4; **1.34** | 47 |
+| `dic/noise1` | kept | 174.1, 490, 0.510; 512; **1.34** | 173.8, 500, 0.512; 7.23e-5; **0.71** | 173.5, 491, 0.507; 1.52e-4; **1.06** |  |
+| `dic/noise1` | 2 | 174.2, 491, 0.512; 734; **1.35** | 173.9, 500, 0.513; 7.44e-5; **0.70** | 173.6, 493, 0.509; 1.61e-4; **1.01** | 2 |
+| `dic/noise1` | 3 | 174.2, 490, 0.511; 717; **1.36** | 173.9, 500, 0.513; 7.47e-5; **0.70** | 173.6, 493, 0.509; 1.62e-4; **1.02** | 17 |
+| `dic/noise1` | 4 | 174.0, 495, 0.513; 2888; **1.13** | 173.9, 503, 0.514; 8.78e-5; **0.61** | 173.9, 501, 0.514; 2.46e-4; **0.76** | 62 |
+| `dic/noise2` | kept | 173.9, 494, 0.512; 719; **1.19** | 173.9, 500, 0.513; 7.82e-5; **0.73** | 173.5, 490, 0.507; 1.25e-4; **1.11** |  |
+| `dic/noise2` | 2 | 173.9, 494, 0.513; 776; **1.20** | 173.9, 500, 0.513; 7.96e-5; **0.73** | 173.3, 487, 0.504; 1.28e-4; **1.22** | 2 |
+| `dic/noise2` | 3 | 173.9, 494, 0.512; 775; **1.22** | 173.9, 500, 0.513; 7.99e-5; **0.73** | 173.4, 488, 0.505; 1.29e-4; **1.19** | 17 |
+| `dic/noise2` | 4 | 172.7, 489, 0.505; 2006; **1.28** | 173.5, 499, 0.511; 9.48e-5; **0.73** | 172.4, 481, 0.498; 2.13e-4; **1.36** | 64 |
+| `dic/noise3` | kept | 174.0, 495, 0.514; 630; **1.23** | 173.9, 503, 0.515; 8.09e-5; **0.68** | 173.2, 486, 0.504; 1.32e-4; **1.27** |  |
+| `dic/noise3` | 2 | 174.6, 501, 0.520; 1308; **1.11** | 174.1, 504, 0.517; 8.22e-5; **0.67** | 173.9, 496, 0.512; 1.27e-4; **0.97** | 2 |
+| `dic/noise3` | 3 | 174.6, 501, 0.519; 1291; **1.12** | 174.2, 505, 0.517; 8.25e-5; **0.67** | 174.0, 497, 0.513; 1.29e-4; **0.96** | 16 |
+| `dic/noise3` | 4 | 178.3, 540, 0.555; 9005; **1.06** | 175.2, 510, 0.523; 8.98e-5; **0.66** | 176.5, 532, 0.541; 1.44e-4; **0.79** | 71 |
+| `images/exact_level` | kept | 172.2, 480, 0.499; 120; **1.63** | 173.5, 499, 0.511; 7.32e-5; **0.75** | 172.6, 483, 0.499; 1.31e-4; **1.29** |  |
+| `images/exact_level` | 2 | 172.2, 480, 0.499; 121; **1.64** | 173.5, 499, 0.511; 7.41e-5; **0.75** | 172.6, 483, 0.499; 1.32e-4; **1.29** | 1 |
+| `images/exact_level` | 3 | 172.2, 480, 0.499; 121; **1.64** | 173.5, 499, 0.511; 7.41e-5; **0.75** | 172.6, 483, 0.499; 1.32e-4; **1.29** | 2 |
+| `images/exact_level` | 4 | 172.2, 479, 0.498; 132; **1.70** | 173.5, 499, 0.511; 7.61e-5; **0.76** | 172.6, 482, 0.499; 1.34e-4; **1.33** | 23 |
+
+- **Orders 2 and 3 are all but the same** here: the flow curve differs by at most 0.03 points.
+- **With noise, order 4 stands apart.** It multiplies the SSR of the uniform field by up to 14 against bending kept, and on seed 3 moves it from Y0 = 174.0, K = 495 to 178.3, 540.
+- **The flow curve error does not rank the orders.** Order 4 is below order 3 on seeds 1 and 3 (by up to 0.26 points) and above it on seed 2 and on exact displacements. On a flat sheet every change from "kept" is a loss or luck: at most 0.31 points with order 3 and 0.48 with order 4.
+
+```sh
+for b in keep remove:2 remove:3 remove:4; do
+  for f in uniform total incremental; do
+    cargo run --release -- DATA --hardening ludwik --thickness 1.5 \
+        --youngs-modulus 200000 --poisson-ratio 0.3 --bending $b --fields $f
+  done
+done    # DATA: data/demonstrator/dic/{clean,noise1,noise2,noise3} and images/exact_level
 ```

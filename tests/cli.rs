@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use common::{Specimen, TempFolder};
+use vfm_rust::bending::Bending;
 use vfm_rust::fast::{Elasticity, LinearHardeningParams};
 use vfm_rust::load_steps::select;
 use vfm_rust::{Coords, Force, GradientSeries, TimeSeries};
@@ -262,7 +263,7 @@ fn bending_is_removed_unless_it_is_kept() {
     };
     let (plain, text) = numbers(&args);
     assert!(!text.contains("bending"), "{text}");
-    for choice in ["keep", "remove", "remove:3"] {
+    for choice in ["keep", "remove", "remove:4"] {
         args.extend(["--bending", choice]);
         assert_eq!(numbers(&args).0, plain, "{choice}");
         args.truncate(7);
@@ -270,10 +271,11 @@ fn bending_is_removed_unless_it_is_kept() {
 
     folder.bend(1e-4);
     let text = output(&args);
-    assert!(
-        text.contains("bending removed, by a polynomial of order 4 for W: at the surface up to 1"),
-        "{text}"
+    let found = format!(
+        "bending removed, by a polynomial of order {} for W: at the surface up to 1",
+        Bending::DEFAULT_ORDER
     );
+    assert!(text.contains(&found), "{text}");
     for method in ["linear", "quadratic", "gaussian"] {
         args.extend(["--method", method]);
         if method == "gaussian" {

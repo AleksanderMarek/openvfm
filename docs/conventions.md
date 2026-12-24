@@ -74,7 +74,7 @@ ln U and ln V have the same principal values and differ by the rotation R. Incre
 
 - **W, in `Uz/`, is positive towards the cameras**, relative to the unloaded shape, in axes which tilt with the sheet. The cameras see the face on that side.
 - **F in the middle of the sheet = F of the measured face + (h / 2) x second derivatives of W** with respect to undeformed X and Y, for all four components. The twist `w,12` goes to both `F12` and `F21`. This follows from `u_face = u_mid - (h / 2) grad w`. The strain of bending at the measured face is therefore `-(h / 2) w,ij`: a sheet whose middle comes towards the cameras is stretched there.
-- **Second derivatives** are those of one polynomial in X and Y, order 4 by default, fitted to W of the whole specimen in each image. A rigid shift or tilt has none.
+- **Second derivatives** are those of one polynomial in X and Y, order `Bending::DEFAULT_ORDER` (3) by default, fitted to W of the whole specimen in each image. A rigid shift or tilt has none.
 - **Thinning is not bending.** The face recedes by `(t / 2) (1 - 1 / J)`, with J the in-plane determinant of `F`. This is added to W before the fit.
 - J for the thinning comes from planes of sigma 1 grid point, however F is computed: wider ones, and the Gaussian, have errors at notches which look like bending.
 - `t` is the thickness before loading, `h = t / J` the current one. The correction neglects terms of the order of the strain times itself, and takes elastic thinning as volume preserving, too.

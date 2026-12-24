@@ -22,7 +22,7 @@ What we learned about turning DIC data into input for the solver. In most cases 
 
 - **With one camera, motion towards it looks like strain**: 0.5 mm gave 1.7e-3. [Two cameras](lessons/stereo-dic.md) avoid this.
 - **Identify in axes which tilt with the sheet.** A tilt of 0.4 degrees moved H by 60 MPa with the uniform field.
-- [**Remove bending**](lessons/bending.md) where W is measured (the default). On six real tests the face carried 35 to 215e-6 RMS of strain which the middle does not. Near corners the default polynomial, order 4, gives up to 1e-3, which is not verified. On flat sheets it can add a small error.
+- [**Remove bending**](lessons/bending.md) where W is measured (the default). On six real tests the face carried 35 to 215e-6 RMS of strain which the middle does not. The default polynomial is of order 3 (`Bending::DEFAULT_ORDER`); near corners order 4 gave up to 1e-3 against 269e-6 with order 3, neither of them verified. On flat sheets it can add a small error.
 
 ## Load steps
 
