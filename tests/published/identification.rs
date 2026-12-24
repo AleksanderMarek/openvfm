@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use ndarray::Array2;
+use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::Unloading;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{Dataset, Formulation, LUDWIK_DATASETS, Measurements};
@@ -17,6 +18,8 @@ use vfm_rust::fast::{
     identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics::{log_strain, material_virtual_field};
+use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields};
+use vfm_rust::modes::Modes;
 use vfm_rust::optimization::LevenbergMarquardtOptimizer;
 use vfm_rust::report::{self, ViewOptions};
 use vfm_rust::{
@@ -428,6 +431,50 @@ pub fn displacements_of_clean_images() {
 
 pub fn displacements_of_noisy_images() {
     assert_displacements_give("image_noise1pc", 211.36, 1515.9);
+}
+
+/// `docs/records/smoothing-and-local-fits.md` tabulates the results.
+fn assert_local_fits_give(name: &str, y0: f64, h: f64) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("data")
+        .join(name);
+    let measured = Displacements::from_folder(&folder).unwrap();
+    let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
+    let options = FitOptions {
+        fit: LocalFit::linear(2.7),
+        modes: Modes::Automatic,
+        trim: Some(Trim {
+            rows: 1..108,
+            cols: 1..206,
+        }),
+        bending: Bending::default(),
+    };
+    let (fields, _) = fitted_fields(&measured, 1.5, &options).unwrap();
+    let (coords, deformation) = (fields.coords, fields.deformation);
+    let field = VirtualGradient::uniform_tension(
+        deformation.shape,
+        deformation.ntime(),
+        coords.calc_roi_height(),
+    );
+    let elasticity = Elasticity {
+        youngs_modulus: 200_500.0,
+        poisson_ratio: 0.3,
+    };
+    let mut problem =
+        Problem::large_deformation(elasticity, &deformation, &[field], &coords.area, &force)
+            .unwrap();
+    let fit = study::fit(&mut problem, &coords, None).unwrap().unwrap();
+    println!("{name}: Y0 {:.3}, H {:.2}", fit.params.y0, fit.params.h);
+    assert!((fit.params.y0 - y0).abs() < 0.05);
+    assert!((fit.params.h - h).abs() < 1.0);
+}
+
+pub fn local_fits_of_clean_images() {
+    assert_local_fits_give("image_clean", 209.47, 1585.0);
+}
+
+pub fn local_fits_of_noisy_images() {
+    assert_local_fits_give("image_noise1pc", 209.77, 1588.0);
 }
 
 pub fn formulation_and_page_of_the_datasets() {
