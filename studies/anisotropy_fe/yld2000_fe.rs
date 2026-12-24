@@ -17,7 +17,8 @@
 //!   `studies/specimens/log.md`.
 //! - `control` fits Yld2000-2D, `fit` Hill48. FIELDS is `total` (default) or `fixed`: the
 //!   sensitivity fields of an isotropic material, never updated. ROUTE is `exact` (F of the
-//!   FE model, default) or `linear` (displacements through the default local fit). GROUP
+//!   FE model, default) or `linear` (displacements through the default local fit) or `quadratic`
+//!   (`--method quadratic` of the command line). GROUP
 //!   is one pull or several, as `30+45+60`. A pull may name another folder beside that of
 //!   the data: `45+hourglass:45`. `ends=N` removes N rows at each loaded end, after the
 //!   local fit (default 0).
@@ -44,7 +45,7 @@ use vfm_rust::io::loaders::read_2d_array_from_csv;
 use vfm_rust::reference::kinematics::Polar;
 use vfm_rust::strain::bending::Bending;
 use vfm_rust::strain::displacement::{Trim, without_ends};
-use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
+use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
 use vfm_rust::strain::modes::Modes;
 use vfm_rust::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
 
@@ -265,6 +266,7 @@ fn errors(found: &Material, truth: &Material) -> [f64; 3] {
 enum Route {
     Exact,
     Linear,
+    Quadratic,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -373,16 +375,22 @@ impl Test {
         }
         let DisplacementTest { measured, force } =
             DisplacementTest::from_folder(&folder.join(pull))?;
-        let options = FitOptions {
-            // The sheets are flat.
-            bending: Bending::Keep,
-            fit: LocalFit::linear(2.65),
-            modes: Modes::All,
-            trim: (ends > 0)
-                .then(|| without_ends(&measured.x, None, ends))
-                .transpose()?,
+        let trim = (ends > 0)
+            .then(|| without_ends(&measured.x, None, ends))
+            .transpose()?;
+        // The sheets are flat.
+        let (bending, modes, sigma) = (Bending::Keep, Modes::All, 2.65);
+        let (fields, _) = if route == Route::Quadratic {
+            fitted_fields_at_edges(&measured, THICKNESS, sigma, modes, trim, bending)?
+        } else {
+            let options = FitOptions {
+                bending,
+                fit: LocalFit::linear(sigma),
+                modes,
+                trim,
+            };
+            fitted_fields(&measured, THICKNESS, &options)?
         };
-        let (fields, _) = fitted_fields(&measured, THICKNESS, &options)?;
         Ok(Self {
             coords: fields.coords,
             force,
@@ -655,10 +663,10 @@ fn stored(
     } else {
         "fixed"
     };
-    let mut route = String::from(if preparation.route == Route::Exact {
-        "exact"
-    } else {
-        "linear"
+    let mut route = String::from(match preparation.route {
+        Route::Exact => "exact",
+        Route::Linear => "linear",
+        Route::Quadratic => "quadratic",
     });
     if preparation.ends > 0 {
         route += &format!("-ends{}", preparation.ends);
@@ -1115,6 +1123,7 @@ fn main() -> Result<(), Failure> {
             "yld2000" => model = "yld2000",
             "exact" => preparation.route = Route::Exact,
             "linear" => preparation.route = Route::Linear,
+            "quadratic" => preparation.route = Route::Quadratic,
             ends if ends.starts_with("ends=") => preparation.ends = ends[5..].parse()?,
             group if Member::group(group).is_ok() => groups.push(group.into()),
             other => return Err(format!("unknown argument {other}").into()),
@@ -1259,7 +1268,7 @@ mod tests {
         let folder = write_sheet("rows");
         let member = Member::parse("45", &folder).unwrap();
         let load = |route, ends| Test::load(&member, Preparation { route, ends }).unwrap();
-        for route in [Route::Exact, Route::Linear] {
+        for route in [Route::Exact, Route::Linear, Route::Quadratic] {
             assert_eq!(load(route, 0).coords.shape(), (30, 12));
             let less = load(route, 8);
             assert_eq!(less.coords.shape(), (14, 12));

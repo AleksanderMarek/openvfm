@@ -24,7 +24,7 @@ SHAPES = [
     "compliant",
 ]
 NAME = re.compile(
-    r"(?P<shape>.+?)(_noise(?P<repeat>\d))?-(?P<route>exact|linear)-ends(?P<ends>\d+)-(?P<group>.+)"
+    r"(?P<shape>.+?)(_noise(?P<repeat>\d))?-(?P<route>exact|linear|quadratic)-ends(?P<ends>\d+)-(?P<group>.+)"
 )
 
 
