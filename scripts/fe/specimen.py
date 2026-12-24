@@ -29,6 +29,7 @@ from fe import (
     Ludwik,
     Material,
     Mesh,
+    Yld2000,
     read_results,
     solve,
     write_grid,
@@ -210,9 +211,15 @@ def main() -> None:
         "rolling direction; needs CCX with umat_hill.f, see README.md",
     )
     parser.add_argument(
+        "--yld2000",
+        metavar="A1,...,A8[,EXPONENT]",
+        help="Yld2000-2D with these alphas, exponent 6 by default, and Ludwik hardening; "
+        "needs CCX with umat_yld2000.f, see README.md",
+    )
+    parser.add_argument(
         "--angle",
         type=float,
-        help="with --hill: degrees from x to the rolling direction, positive towards y; "
+        help="with --hill or --yld2000: degrees from x to the rolling direction, positive towards y; "
         "90 minus the angle between pull and rolling direction",
     )
     parser.add_argument("--size", type=float, default=0.6, help="of elements, mm")
@@ -251,6 +258,8 @@ def main() -> None:
             material = material_of(
                 args.hardening, {name: getattr(args, name) for name in PARAMETERS}
             )
+            if args.hill and args.yld2000:
+                raise ValueError("--hill and --yld2000 exclude each other")
             if args.hill:
                 if args.hardening != "ludwik" or args.angle is None:
                     raise ValueError("--hill needs --hardening ludwik and --angle")
@@ -258,8 +267,18 @@ def main() -> None:
                 material = Hill(
                     **asdict(material), s22=s22, s33=s33, s12=s12, angle=args.angle
                 )
+            elif args.yld2000:
+                if args.hardening != "ludwik" or args.angle is None:
+                    raise ValueError("--yld2000 needs --hardening ludwik and --angle")
+                values = [float(v) for v in args.yld2000.split(",")]
+                material = Yld2000(
+                    **asdict(material),
+                    alphas=values[:8],
+                    exponent=(values[8:] or [6.0])[0],
+                    angle=args.angle,
+                )
             elif args.angle is not None:
-                raise ValueError("--angle is for --hill")
+                raise ValueError("--angle is for --hill and --yld2000")
         except ValueError as error:
             parser.error(str(error))
         settings = {

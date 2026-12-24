@@ -163,6 +163,44 @@ class Hill:
 
 
 @dataclass
+class Yld2000:
+    """Yld2000-2D with Ludwik hardening, by `umat_yld2000.f`: CCX must be built with it.
+    `alphas` and `exponent` as in `src/constitutive/yld2000.rs`; y0 + k ep^n is the flow
+    curve of the equivalent stress. `angle`, `s13` and `s23` as in `Hill`."""
+
+    e: float
+    nu: float
+    y0: float
+    k: float
+    n: float
+    alphas: list[float]
+    angle: float
+    exponent: float = 6.0
+    s13: float | None = None
+    s23: float | None = None
+
+    name: ClassVar[str] = "ABAQUSNL_YLD2000"
+    # What the UMAT writes to the log.
+    SIGN: ClassVar[str] = "vfm umat_yld2000"
+
+    def __post_init__(self):
+        self.s13 = self.s13 or self.y0 / np.sqrt(3)
+        self.s23 = self.s23 or self.y0 / np.sqrt(3)
+        Ludwik(self.e, self.nu, self.y0, self.k, self.n)
+        if len(self.alphas) != 8 or min(self.alphas) <= 0:
+            raise ValueError("Yld2000-2D needs eight positive alphas")
+        if self.exponent < 2 or min(self.s13, self.s23) <= 0:
+            raise ValueError("the exponent must be at least 2, yield stresses positive")
+
+    def constants(self) -> list[float]:
+        law = [self.e, self.nu, self.y0, self.k, self.n]
+        return [*law, *self.alphas, self.exponent, self.s13, self.s23, self.angle]
+
+    def cards(self) -> str:
+        return UserMaterial(self.name, self.constants(), 1).cards()
+
+
+@dataclass
 class Mesh:
     nodes: np.ndarray  # (n, 2), mm
     elements: np.ndarray  # (m, 4 or 8), from 0, corners first
@@ -233,7 +271,7 @@ def write_input(
     mesh: Mesh,
     element: str,
     thickness: float,
-    material: Material | Ludwik | Hill | UserMaterial,
+    material: Material | Ludwik | Hill | Yld2000 | UserMaterial,
     displacements: np.ndarray,
     stress: bool = False,
     substeps: int = 1,
@@ -298,7 +336,7 @@ def solve(
     mesh: Mesh,
     element: str,
     thickness: float,
-    material: Material | Ludwik | Hill | UserMaterial,
+    material: Material | Ludwik | Hill | Yld2000 | UserMaterial,
     displacements,
     folder: Path,
     stress: bool = False,
@@ -347,7 +385,8 @@ def solve(
         raise SystemExit(f"CalculiX failed, see {folder / 'ccx.log'}")
     if getattr(material, "SIGN", "") not in text:
         raise SystemExit(
-            f"{find_ccx()} has no umat_hill.f, see Fortran UMATs in scripts/fe/README.md"
+            f"{find_ccx()} has no {material.SIGN.split()[-1]}.f, see Fortran UMATs in "
+            "scripts/fe/README.md"
         )
     results = read_results(folder, mesh, thickness, len(displacements))
     if not keep:
