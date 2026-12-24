@@ -104,7 +104,7 @@ Three fields leave shear to one equation per step. So their order of the shapes 
 
 ### What would have to change in the code
 
-The brief names `src/data_layouts.rs` as the place of the force. It is not: that file only compares memory layouts. The force lives in `src/models/forces.rs`.
+The brief names `src/data_layouts.rs` (since deleted) as the place of the force. It is not: that file only compared memory layouts. The force lives in `src/models/forces.rs`.
 
 | Place | Now | Needed |
 |---|---|---|
@@ -116,7 +116,7 @@ The brief names `src/data_layouts.rs` as the place of the force. It is not: that
 | `src/vfs/mesh.rs`, `free_dofs` | Last row fixed, first row moves as one along y and is fixed in x, sides free | Nodes on the four cuts: one common displacement along the arm, zero across it. Side nodes beside an arm stay free |
 | `src/vfs/mesh.rs`, `edge_displacement` | Mean of the first row | One per loaded edge |
 | `src/fast/sensitivity.rs`, external work in the update of the fields (line 783) | `force[t] * edge_displacement(u)` | Sum over loaded edges. Moments, projection and scaling stay |
-| `src/main.rs`, `src/displacement.rs`, `src/report.rs` | One `FGlob.csv`, one height, rows trimmed at the loaded ends | A second force file, columns trimmed too |
+| `src/cli/`, `src/strain/displacement.rs`, `src/io/report.rs` | One `FGlob.csv`, one height, rows trimmed at the loaded ends | A second force file, columns trimmed too |
 | `docs/conventions.md` and `tests/conventions.rs` | "Loaded edge" and "free sides" for one axis | Both axes, sign of each force |
 | `scripts/fe`: `mesh.py`, `fe.py`, `specimen.py`, `section_force.py` | Rectangular sheet less ellipses, `TOP` pulled along y, one reaction, sections at constant y | Outline with four arms (#46 makes general outlines), node sets for four ends, two pulls with a ratio, two reactions, sections in x and y |
 
