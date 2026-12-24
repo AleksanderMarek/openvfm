@@ -12,6 +12,10 @@ SOURCE holds `vfm/`, `displacement/` and `documents/`. For each deep-notched tes
   and whether the prepared data and Table 7 have it;
 - OUTPUT/reference: dogbone and bulge tests (`reference` as a NAME gives only these).
 
+`--double` writes only the displacements, at the load steps of the prepared data and at one
+image midway between any two of them (column `double` of `steps.csv`), to see whether the
+load steps are enough: `--double SOURCE data/dc04_double [NAMES...]`.
+
 It stops if the material angle, the thickness, the direction of the axes or the force is
 not as expected.
 """
@@ -65,7 +69,13 @@ def write_grid(file: Path, grid: np.ndarray) -> None:
 
 def write_list(file: Path, step_numbers: list[int], *members: list[int]) -> None:
     rows = [[k, *(int(k in m) for m in members)] for k in step_numbers]
-    np.savetxt(file, rows, delimiter=",", fmt="%d", header="step,prepared,table_7", comments="")
+    header = ",".join(["step", "prepared", "table_7", "double"][: len(members) + 1])
+    np.savetxt(file, rows, delimiter=",", fmt="%d", header=header, comments="")
+
+
+def doubled(own: list[int]) -> list[int]:
+    """The load steps and one between any two neighbours which have an image between them."""
+    return sorted({*own, *((a + b) // 2 for a, b in zip(own, own[1:]))})
 
 
 def frames(prepared: dict) -> list[int]:
@@ -97,15 +107,15 @@ def export_prepared(data: dict, table: list[int], material_angle: float, output:
     print(f"{output.name}: {len(index)} points x {len(frames(data))} steps")
 
 
-def export_displacements(data: dict, own: list[int], table: list[int], output: Path) -> None:
-    """The displacements of DIC, neither smoothed nor trimmed."""
-    use = sorted(set(own) | set(table))
+def export_displacements(data: dict, output: Path, *wanted: list[int]) -> None:
+    """The displacements of DIC, neither smoothed nor trimmed, at the load steps of any list."""
+    use = sorted(set().union(*wanted))
     measured = ~np.isnan(data["X"])
     output.mkdir(parents=True, exist_ok=True)
     for name in ("X", "Y"):
         write_grid(output / f"{name}.csv", data[name])
     np.savetxt(output / "FGlob.csv", data["FGlob"].ravel()[np.array(use) - 1], fmt="%s")
-    write_list(output / "steps.csv", use, own, table)
+    write_list(output / "steps.csv", use, *wanted)
     for name in ("Ux", "Uy"):
         grids = [data[name][:, :, k - 1] for k in use]
         require(
@@ -116,19 +126,21 @@ def export_displacements(data: dict, own: list[int], table: list[int], output: P
     print(f"{output.name}: {measured.sum()} points x {len(use)} steps")
 
 
-def export_test(source: Path, output: Path, name: str) -> None:
+def export_test(source: Path, output: Path, double: bool, name: str) -> None:
     _, angle, number = name.split("-")
     stem = f"DN_{NUMBERS[int(angle)]}_{number}"
     prepared = loadmat(source / "vfm" / f"{stem}_deformation_data_VFM.mat")
-    export_prepared(prepared, TABLE_7[name], 90.0 - float(angle), output / name)
-    check_strain(prepared["deformation"][0, 0], name)
+    if not double:
+        export_prepared(prepared, TABLE_7[name], 90.0 - float(angle), output / name)
+        check_strain(prepared["deformation"][0, 0], name)
     raw = loadmat(source / "displacement" / f"{stem}_displacement_data_reprocessed.mat")
     own = frames(prepared)
     require(
         np.array_equal(raw["FGlob"].ravel()[np.array(own) - 1], prepared["FGlob"].ravel()),
         f"{name}: the two files disagree on the force",
     )
-    export_displacements(raw, own, TABLE_7[name], output / f"{name}_displacement")
+    lists = (own, TABLE_7[name], doubled(own)) if double else (own, TABLE_7[name])
+    export_displacements(raw, output / f"{name}_displacement", *lists)
 
 
 def check_strain(deformation: np.void, name: str) -> None:
@@ -186,14 +198,15 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("names", nargs="*", default=[*TABLE_7, "reference"])
     parser.add_argument("--jobs", type=int, default=3, help="tests at the same time")
+    parser.add_argument("--double", action="store_true", help="twice the load steps, see above")
     args = parser.parse_args()
     unknown = set(args.names) - {*TABLE_7, "reference"}
     require(not unknown, f"unknown tests: {', '.join(sorted(unknown))}")
-    if "reference" in args.names:
+    if "reference" in args.names and not args.double:
         export_reference(args.source, args.output)
     tests = [name for name in args.names if name != "reference"]
     with ProcessPoolExecutor(args.jobs) as pool:
-        list(pool.map(partial(export_test, args.source, args.output), tests))
+        list(pool.map(partial(export_test, args.source, args.output, args.double), tests))
 
 
 if __name__ == "__main__":

@@ -14,8 +14,8 @@
 
 - **Incremental fields**: the rule misses 5 of 12, and their results jump with the choice of steps.
 - **Unloading or paths which turn sharply** were not tested. All tests load monotonically.
-- **The real DC04 tests** have not been checked yet. On synthetic tests of a similar material, 36 even steps cost 0.02% with total fields.
+- **On the real DC04 tests the rule raises the alarm almost everywhere**: 5 of 38 sound fits pass with 24 to 47 steps, although as many steps cost 0.02% on a synthetic test. Halves move the result by up to 1.3%. With twice the steps it moves by 0.1 to 1.5%, mostly less than repeats differ, and repeats agree no better. The change depends on which image is taken, so it also measures noise and a model which does not hold. A flag there does not show that steps are missing, nor that there are enough.
 
 **Tried and dropped**: number of steps alone, largest strain or plastic increment, increment at first yield, turning of the path, change of stress or force with half the steps. To miss no bad test, each of them had to flag about half of the good ones or more.
 
-**Records**: [how many load steps are enough](../records/load-steps.md), [finer steps and noise](../records/noise-bias.md#finer-load-steps-and-the-size-of-dx)
+**Records**: [how many load steps are enough](../records/load-steps.md), [the real tests](../../studies/dc04/log.md#load-steps-of-the-real-tests), [finer steps and noise](../records/noise-bias.md#finer-load-steps-and-the-size-of-dx)

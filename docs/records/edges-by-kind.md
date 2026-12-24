@@ -1,6 +1,6 @@
 ## Each kind of edge for what it is
 
-2026-12-24, issue 37, synthetic part. `edge_kinds` tells edges apart from the pattern of measured points alone, `--method by-edge` uses quadratics at notches and holes and planes at straight sides and loaded ends, `--ends N` removes N rows at each loaded end after the fit. The real tests are left for the computer which has them.
+2026-12-24, issue 37, synthetic part. `edge_kinds` tells edges apart from the pattern of measured points alone, `--method by-edge` uses quadratics at notches and holes and planes at straight sides and loaded ends, `--ends N` removes N rows at each loaded end after the fit. The real tests are in [`studies/dc04/log.md`](../../studies/dc04/log.md).
 
 ### Protocol, committed before the comparison
 
@@ -155,7 +155,27 @@ F and areas, 4 threads, 30 runs, Ryzen 9 7950X, Rust 1.100.1, **other jobs on th
 - One decision specimen, von Mises images in 2D, one speckle pattern, three seeds; Hill48 there without images.
 - The hole specimen was rendered anew: its worst seeds differ from "Free edges" by up to 0.14 points (`quadratic`, uniform 1.99 against 1.86), which is as large as the differences which decide.
 - "Raised" is no model of why real edges are worse. The kinds of edges were tested on clean outlines; a ragged or tilted side counts as a notch.
-- Nothing here used a real test. Order 2, 3 or 4 of the bending polynomial is not compared: it needs them.
+- Nothing above used a real test. For those, and for order 2, 3 or 4 of the bending polynomial, see [the log of the DC04 study](../../studies/dc04/log.md).
+
+### Images of the first specimen with known parameters
+
+2026-12-24, on the laptop. The three sets of displacements which come from images and have a known truth (Y0 = 210, H = 1600, E = 200500), all rows (`--trim none`), large deformation. Judged by the rule set beforehand in `studies/dc04/protocol.md`: with total fields, the error of `quadratic --ends 8` no larger than that of the default on any set. Y0, H; **largest error of the flow curve in %**, plastic strain 0.001 to 0.1:
+
+| Data | Fields | Default (`linear`) | `linear --ends 8` | `quadratic` | `quadratic --ends 8` |
+|---|---|---|---|---|---|
+| `full_data_displacement` | uniform | 209.4, 1584; **0.57** | 209.3, 1610; **0.32** | 210.1, 1593; **0.17** | 209.8, 1598; **0.13** |
+| | total | 209.1, 1617; **0.43** | 209.4, 1610; **0.28** | 209.6, 1610; **0.19** | 209.6, 1611; **0.20** |
+| `image_clean` | uniform | 209.5, 1579; **0.71** | 209.3, 1613; **0.31** | 210.1, 1603; **0.10** | 209.8, 1604; **0.10** |
+| | total | 209.0, 1620; **0.45** | 209.4, 1614; **0.30** | 209.7, 1605; **0.13** | 209.5, 1615; **0.27** |
+| `image_noise1pc` | uniform | 209.9, 1584; **0.46** | 209.4, 1620; **0.39** | 210.6, 1611; **0.45** | 209.8, 1615; **0.38** |
+| | total | 209.0, 1630; **0.55** | 209.3, 1625; **0.47** | 209.9, 1613; **0.31** | 209.5, 1628; **0.61** |
+
+- **`quadratic --ends 8` fails the rule**: with noise and total fields 0.61 against 0.55%. Both are largest at the end of the curve, where H is too high (by 1.7 and 1.9%). The default also has the lower Y0 (-0.46 against -0.26%), which hides some of that.
+- **`quadratic` with all rows is the best with total fields on all three sets**, and removed rows help planes but cost quadratics up to 0.30 points. This specimen has no material axes and hardly shows the corners.
+- With the uniform field `quadratic --ends 8` is better than the default on all three, the reverse of the hole specimen.
+- One specimen and one pattern of noise, which hardly changes between load steps. All errors are below 0.8%. Every fit has one minimum from three starts.
+
+The measured DC04 tests are in [the log of that study](../../studies/dc04/log.md).
 
 ### Commands
 
@@ -179,4 +199,5 @@ cargo run --release --example edge_study -- dn --data D --group 0 --group 90 --m
 cargo run --release --example edge_study -- third --data D --method p:1:2.65,p:1:2.65+t8,edges:2.65
 cargo run --release --example edge_study -- third-hill --data D --group 0 --group 90 --method p:1:2.65,p:1:2.65+t8,edges:2.65
 cargo run --release --example edge_study -- dn --data D --errors --group 0 --group 90 --group 45 --method edges:2.65,k:xqqq,k:qxqq,k:qqqx    # the corners
+cargo run --release -- image_noise1pc --trim none --fields total --method quadratic --ends 8    # the first specimen; see its table for the others
 ```
