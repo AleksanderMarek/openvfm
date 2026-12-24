@@ -220,9 +220,10 @@ def dic(s: dict, out: Path) -> None:
 
 
 def spoil_force(source: Path, folder: Path, factor: float) -> None:
-    """A copy of a DIC folder with another force."""
+    """A copy of a DIC folder with another force. Everything else must stay: without Uz/
+    bending would not be removed, and the copy would differ by more than its force."""
     folder.mkdir(parents=True)
-    for name in ("X.csv", "Y.csv", "Ux", "Uy"):
+    for name in ("X.csv", "Y.csv", "Ux", "Uy", "Uz"):
         (folder / name).symlink_to(os.path.relpath(source / name, folder))
     force = (source / "FGlob.csv").read_text().split()
     text = "".join(f"{factor * float(value):.10g}\n" for value in force)

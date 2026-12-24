@@ -349,11 +349,12 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
             }
             if len(fit.params) == 3:
                 n["curve"][name] = largest(fit.params, truth, range_)
-    judged = [
+    # Only the flow curve from exact F has a limit, see settings.toml.
+    main = [
         ("exact", "Exact F", "curve_exact"),
-        ("displacements", "Exact displacements", "curve_displacements"),
-        ("clean", "Stereo DIC, no noise", "curve_clean"),
-        *((f"noise{k}", f"Stereo DIC, noise, seed {k}", "curve_noise") for k in seeds),
+        ("displacements", "Exact displacements", None),
+        ("clean", "Stereo DIC, no noise", None),
+        *((f"noise{k}", f"Stereo DIC, noise, seed {k}", None) for k in seeds),
     ]
     extra = [("moved", "Exact displacements, sheet moved and turned back", None)]
     extra += [
@@ -361,7 +362,7 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
         for k in seeds
     ]
     rows, details = [], []
-    for name, title, limit in judged + extra:
+    for name, title, limit in main + extra:
         for kind in FIELDS:
             fit, curve = n["fits"][f"{name}_{kind}"], n["curve"][f"{name}_{kind}"]
             if limit:
@@ -382,22 +383,21 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
          "Tolerance, %", "", "Uniform field residual, N RMS"],
         [["**Truth**", "", *(f"**{v:g}**" for v in truth), "", "", "", ""], *details],
     )  # fmt: skip
-    for name, title, limit in judged[:3]:
-        a, b = (n["curve"][f"{name}_{kind}"] for kind in FIELDS)
-        rows.append([title, f"{a:.2f}", f"{b:.2f}", f"{limits[limit]:g}"])
+    for name, title, _ in main[:3]:
+        rows.append(
+            [title, *(f"{n['curve'][f'{name}_{kind}']:.2f}" for kind in FIELDS)]
+        )
     worst = [max(n["curve"][f"noise{k}_{kind}"] for k in seeds) for kind in FIELDS]
     title = f"Stereo DIC, camera noise, worst of {len(seeds)}"
-    rows.append([title, *(f"{v:.2f}" for v in worst), f"{limits['curve_noise']:g}"])
+    rows.append([title, *(f"{v:.2f}" for v in worst)])
     n["curve_noise_worst"] = dict(zip(FIELDS, worst))
     n["table_headline"] = table(
-        ["Strain from", "Uniform field", "Total sensitivity fields", "Tolerance"], rows
+        ["Strain from", "Uniform field", "Total sensitivity fields"], rows
     )
     n["spread"] = {}
     for kind in FIELDS:
         params = [n["fits"][f"noise{k}_{kind}"]["params"] for k in seeds]
         n["spread"][kind] = max(largest(a, b, range_) for a in params for b in params)
-        if len(seeds) > 1:
-            judge(f"Flow curves of different noise seeds, {kind}", n["spread"][kind], limits["curve_spread"], "%", 2)  # fmt: skip
     residual = max(n["fits"][f"noise{k}_uniform"]["residual"] for k in seeds)
     n["residual"] = 100 * residual / n["force"]
     judge("Residual with noise, uniform field, RMS / largest force", n["residual"], limits["residual"], "%", 3)  # fmt: skip
@@ -639,6 +639,8 @@ def make_report(
     n["table_realistic"] = realistic_text(s, n, published)
     n["real"] = _json(ROOT / "docs/demonstrator/realistic.json")["summary"]
     n["real"]["worst"] = {k: max(v) for k, v in n["real"]["curve"]["noise"].items()}
+    ideal = [n["fits"][f"noise{k}_uniform"]["residual"] for k in s["noise"]["seeds"]]
+    n["ideal_quiet"], n["ideal_loud"] = min(ideal), max(ideal)
     n["real"]["quiet"], n["real"]["loud"] = (
         pick(n["real"]["residual"]) for pick in (min, max)
     )

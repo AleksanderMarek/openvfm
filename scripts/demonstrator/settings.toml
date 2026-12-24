@@ -48,7 +48,13 @@ threads = 6
 # Written and committed before the first identification of this specimen. A flow curve
 # error is the largest relative difference from the true curve between an equivalent
 # plastic strain of 0.001 and the strain which 99% of the points stay below at the end.
-# It applies to uniform and total fields, with the default settings of the command line.
+#
+# The only limit on a flow curve is for exact F from FE, uniform and total fields, a smoke
+# test of the solver. Flow curves from exact displacements, clean and noisy DIC, and the
+# spread between noise seeds are reported as numbers, without pass or fail: the user's
+# decision of 2026-12-24, made with the results known. The data are noisy, and limits on
+# recovered parameters make sense only on F directly from FE. The limits which were here
+# (1, 1.5, 2 and 0.5%) are in git.
 [tolerances]
 fe_strip = 0.05         # %, force on a plain strip against a hand calculation
 fe_meshes = 0.2         # %, largest difference in force of the two meshes, all steps
@@ -59,10 +65,6 @@ dic_noise_uv = 0.009
 dic_noise_w = 0.045
 strain = 5e-4           # RMS of strain 22, measured minus FE, last step, all points
 curve_exact = 0.5       # %, flow curve from exact deformation gradients
-curve_displacements = 1.0   # from exact displacements
-curve_clean = 1.5       # from stereo DIC without noise
-curve_noise = 2.0       # from stereo DIC with noise, every seed
-curve_spread = 0.5      # %, largest difference between two noise seeds
 residual = 0.5          # %, RMS residual of the uniform field with noise / largest force
 stress = 0.05           # MPa, stress update against an independent one, all points and steps
 
@@ -113,7 +115,4 @@ fe_strip = 0.2
 fe_meshes = 1.0
 fe_sections = 2.0
 curve_exact = 1.5
-curve_displacements = 2.5
-curve_clean = 3.0
-curve_noise = 4.0
 strain = 1e-3

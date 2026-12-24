@@ -468,7 +468,6 @@ def flow_curve(d: dict, path: Path) -> None:
     truth, range_ = d["truth"], d["range"]
     p = np.linspace(1e-6, range_[1], 500)
     figure, (curves, errors) = plt.subplots(1, 2, figsize=(WIDTH, 3.9))
-    limit = d["settings"]["tolerances"]["curve_noise"]
     for kind, colour in (("uniform", ORANGE), ("total", BLUE)):
         found = [fits[f"noise{seed}_{kind}"]["params"] for seed in seeds]
         many = np.array([yield_stress(params, p) for params in found])
@@ -493,10 +492,8 @@ def flow_curve(d: dict, path: Path) -> None:
     curves.legend(fontsize=8)
     lines(errors, "equivalent plastic strain", "error of yield stress, %", "The same, difference from the truth")  # fmt: skip
     errors.axhline(0, color=INK, lw=0.8)
-    for sign in (-1, 1):
-        errors.axhline(sign * limit, color=GREY, lw=1.1, ls=(0, (6, 4)))
-    errors.text(range_[1], limit, f"tolerance {limit:g}% ", ha="right", va="bottom", fontsize=8, color=GREY)  # fmt: skip
-    room = max(1.35 * limit, 1.1 * np.abs(errors.get_ylim()).max())
+    # Room below for the legend.
+    room = 1.6 * np.abs(errors.get_ylim()).max()
     errors.set_ylim(-room, room)
     errors.legend(fontsize=8, ncols=2, loc="lower center")
     save(figure, path)
@@ -504,19 +501,23 @@ def flow_curve(d: dict, path: Path) -> None:
 
 def stages(d: dict, path: Path) -> None:
     curve, seeds = d["numbers"]["curve"], d["settings"]["noise"]["seeds"]
-    limits = d["settings"]["tolerances"]
+    limit = d["settings"]["tolerances"]["curve_exact"]
     rows = [
-        ("exact strain (F)", ["exact"], "curve_exact"),
-        ("exact displacements,\nstrain by the default fit", ["displacements"], "curve_displacements"),
-        ("stereo DIC, no noise", ["clean"], "curve_clean"),
-        ("stereo DIC, camera noise,\nevery seed", [f"noise{k}" for k in seeds], "curve_noise"),
-    ]  # fmt: skip
+        ("exact strain (F)", ["exact"]),
+        ("exact displacements,\nstrain by the default fit", ["displacements"]),
+        ("stereo DIC, no noise", ["clean"]),
+        ("stereo DIC, camera noise,\nevery seed", [f"noise{k}" for k in seeds]),
+    ]
     figure, axes = plt.subplots(figsize=(WIDTH * 0.8, 3.2))
-    for i, (_, names, limit) in enumerate(rows):
-        label = "tolerance, set before the first fit" if i == 0 else None
-        axes.plot(
-            [limits[limit]] * 2, [i - 0.35, i + 0.35], color=GREY, lw=2, label=label
-        )
+    # The only limit on a flow curve: from exact F, in the first row.
+    axes.plot(
+        [limit] * 2,
+        [-0.35, 0.35],
+        color=GREY,
+        lw=2,
+        label="tolerance of exact F, set before the first fit",
+    )
+    for i, (_, names) in enumerate(rows):
         for kind, colour, up in (("uniform", ORANGE, -0.13), ("total", BLUE, 0.13)):
             values = [curve[f"{name}_{kind}"] for name in names]
             axes.plot(values, [i + up] * len(values), "o", color=colour, ms=8, mec="white", mew=1, label=f"{kind} fields" if i == 0 else None)  # fmt: skip

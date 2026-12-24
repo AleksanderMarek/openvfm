@@ -39,6 +39,25 @@ def test_settings_can_be_changed_but_not_invented():
             run.read_settings(changes=[wrong])
 
 
+def test_only_exact_f_has_a_limit_on_the_flow_curve():
+    for quick in (False, True):
+        limits = run.read_settings(quick=quick)["tolerances"]
+        assert [name for name in limits if name.startswith("curve")] == ["curve_exact"]
+        assert "repeat" in limits
+
+
+def test_the_copy_with_another_force_keeps_everything_else(tmp_path):
+    for name in ("Ux", "Uy", "Uz"):
+        (tmp_path / "dic" / name).mkdir(parents=True)
+    for name in ("X.csv", "Y.csv"):
+        (tmp_path / "dic" / name).write_text("0\n")
+    (tmp_path / "dic/FGlob.csv").write_text("100\n200\n")
+    run.spoil_force(tmp_path / "dic", tmp_path / "spoilt", 1.05)
+    found = {path.name for path in (tmp_path / "spoilt").iterdir()}
+    assert found == {path.name for path in (tmp_path / "dic").iterdir()}
+    assert (tmp_path / "spoilt/FGlob.csv").read_text() == "105\n210\n"
+
+
 def test_realistic_settings_change_only_the_images():
     real = run.read_settings(realistic=True)
     assert real["images"].pop("look") == "realistic"
