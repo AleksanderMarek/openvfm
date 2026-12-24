@@ -11,7 +11,9 @@
 - With weaker noise, or with unloaded images subtracted, uniform and total fields were better with the quadratic in all ten sets. These were looked at after the test. That unloaded images would also turn the result which failed is likely, but was not run.
 - At the outermost points of tight notches the strain is no better than with planes. The gain comes from the next rows.
 
-**Limits**: one specimen for development and one for the test, three seeds, one speckle pattern.
+- **Remove rows at the loaded ends with it** (`--ends 8`). Where a notch meets a loaded end the window is cut on two sides and the quadratic extrapolates in both directions. These corners, 2% of the points, moved the stress of an anisotropic material by 3 to 4% on exact displacements, and 0.2% are left without them. See [kinds of edges](edges-by-kind.md).
+
+**Limits**: one specimen for development and one for the test, three seeds, one speckle pattern. A third, with a tighter notch, is in the lesson on kinds of edges.
 
 **Not tried**: the full condition of a free surface, equilibrium as regularisation, a correction of DIC at cut subsets, virtual fields which weight edges less.
 
