@@ -74,19 +74,31 @@ Strain 22 at the last step against the finest mesh (half), RMS / largest in 1e-6
 
 ## State
 
-**Finished**: the six runs above, in `data/fe_convergence/hole_notches`, with their fits and `convergence.json`; the small run of the demonstrator, in `data/fe_convergence/demonstrator_quick`. There strain 22 of the two meshes differs by 234e-6 RMS inside (500 allowed) and 459e-6 within 1 mm of the outline (1000 allowed).
+**Paused a second time on 2026-12-24, after 14:17.** The branch `worktree-agent-ac3db2bdd36c7d394` contains the earlier work merged with master. Two jobs were started there and left to finish by themselves; **nobody has looked at their results, nor checked that they finished**:
+
+- The four runs on the same mesh, in `data/fe_convergence/hole_notches/work/{same_full,same_increments,remeshed_1,remeshed_2}`. A run is complete if its folder has a `specimen.log`, which is written last.
+- The full demonstrator, in `data/fe_convergence/demonstrator_full`. It is complete if `stamps/` has `fe`, `images`, `dic` and `vfm` and `report/` has the document.
+
+Both folders are in `data/` **of the worktree** `.claude/worktrees/agent-ac3db2bdd36c7d394`, on a copy of the first six runs. git ignores them, so copy them to `data/fe_convergence` of the main checkout before the worktree is removed. `convergence_first_six.json` there keeps the values of the first table, as `compare` overwrites `convergence.json`.
+
+After the merge, `ruff check` and the Python tests of `test_convergence.py`, `test_specimen.py` and the demonstrator pass. `cargo test --release` was started, its result not read (`target/test.log`).
+
+**Finished before**: the six runs above, in `data/fe_convergence/hole_notches`, with their fits and `convergence.json`; the small run of the demonstrator, in `data/fe_convergence/demonstrator_quick`. There strain 22 of the two meshes differs by 234e-6 RMS inside (500 allowed) and 459e-6 within 1 mm of the outline (1000 allowed).
 
 **Missing**
 
-- The four runs on the same mesh, about 25 minutes on four threads.
-- A full run of the demonstrator with the new check, so whether its tolerances of 100e-6 and 200e-6 are met is not known.
+- `compare` with the four runs on the same mesh, and its table here.
+- Reading the full run of the demonstrator: whether its tolerances of 100e-6 and 200e-6 are met is not known.
 - The conclusion here, the lesson in `docs/lessons/finite-elements.md`, and, if the limit stays missed, a proposal for structured rings around the notches.
 - `docs/demonstrator.md` must be made again on the user's laptop, with `--repeat` and `--realistic` too: new tolerances change the settings, and recorded runs with other settings are not shown.
+
+Next commands, from the root of the worktree. `compare` needs all four runs complete. `same-mesh` solves all four again, so use it only if one is missing; the demonstrator skips stages which are complete.
 
 ```sh
 export CCX=<path to ccx>
 cargo build --release
-uv run --project scripts/fe scripts/fe/convergence.py same-mesh data/fe_convergence/hole_notches
+# only if a run is missing:
+# uv run --project scripts/fe scripts/fe/convergence.py same-mesh data/fe_convergence/hole_notches
 uv run --project scripts/fe scripts/fe/convergence.py compare data/fe_convergence/hole_notches
 uv run --project scripts/demonstrator scripts/demonstrator/run.py --set run.threads=5 --output data/fe_convergence/demonstrator_full
 ```
