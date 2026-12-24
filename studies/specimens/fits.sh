@@ -1,16 +1,17 @@
 #!/bin/sh
 # Noise and fits of the study of specimen shapes, several at a time.
 #
-#     [JOBS=4] [THREADS=4] studies/specimens/fits.sh noise|exact|linear|noisy|rows|pairs OUTPUT [SHAPE...]
+#     [JOBS=4] [THREADS=4] studies/specimens/fits.sh noise|exact|linear|noisy|rows|pairs|quadratic OUTPUT [SHAPE...]
 #
 # OUTPUT is that of `run_fe.sh`. noise makes OUTPUT/<shape>_noise1 to 3 with a seed for each
 # pull, 100 x repeat + pull. The others fit Yld2000-2D: exact F, exact displacements, noisy
 # displacements, all with 8 rows removed at each loaded end; the same without removed rows
-# (rows); deep-notched at 45 degrees with a second test (pairs, exact and noisy). Tables go to
+# (rows); deep-notched at 45 degrees with a second test (pairs, exact and noisy); quadratics
+# near edges instead of the default fit, 30+45+60 only (quadratic). Tables go to
 # OUTPUT/fits, one file for each fit, and `tables.py` reads them. A fit whose file exists is
 # not repeated.
 set -eu
-[ $# -ge 2 ] || { sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 1; }
+[ $# -ge 2 ] || { sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 1; }
 root=$(cd "$(dirname "$0")/../.." && pwd); what=$1; output=$(cd "$2" && pwd); shift 2
 [ $# -gt 0 ] || set -- deep-notched-tall hourglass spline-notch d-specimen perforated-cross compliant
 base=deep-notched-tall
@@ -38,6 +39,8 @@ rows) for shape; do
     fits "$shape" exact 0 45 30+45+60; fits "$shape" linear 0 45 30+45+60
     for r in 1 2 3; do fits "${shape}_noise$r" linear 0 45 30+45+60; done
 done ;;
+quadratic) for shape; do fits "$shape" quadratic 8 30+45+60; done
+    for r in 1 2 3; do for shape; do fits "${shape}_noise$r" quadratic 8 30+45+60; done; done ;;
 pairs) for route in exact linear; do for shape; do
     second=$shape:45; [ "$shape" != $base ] || second=90
     fits $base $route 8 "45+$second"

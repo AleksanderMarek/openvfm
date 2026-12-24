@@ -80,12 +80,15 @@ def main() -> None:
         if not name:
             raise SystemExit(f"{path} is not from fits.sh")
         repeat = int(name["repeat"] or 0)
-        kind = "noisy" if repeat else name["route"]
+        kind = name["route"]
+        if repeat:
+            kind = "noisy" if kind == "linear" else f"noisy, {kind}"
         key = (plain(name["group"]), kind, int(name["ends"]), name["shape"])
         found.setdefault(key, {})[repeat] = read(path, name["group"])
 
-    order = {"exact": 0, "linear": 1, "noisy": 2}
-    label = {"exact": "exact F", "linear": "exact displacements", "noisy": "noisy"}
+    order = ["exact", "linear", "noisy", "quadratic", "noisy, quadratic"]
+    label = {"exact": "exact F", "linear": "exact displacements"}
+    label["quadratic"] = "exact displacements, quadratic"
     print(
         "| Group | Data | Rows removed | Shape | Stress, % | r | Equibiaxial, % "
         "| Stress inside, % | outside, % | Converged; at the same end, of 8 |"
@@ -94,7 +97,12 @@ def main() -> None:
 
     def key_of(key):
         group, kind, ends, shape = key
-        return (":" in group or group == "45+90", len(group) > 5, order[kind], -ends)
+        return (
+            ":" in group or group == "45+90",
+            len(group) > 5,
+            order.index(kind),
+            -ends,
+        )
 
     for key in sorted(found, key=lambda k: (*key_of(k), SHAPES.index(k[3]), k[0])):
         group, kind, ends, shape = key
@@ -111,7 +119,7 @@ def main() -> None:
                 text += f" ({min(values):.{digits}f} to {max(values):.{digits}f})"
             shown.append(text + ("!" if len(values) == 1 else "") * bool(marks[0]))
         starts = " / ".join(f"{fit.converged}; {fit.same}" for fit in fits)
-        cells_ = [group, label[kind], str(ends), shape, *shown, starts]
+        cells_ = [group, label.get(kind, kind), str(ends), shape, *shown, starts]
         print("| " + " | ".join(cells_) + " |")
 
 
