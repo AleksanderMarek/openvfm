@@ -2064,6 +2064,51 @@ uv run --project scripts/dic scripts/dic/stereo_correlate.py --images <images>/6
 HILL_DN=data/hill_dn/dic1 cargo run --release --example hill_fe -- fit total linear 30 45 60 30+60 45+60 30+45+60
 ```
 
+## Hill48 fitted to a Yld2000-2D material, by angle of pull
+
+2026-12-24, issue 44. The real DN-30, DN-45 and DN-60 give different Hill48 parameters, whereas a true Hill48 material gives the same from every angle (section above). **Question: is it because DC04 does not follow Hill48, so that each test sees another part of the yield surface?** Tested on FE data of a material which follows Yld2000-2D.
+
+### Design and expectations, committed before the first identification
+
+**Material**: Yld2000-2D of the 2020 paper, Table 4, first row: alphas 1.071, 1.000, 0.774, 0.899, 0.923, 0.880, 0.975, 1.010, exponent 6, with the flow curve of its equation 25, 164 + 459 p^0.43. It comes from the dogbone tests at 0, 45 and 90 degrees and the bulge test, at a plastic work of 10 MPa, **not from a notched test**. So this material has the measured r-values (1.91, 1.35, 2.05) and equibiaxial stress. E = 200000, nu = 0.3. Specimen, mesh, pulls and load steps are those of the Hill48 data.
+
+**Solids**: the plane stress function takes s11 - s33, s22 - s33 and s12, and the two shears through the thickness are added as in Hill48: `seq^2 = Yld(s11 - s33, s22 - s33, s12)^2 + 3 (s13^2 + s23^2)`, so both have the yield stress Y0 / sqrt(3). It is convex, of degree one, independent of pressure, and Yld2000-2D itself when s33, s13 and s23 are zero.
+
+**Fits**: starts (8), bounds and settings of [`dc04-protocol.md`](dc04-protocol.md), exact F, no smoothing. Hill48 with total fields is the main result; the fields which stay fixed (`symmetric_fields` of `examples/dc04.rs`) are the second. Groups: each of 0, 30, 45, 60, 90; 30+45+60.
+
+**Inside and outside.** A stress state in material axes, up to its sign and size and the sign of s12, is a point on a hemisphere: theta is 0 for equibiaxial tension, 45 for uniaxial tension, 90 degrees for pure shear, and phi is the angle from the rolling direction to the major principal stress (0 to 90; the azimuth is 2 phi). Cells of 5 x 5 degrees. The plastic work of the true material, summed over points and steps of a test, gives a density per area of the hemisphere. **Inside** are the densest cells which together hold 90% of the plastic work, **outside** those not needed for 99%, and the rest counts as neither.
+
+**Errors of a fit** in a direction of stress: (1) RMS relative difference of the stress magnitude at equal plastic work, at 20 values evenly from that of p = 0.002 to that of p = 0.1 in the truth; (2) angle between the directions of the plastic strain rate (components 11, 22, sqrt(2) x 12). Averaged as RMS over a region by area of the hemisphere. In tension against angle, errors are defined as for Hill48 above.
+
+**Comparison with the real tests**: r at 0, 45 and 90 degrees for 30, 45 and 60 degrees of pull, less the mean over the three pulls: nine numbers, a pattern. With `real` from issue 44 (DN-30-1 1.50, 1.10, 0.91; DN-45-3 1.34, 1.12, 1.28; DN-60-1 0.98, 1.02, 1.66; **provisional** until issue 42 is merged): size c = <model, real> / <real, real>, and cosine of the two patterns. The clearest single numbers are r0(60) - r0(30) = -0.52 and r90(60) - r90(30) = +0.75.
+
+| Statement | For the hypothesis | Against | Else |
+|---|---|---|---|
+| A. The angles differ as in the real tests | cosine at least 0.8, c from 0.5 to 2, both single differences with the real sign | c below 0.25 (negative included) or cosine below 0.3 | mixed |
+| B. Each fit (30, 45, 60) is good inside its own region | stress error inside at most 2% and at most half of that outside, for all three | an error inside not smaller than outside | mixed; the direction of flow is reported beside it |
+| C. The three fits part outside | RMS difference between two fits outside both regions at least twice that inside both, for all pairs | not larger outside | mixed |
+
+A decides whether the wrong criterion *can* explain the real disagreement; B and C whether it does so in the way supposed. If total and fixed fields lead to different answers in A, the answer is mixed.
+
+**Expected**
+
+| Check | Expected | Limit |
+|---|---|---|
+| UMAT against the scalar reference; tangent; isotropic (exponent 2 or 4) against von Mises | as for `umat_hill.f` | 1e-5 MPa; 1e-6; 0.1% force, 0.3 MPa RMS |
+| Force residual of the uniform field at the truth, RMS over the largest force | 0.1% | 0.2% |
+| **Control**, Yld2000-2D (`Yld2000Rolling`), 30+45+60, total: stress in tension, r, equibiaxial stress | 0.3%, 0.03, 2% | 1%, 0.05, 5% |
+| Control, one angle: stress; r | 0.5%; 0.05 | 2%; 0.15 |
+| Control, one angle, inside its region: stress | 0.3% | 0.5% |
+| Control, one angle, equibiaxial stress | poorly determined | none |
+| Hill48, one angle: largest stress error in tension | 3 to 5% | none |
+| Hill48, r | too low at 0 and 90 by 0.3 to 0.8 | none |
+| Hill48, equibiaxial stress | off by 5 to 10% | none |
+
+- If the control misses its limits for 30+45+60, the Hill48 fits are not interpreted.
+- This material is almost symmetric about 45 degrees (r 1.91 and 2.05, stress 195.7 and 198.4 MPa at 0 and 90), so the fit of 60 must be about the mirror image of that of 30: r0(60) is about r90(30). The real numbers have this symmetry too (0.98 and 0.91; 1.66 and 1.50). It leaves only sign and size of the pattern open. Guess: the real sign, half the size or more. An effect of the test which is tied to the direction of the pull would have the same symmetry, so the symmetry itself is no evidence.
+- With a true Hill48 material the r-values of 30, 45 and 60 differ by at most 0.005 at any of these angles on exact data, so differences above 0.03 come from the wrong criterion.
+- **Stereo DIC** with realistic noise (30, 45, 60 degrees, seeds 1 to 3) only if A is not "against" with exact data. Expected then: the same pattern within 0.1 in r.
+
 ## The demonstrator on a Ryzen 9 7950X, 2026-12-24
 
 16 cores, 32 threads, 62 GB, Ubuntu 24.04, Rust 1.97. The laptop times are those of "The demonstrator" above. Single runs of the whole chain, machine otherwise idle, in minutes:
