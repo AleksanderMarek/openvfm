@@ -9,11 +9,11 @@ Issue #54: does one test of another shape determine the yield surface of a DC04-
 | Step | State |
 |---|---|
 | Expectations | below, committed before the first fit; not to be changed |
-| FE at 45 degrees, all shapes | running |
-| FE at 30 and 60, then 0 and 90 | not started |
-| Checks on FE | not started |
-| `yld2000_fe`: removed rows, groups across folders, stress check | not started |
-| Noise, fits, half the element sizes | not started |
+| FE at 45 degrees, all shapes | done, all checks passed |
+| FE at 30, 60, 0 and 90 | running, `run_a.out` and `run_b.out` in `data/shapes` |
+| Hourglass with half the element sizes, 45 degrees | running, `data/shapes/hourglass_half` |
+| `yld2000_fe`: removed rows, groups across folders, stress check | done, stored fits of `data/yld2000_dn` come back unchanged |
+| Checks of the other angles, noise, fits | `checks.sh`, `fits.sh`, `tables.py` here, tried on `data/yld2000_dn`; not started |
 
 ### Decisions of the user, 2026-12-24
 
