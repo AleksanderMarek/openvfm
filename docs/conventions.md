@@ -182,7 +182,14 @@ E and nu are never among the identified parameters. The order:
 | Linear | Y0 + H p | Y0, H |
 | Swift | K (e0 + p)^n | K, e0, n |
 | Ludwik | Y0 + K p^n | Y0, K, n |
-| Voce (scalar models only) | Yinf - (Yinf - Y0) exp(-c p) | Y0, Yinf, c |
+| Voce | Yinf - (Yinf - Y0) exp(-C p) | Y0, Yinf, C |
+
+**Voce.** Y0 and Yinf are in MPa, Y0 the initial yield stress and Yinf the one it saturates at. C has no unit: at p = 1 / C, 63% of the rise from Y0 to Yinf is reached.
+
+- **Allowed**: Y0 > 0, Yinf >= Y0, C > 0. Yinf = Y0 is perfect plasticity, in which C has no effect. Softening (Yinf < Y0) and C <= 0 are errors: the return mapping of the fast path needs a law which is concave and nowhere decreasing. The scalar models do not check.
+- **Which parameters the data determine** depends on C p. Below about 0.4 it is the initial slope (Yinf - Y0) C only: Yinf and C change together along a hyperbola, and for data without curvature Yinf ends on its upper bound. Compare flow curves, or use linear hardening.
+- **On the command line**, the default starts are 200,400,10, 300,350,50 and 100,1000,3, and the bounds 10,10,0.01 and 2000,10000,1000. A fit which starts almost without hardening can end at a false minimum with C on its upper bound.
+- **Sensitivity-based fields** lower every parameter by dX. If that puts Yinf below Y0, which happens for Yinf < Y0 / (1 - dX), Yinf goes up by dX instead. Sign and size of the change drop out of the scaled residuals.
 
 *MATLAB's* Voce law takes the increase Yinf - Y0 instead of Yinf, and in `vonMises.m` a linear term as well.
 
@@ -193,7 +200,7 @@ E and nu are never among the identified parameters. The order:
 
 **Example.** The Hill48 material above with H = 1500, pulled along the transverse direction to p = 0.01: Y = 195, stress = 195 x 160 / 180 = 173.33 MPa, axial plastic strain = 0.01 x 180 / 160 = 0.01125.
 
-*Checked by `C::parameters_have_a_fixed_order`, `C::plastic_strain_is_work_conjugate_to_the_flow_curve`, `C::voce_hardening_saturates_at_its_second_parameter`; yield stresses and conversion from MATLAB in `tests/hill_plasticity.rs`.*
+*Checked by `C::parameters_have_a_fixed_order`, `C::plastic_strain_is_work_conjugate_to_the_flow_curve`, `C::voce_hardening_saturates_at_its_second_parameter`; Voce in `tests/voce.rs`; yield stresses and conversion from MATLAB in `tests/hill_plasticity.rs`.*
 
 ## Assumptions
 

@@ -1,5 +1,5 @@
 //! Fast CPU path for plane-stress plasticity: von Mises, Hill48 and Yld2000-2D, each with
-//! linear, Swift or Ludwik hardening.
+//! linear, Swift, Ludwik or Voce hardening.
 //!
 //! Same physics as [`VMPlasticity`](crate::constitutive::vm_plasticity::VMPlasticity)
 //! and [`HillPlasticity`](crate::constitutive::hill_plasticity::HillPlasticity), which
@@ -84,7 +84,7 @@ pub use identify::{Evaluation, Fit, LmOptions, Problem, identify_tests};
 pub use layout::{PackedStrain, PackedVirtualFields, StressHistory};
 pub use parameters::{
     Bounds, HardeningParameters, HillParams, LinearHardeningParams, LudwikParams, Parameters,
-    SwiftParams,
+    SwiftParams, VoceParams,
 };
 pub use sensitivity::{
     SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule,

@@ -23,7 +23,8 @@
 //! `h^(-1/2)` of the `L_i` is a power mean, hence concave and increasing in them. With
 //! a concave law, so is each `L_i` in `x`, and Newton on `h^(-1/2) = 1` rises
 //! monotonically to the only root from `x = 0`. Swift starts from a prediction, which
-//! may lie on either side; a step from above the root lands below it. Ludwik walks in
+//! may lie on either side; a step from above the root lands below it. So does Voce.
+//! Ludwik walks in
 //! another variable, in which `L_i` is convex, and keeps bounds.
 //!
 //! # Derivatives

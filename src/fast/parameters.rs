@@ -3,7 +3,7 @@
 use std::fmt::Debug;
 use std::ops::IndexMut;
 
-use super::hardening::{LinearVectors, LudwikVectors, MAX_LAW, SwiftVectors};
+use super::hardening::{LinearVectors, LudwikVectors, MAX_LAW, SwiftVectors, VoceVectors};
 use super::hill::{HillConstants, Law};
 use super::kernel::{Constants, Material};
 use super::mises::MisesConstants;
@@ -13,10 +13,11 @@ use crate::constitutive::hill_plasticity::{HillCoefficients, HillError, YieldStr
 
 /// A parameter set, which also names the material model it belongs to:
 ///
-/// - [`LinearHardeningParams`], [`SwiftParams`] or [`LudwikParams`]: von Mises with that
-///   hardening law;
-/// - [`HillParams`] of [`LinearHardeningParams`], [`SwiftParams`] or [`LudwikParams`]:
-///   Hill48 with that hardening law.
+/// - [`LinearHardeningParams`], [`SwiftParams`], [`LudwikParams`] or [`VoceParams`]: von
+///   Mises with that hardening law;
+/// - [`HillParams`] of one of these laws: Hill48 with that hardening law;
+/// - [`Yld2000Params`](super::Yld2000Params) or [`Yld2000Rolling`](super::Yld2000Rolling)
+///   of one of them: Yld2000-2D.
 ///
 /// Implemented by this crate only.
 pub trait Parameters: Copy + Debug + PartialEq + Send + Sync + 'static {
@@ -65,6 +66,13 @@ pub trait Parameters: Copy + Debug + PartialEq + Send + Sync + 'static {
     #[doc(hidden)]
     fn may_vanish(index: usize) -> bool;
 
+    /// Where a step of the optimiser from here leads instead of to `trial`, for laws whose
+    /// parameters lie in curved valleys. The same to first order in the step.
+    #[doc(hidden)]
+    fn bent_step(&self, trial: Self, _bounds: Option<&Bounds<Self>>) -> Self {
+        trial
+    }
+
     /// The nearest admissible parameters, for a trial step out of positive ones. May
     /// fail to find any.
     #[doc(hidden)]
@@ -98,6 +106,21 @@ pub struct LudwikParams {
     pub y0: f64,
     pub k: f64,
     pub n: f64,
+}
+
+/// `Y = y_inf - (y_inf - y0) exp(-c PEEQ)`, with `y_inf >= y0` and `c > 0`.
+///
+/// `y_inf = y0` is perfect plasticity, on which `c` has no effect. Softening
+/// (`y_inf < y0`) and `c <= 0` are rejected: the return mapping needs a law which is
+/// concave and does not decrease.
+///
+/// `c` has no unit. While `c PEEQ` stays small, the law is linear hardening with
+/// `H = (y_inf - y0) c`, and the data determine only this product.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VoceParams {
+    pub y0: f64,
+    pub y_inf: f64,
+    pub c: f64,
 }
 
 /// Hill48 yield criterion with a hardening law. The yield stress along the rolling
@@ -175,6 +198,10 @@ macro_rules! von_mises {
                 <Self as HardeningParameters>::may_vanish(index)
             }
 
+            fn bent_step(&self, trial: Self, bounds: Option<&Bounds<Self>>) -> Self {
+                HardeningParameters::bent_step(self, trial, bounds)
+            }
+
             fn repaired(self) -> Self {
                 HardeningParameters::repaired(self)
             }
@@ -183,6 +210,7 @@ macro_rules! von_mises {
 }
 von_mises!(SwiftParams, [k, epsilon_0, n], ["K", "e0", "n"]);
 von_mises!(LudwikParams, [y0, k, n], ["Y0", "K", "n"]);
+von_mises!(VoceParams, [y0, y_inf, c], ["Y0", "Yinf", "C"]);
 
 /// A hardening law, on its own for von Mises or in [`HillParams`].
 pub trait HardeningParameters: Law + Debug + PartialEq + 'static {
@@ -209,6 +237,10 @@ pub trait HardeningParameters: Law + Debug + PartialEq + 'static {
     #[doc(hidden)]
     fn may_vanish(_index: usize) -> bool {
         false
+    }
+    #[doc(hidden)]
+    fn bent_step(&self, trial: Self, _bounds: Option<&Bounds<Self>>) -> Self {
+        trial
     }
     #[doc(hidden)]
     fn repaired(self) -> Self {
@@ -345,6 +377,84 @@ impl HardeningParameters for LudwikParams {
     }
 }
 
+impl Law for VoceParams {
+    const COUNT: usize = 3;
+    type Vectors<S: Simd> = VoceVectors<S>;
+
+    #[inline(always)]
+    fn splat<S: Simd>(&self) -> VoceVectors<S> {
+        VoceVectors::new(self.y0, self.y_inf, self.c)
+    }
+
+    fn initial(&self) -> (f64, [f64; MAX_LAW]) {
+        (self.y0, [1.0, 0.0, 0.0])
+    }
+}
+
+impl HardeningParameters for VoceParams {
+    type HillValues = [f64; 6];
+    const HILL_NAMES: &'static [&'static str] = &["Y0", "Yinf", "C", "s22", "s33", "s12"];
+
+    fn with_yield_stresses(&self, YieldStresses { s22, s33, s12 }: YieldStresses) -> [f64; 6] {
+        [self.y0, self.y_inf, self.c, s22, s33, s12]
+    }
+
+    fn split(&[y0, y_inf, c, s22, s33, s12]: &[f64; 6]) -> (Self, YieldStresses) {
+        (Self { y0, y_inf, c }, YieldStresses { s22, s33, s12 })
+    }
+
+    fn check(&self) -> Result<(), FastError> {
+        if positive(&[self.y0, self.y_inf, self.c]) && self.y_inf >= self.y0 {
+            Ok(())
+        } else {
+            Err(FastError::InvalidHardening(
+                "Voce hardening needs Y0 > 0, Yinf >= Y0 and C > 0",
+            ))
+        }
+    }
+
+    /// While `c p` is small, the data determine the initial slope `(y_inf - y0) c` well, and
+    /// `y_inf` and `c` alone hardly: a valley along a hyperbola, in which straight steps
+    /// creep. This one is straight in the initial slope and `c`, also where it meets a bound.
+    fn bent_step(&self, trial: Self, bounds: Option<&Bounds<Self>>) -> Self {
+        let clamp = |law: Self| bounds.map_or(law, |b| b.clamp(law));
+        // As the optimiser limits a decrease to a tenth.
+        let c = trial.c.min(10.0 * self.c);
+        let Self { y0, c, .. } = clamp(Self { c, ..trial });
+        if trial.y_inf == self.y_inf {
+            // Held at a bound.
+            return Self { y0, c, ..trial };
+        }
+        let before = self.y_inf - self.y0;
+        let change = trial.y_inf - trial.y0 - before;
+        let rise = before + change * self.c / c;
+        let y_inf = y0 + rise;
+        let limited = clamp(Self { y0, y_inf, c }).y_inf;
+        if limited != y_inf && rise > 0.0 && limited > y0 {
+            let c = c * rise / (limited - y0);
+            return Self {
+                y0,
+                y_inf: limited,
+                c,
+            };
+        }
+        Self { y0, y_inf, c }
+    }
+
+    /// A step into softening goes to a little hardening. Not to none, where nothing
+    /// depends on `c` and the optimiser would have to stop.
+    fn repaired(self) -> Self {
+        const LEAST_RISE: f64 = 0.01;
+        if self.y_inf > self.y0 {
+            return self;
+        }
+        Self {
+            y_inf: (1.0 + LEAST_RISE) * self.y0,
+            ..self
+        }
+    }
+}
+
 impl<L: HardeningParameters> HillParams<L> {
     fn coefficients(&self) -> Result<HillCoefficients, FastError> {
         self.hardening.check()?;
@@ -400,6 +510,14 @@ impl<L: HardeningParameters> Parameters for HillParams<L> {
         L::may_vanish(index)
     }
 
+    fn bent_step(&self, trial: Self, bounds: Option<&Bounds<Self>>) -> Self {
+        let bounds = bounds.map(|b| b.map(|m| m.hardening));
+        Self {
+            hardening: self.hardening.bent_step(trial.hardening, bounds.as_ref()),
+            ..trial
+        }
+    }
+
     /// Moves `s33` alone, to just inside the limit of convexity.
     fn repaired(self) -> Self {
         /// Distance from the limit, relative to the admissible interval of `1 / s33`.
@@ -427,6 +545,16 @@ impl<L: HardeningParameters> Parameters for HillParams<L> {
 pub struct Bounds<M> {
     pub lower: M,
     pub upper: M,
+}
+
+impl<M> Bounds<M> {
+    /// Limits of a part of the parameters.
+    pub(super) fn map<N>(&self, part: impl Fn(&M) -> N) -> Bounds<N> {
+        Bounds {
+            lower: part(&self.lower),
+            upper: part(&self.upper),
+        }
+    }
 }
 
 impl<M: Parameters> Bounds<M> {

@@ -624,7 +624,10 @@ fn starts_and_bounds_follow_the_law() {
     assert!(!output(&with(&[])).contains("BOUND"));
 
     for (extra, expected) in [
-        (&["--hardening", "voce"][..], "unknown hardening law 'voce'"),
+        (
+            &["--hardening", "norton"][..],
+            "unknown hardening law 'norton'",
+        ),
         (
             &["--hardening", "ludwik", "--start", "210,1600"],
             "start point Y0,K,n with",

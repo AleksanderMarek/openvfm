@@ -17,6 +17,7 @@ Measurements in full: tables, commands, designs and limits written beforehand. T
 - [`solver-accuracy.md`](solver-accuracy.md): Large deformation and stress against the reference and FE
 - [`sensitivity-fields.md`](sensitivity-fields.md): Parameters found, dX, transposed stress in MATLAB, which E fits
 - [`ludwik-hardening.md`](ludwik-hardening.md): Von Mises with Ludwik and Swift: speed, accuracy, what one test determines
+- [`voce-hardening.md`](voce-hardening.md): Voce for von Mises, Hill48 and Yld2000-2D: speed, accuracy, recovery, what one test determines
 - [`hill48.md`](hill48.md): Speed, accuracy, synthetic tests, one real test
 - [`yld2000.md`](yld2000.md): Speed, accuracy, synthetic tests, one real test
 

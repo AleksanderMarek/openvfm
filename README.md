@@ -44,7 +44,7 @@ On a real 45 degree test of DC04 steel, the Hill48 fit agrees with the [publishe
 
 ## What it does
 
-- **Materials**: von Mises, Hill48 and Yld2000-2D (exponent 6 or 8), each with linear, Swift or Ludwik hardening, for one or several tests. Hill48 and Yld2000-2D are used from the library, not the command line.
+- **Materials**: von Mises, Hill48 and Yld2000-2D (exponent 6 or 8), each with linear, Swift, Ludwik or Voce hardening, for one or several tests. Hill48 and Yld2000-2D are used from the library, not the command line.
 - **Small strain or large deformation**, chosen when the data are prepared.
 - **Virtual fields**: uniform, your own, or sensitivity-based (total or incremental).
 - **From raw DIC displacements** to the deformation gradient, with local fits that are not biased at edges.
