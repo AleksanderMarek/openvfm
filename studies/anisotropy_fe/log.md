@@ -99,6 +99,7 @@ Stress error in % / r error, total fields, 8 of 8 starts at one minimum in all c
 
 - The default is within the limits everywhere. Its bias, 3% in Y0 at tight notches, is small here: these notches are wide.
 - **`quadratic` misses the stress limit of 3% at 0 and 90 degrees alone.** Its residual at the truth is smaller than that of the plane there (6e-4 and 5e-4 against 1.2e-2 and 1.0e-2), so the data are better, but the fit still ends elsewhere: a pull along an axis of the material determines it less. The cause was not studied further.
+  - *Added later on 2026-12-24 (#37)*: the cause is the four corners where a notch meets a loaded end. Exact F there alone gives 0.14 and 0.12% (0 and 90 degrees), and so nearly does removing 2 rows at each loaded end (0.16 and 0.38%). With realistic noise a single pull at 0 or 90 still fails with every fit. See `docs/records/edges-by-kind.md`.
 - Uniform field, `linear`: 30+60 7.8%, 0.30; 45+60 0.80%, 0.030; 30+45+60 0.73%, 0.024; all five 0.72%, 0.024.
 
 ### Stereo DIC with realistic noise
