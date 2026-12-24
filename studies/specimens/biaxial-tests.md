@@ -1,6 +1,6 @@
 # Which test configurations beyond one tensile axis?
 
-Literature study for issue #47, 2026-12-24. No simulation was done. The work is simulation only, so tests are ranked by information, by error after virtual DIC, and by how far a simulation can be trusted. Statements without a mark are from the cited source; *Inference* marks our own conclusions. "Here" means this repository, with the place. Sources and how far each was read are at the end.
+Literature study for issue #47, 2026-12-24. No simulation was done. The work is simulation only, so tests are ranked by information, by error after virtual DIC, and by how far a simulation can be trusted. Statements without a mark are from the cited source; *Inference* marks our own conclusions. "Here" means this repository, with the place. Sources and how far each was read are at the end. Revised the same day after reading [12] in full, which adds candidate E.
 
 ## Short answer
 
@@ -9,7 +9,8 @@ Literature study for issue #47, 2026-12-24. No simulation was done. The work is 
 - **If the model is wrong, we do.** Hill48 fitted to the same three tests is 5% low at equibiaxial tension, and the force shows 0.2% misfit. *Inference*: the value of a biaxial test is to turn that hidden error into a visible residual. It should be judged by that, and not only by parameter errors with the right model.
 - **The common perforated cruciform sees less than its name says.** Its stress states cluster between uniaxial tension and plane strain at 45° to the arms [4], and with all `alphas` free only α7 was reliable [1].
 - **A cruciform can fail on r-values.** On real AA5086 a notched cruciform gave good yield stresses but too low an r-value at 90°, and wrong ears of a drawn cup. An out-of-plane test on the same sheet did better on both [7].
-- **Recommendation** (*inference*): simulate two cruciforms with cut-outs in full thickness, on exact fields: the perforated one, cut along and at 45° to the rolling direction, and the four-ligament one. Compare them with three notched tests, and with one notched test plus the bulge test. Stop there if they do not win by the rules below.
+- **What VFM lacked in a cruciform was shear, not equibiaxial tension.** The only study which identified parameters with VFM [12] used exact virtual data and three hand-made fields. With RD along the arms, the fit is weakest for tension at 45°: Hill48 N is 26% off with small corner notches and 1% with larger ones. On an aluminium the best shape still gave r45 = 0.84 instead of 0.39, because strain localised in the arms.
+- **Recommendation** (*inference*): simulate three cruciforms with cut-outs in full thickness, on exact fields: the perforated one, cut along and at 45° to the rolling direction, the four-ligament one, and the notched one of [12]. Compare them with three notched tests, and with one notched test plus the bulge test. Stop there if they do not win by the rules below.
 - **No open full-field data of a biaxial test on sheet metal with both forces were found.** Good open data exist for uniaxial heterogeneous tests, plane strain and shear.
 
 ## Comparison
@@ -22,8 +23,8 @@ Literature study for issue #47, 2026-12-24. No simulation was done. The work is 
 |---|---|---|---|---|
 | **Slotted cruciform, ISO 16842** | One uniform biaxial state per force ratio, axes along the arms | A few percent: slit ends concentrate stress [14]. One lab used it below 5% and a tube test beyond [15] | Good. Flat | Not made for it: stress is force over section. Little information per test |
 | **Thinned centre**, no slits, notched corners [16] | Near equibiaxial to plane strain, by displacement ratio | More in the centre, but the largest strain is near the notches and fracture starts there. An arm at least 5 times thicker than the centre is needed for the centre to be the most stressed [14] | Fails around the pocket. A pocket on one side can bend [14] | Forces and strain paths predicted; no inverse identification in it. A load path study on simulated data with noise: [13] |
-| **Notched cruciform**, full thickness [7, 8] | Equibiaxial in the centre, plane strain, uniaxial tension at the edge | Necks at the notches while the centre has little strain | Good. Flat | Yes, FEMU, real AA5086: yield stresses right, r90 clearly low [7] |
-| **Perforated cruciform** [1, 3, 4, 5, 6] | Uniaxial to plane strain at 45° to the arms; some of the first quadrant | 0.14 in the measured area, virtual [4]; 0.2 real [3] | Good. Flat, free edge at the hole | Yes, FEMU: 3.7% with synthetic DIC, 7.1% real [5]. Real Hill48 fit did not predict a 45° tensile test [3]. VFM: identifiability only [1] |
+| **Notched cruciform**, full thickness [7, 8, 12] | Equibiaxial in the centre, plane strain, uniaxial tension at the edge | 0.24 to 0.31 at the notch edge, virtual [12]. Necks at the notches while the centre has little strain | Good. Flat | Yes, FEMU, real AA5086: yield stresses right, r90 clearly low [7]. VFM, virtual, **no DIC, no noise** [12]: Hill48 within 1.2% with R7 notches, N 26% off with R5; Yld2000-2D within 2% for a steel, α7 13.7% off for an aluminium |
+| **Perforated cruciform** [1, 3, 4, 5, 6] | Uniaxial to plane strain at 45° to the arms; some of the first quadrant | 0.14 in the measured area, virtual [4]; 0.2 real [3] | Good. Flat, free edge at the hole | Yes, FEMU: 3.7% with synthetic DIC, 7.1% real [5]. Real Hill48 fit did not predict a 45° tensile test [3]. VFM: identifiability only [1]; on a notched cruciform with a 10 mm hole, Hill48 within 5.7%, exact data [12] |
 | **Four-ligament cruciform** [2] | Uniaxial along RD, TD and 45°; biaxial at the joints | Ligaments yield together. Joints yield late and little | Good. Low gradients by design | Yes, FEMU, virtual, DIC included: stresses within 0.3%, r and exponent within 2 to 3%, r_b within 1.7% |
 | **Other cut-outs** (several holes, slits set off the axes) | Wider spread than one hole | Off-axis slits: poor hardening, perhaps from load concentrated at the slits [9] | Flat | Yes, second-hand from [9]; no error extracted |
 
@@ -49,16 +50,19 @@ Literature study for issue #47, 2026-12-24. No simulation was done. The work is 
 - *Yield stresses and r-values as unknowns work, `alphas` do not.* With them the fit converged in 3 to 5 iterations; with `alphas` it failed or ended in a local minimum [2, before Table 1]. α1 to α6 are strongly correlated.
 - *The perforated cruciform alone does not determine eight `alphas`.* With α7 fixed, α1, α2, α5 and α8 can be found together (largest correlation 0.36); the others should be held [1]. This is an analysis of sensitivities with sensitivity-based VFM. **No parameters were identified and no noise was studied.**
 - *Adding a notched test did not lower the error of the `alphas`*: 3.7% alone, 4.7 to 4.9% with it; 7.1% and 12.2% on real tests [5]. The authors blame the model, which cannot follow the change of the work contours.
-- *The real notched cruciform fits yield stresses, not r90* [7]. That fit used principal strains along one diagonal line, not the whole field. According to [7], a VFM study with a cruciform [12] also had deviating r-values for the aluminium, and correct ones for the mild steel.
+- *The real notched cruciform fits yield stresses, not r90* [7]. That fit used principal strains along one diagonal line, not the whole field. The VFM study [12] shows the same on virtual data: for an aluminium the r-values are far off between 15 and 60°, for a mild steel they are right.
+- *One notched cruciform can determine all eight `alphas` with Swift hardening, on exact data* [12, Table 7]: steel, errors up to 2%, r within 0.05 (*ours*, from the printed parameters). It needs the yield stress along RD tied to the hardening law; without that there are many solutions [12, p. 33]. **For AA6016-T4 the same shape failed** by localisation in the arms [12, Table 6, Fig. 15].
 
 **Hill48**
 
 - The real perforated cruciform gave Hill48 parameters which fit the forces within 0.94%, against 25.7% for Hill48 from r-values. They failed to reproduce tension at 45°, so they hold for that experiment only [3]. This is our finding on notched tests too.
 - The fit depends on the number of load steps and on the boundary conditions, and less on DIC settings [4]. VFM needs no displacement boundary conditions, which is a real advantage here (*inference*).
 
+- With VFM on exact data, three cruciforms give hardening within 1%, and F and G within 2.2%. Only N, the shear parameter, separates them: 26, 5.7 and 1.2% [12, Table 4]. The equibiaxial stress is within 0.8% for all three (*ours*, from the printed parameters).
+
 **How cut-outs were designed**
 
-- By hand, for spread of strain: the central hole and the corner fillets. A hole widened the spread and improved the accuracy, and so did the right fillet radius [12, as reported in the review 9].
+- By hand, for spread of strain: the central hole and the corner fillets. In [12] a hole of 10 mm widened the spread and cut the error in N from 26 to 5.7%. Larger corner notches without a hole did better, 1.2%, because they add states between tension and shear.
 - By force balance: ligaments with widths in the ratio 1 to √2/2, so that all yield together [2].
 - By rules on strain paths and strain in the centre, or by optimisation of an indicator [9]. As in the uniaxial study, indicators are a weak guide to error.
 
@@ -75,6 +79,16 @@ Literature study for issue #47, 2026-12-24. No simulation was done. The work is 
 where each virtual displacement is **constant over its cut in the direction of the force, and zero in the other direction**. The first condition removes the unknown distribution of the traction, the second the unknown shear.
 
 **The uniform field is not admissible here.** `ux = x` along the x axis also moves the ends of the y arms sideways, by an amount which varies across the arm. Shear on that cut then does unknown work. It fades with distance from the centre, but it is an error of the field and not of the data. An exact field is easy to make: with `s(x) = x` inside the centre square of half width `l` and constant beyond, and `t(y) = 1` inside `|y| < l`, falling to zero at the ends of the y arms, use `ux = s(x) t(y)`. Its external work is `2 l Fx` if the two x forces are equal. A second field, with x and y exchanged, takes `Fy`. The half width `l` must reach past the fillets into the arms.
+
+**The fields of Martins et al.** [12, eqs. 15 to 17], on one quarter of a symmetric specimen, compared with ours:
+
+| Theirs | Ours | Difference |
+|---|---|---|
+| `ux = X / W`, takes Fx | `ux = s(x) t(y)` | Theirs moves the cut of the y arm sideways by up to half the unit displacement. Exact only if that cut has no shear, as in their FE if the ends contract freely. Ours is exact for any cut |
+| `uy = Y / H`, takes Fy | the same with x and y exchanged | as above |
+| `ux = uy = sin(pi X / W) sin(pi Y / H)` | "zero on all four cuts", not specified before | Exact for any cut. The only one with much shear, **so we need it or a like one**. As two fields, one for `ux` and one for `uy`, it gives two equations instead of one |
+
+Three fields leave shear to one equation per step. So their order of the shapes holds for these fields, and not yet for sensitivity-based ones. A quarter model needs RD along an arm; at 45° the whole specimen is needed.
 
 **What is known about the forces.**
 
@@ -96,7 +110,7 @@ The brief names `src/data_layouts.rs` as the place of the force. It is not: that
 |---|---|---|
 | `src/models/forces.rs`, `Force` | One total force per step | One per loaded edge or axis, with its direction |
 | `src/models/vfm.rs`, `VirtualGradient` | One virtual displacement per step | One per loaded edge |
-| `src/models/gradient.rs`, `uniform_tension` | `G22 = 1 / height` | The two fields `s(x) t(y)` above |
+| `src/models/gradient.rs`, `uniform_tension` | `G22 = 1 / height` | The two fields `s(x) t(y)` above, and fields which are zero on all cuts |
 | `src/fast/identify.rs`, `Problem` and `external_work` | One `force`, external work = force x displacement | Sum over loaded edges. The residual stays one number per field and step |
 | `src/fast/prepare.rs` | Maps all four gradient components, takes `area` per point | **Nothing** |
 | `src/vfs/mesh.rs`, `free_dofs` | Last row fixed, first row moves as one along y and is fixed in x, sides free | Nodes on the four cuts: one common displacement along the arm, zero across it. Side nodes beside an arm stay free |
@@ -120,6 +134,9 @@ All in the 1.5 mm sheet. Loads: 30 mm arms carry about 13 kN at 300 MPa.
 | **B** | **Four-ligament cruciform**, full thickness | **Our own**, by the rule of [2], which prints no dimensions: arms 15 mm along RD and TD, square ring of 10.6 mm wide sides at 45°, square hole of 16 mm with R4, outer fillets R8, region about 80 mm | Uniaxial states in three directions in one test, low gradients, so small DIC bias. Stands for "three tensile tests in one" | Joints hardly yield: r_b and exponent weak [2]. Adds little that 0+45+90 notched tests do not have | Drop if equibiaxial error is not below that of three notched tests |
 | **C** | **Notched cruciform, thinned centre** | Arms 30 mm, corner notches R5, pocket of 5.65 mm flat radius with fillet 1.5 mm, thinned to half [16, Table 5, for 1.2 mm]. For 1.5 mm: 0.75 mm from both sides | The only one with useful strain near equibiaxial tension | Not plane stress at the pocket fillet. Pocket is small: 11.3 mm across, 257 pixels at 44 µm. Notches still break first | Take it up only if A and B miss the equibiaxial state and a solid model shows an error in force below 0.5% |
 | **D** | **Bulge + one notched test at 45°** (the control) | No new shape. In simulation: equibiaxial flow curve with a stated error, beside `yld2000_dn` | Equibiaxial stress directly, at large strain. Real DC04 bulge curves are already here (`data/dc04`) | One state, no direction. r_b needs strain at the top in two directions | If D is as good as A or B, biaxial cruciforms are not worth the work |
+| **E** | **Notched cruciform with large corner notches** (Cr3), full thickness | **All in-plane dimensions from [12, Fig. 2c]**: arms 30 mm, notches R7 centred at (15, 15) mm, fillets R2.5, region 60 x 60 mm. No thickness given | The only cruciform with a published VFM identification. States from equibiaxial tension to near shear. Smaller region than A: 29 µm per pixel | Centre has little strain. Largest strain at the notch edge, where DIC is worst. Localises in the 16 mm necks in some materials. RD along the arms leaves 45° weak | Drop if one test is no better than one notched test at 45° |
+
+**What reading [12] changed.** E is new and goes into the first run. A, B and D stay. C stays in reserve, more clearly than before: the published fits recover the equibiaxial stress without much strain there, on exact data with the right model. E's dimensions come from a source; **the arm width of A and all of B are still ours**. The recommendation stays, since [12] has no uniaxial comparison, noise or DIC. On a steel its r-error of 0.05 is about that of *one* notched test here (0.02 to 0.06 at 30, 45 and 60°), with other fields.
 
 **Not taken**: the slotted cruciform (one state, small strain), Arcan (no biaxial tension; notched tests with angles are near it), Nakajima and Marciniak (friction and contact), and tension-torsion (needs tubes). **The Pottier test** did best on real metal, but a punch, contact and bending are outside our plane stress formulation. It is a strong independent check, not a first step.
 
@@ -127,8 +144,8 @@ All in the 1.5 mm sheet. Loads: 30 mm arms carry about 13 kN at 300 MPa.
 
 A draft ticket was written with this study. In short:
 
-1. **Check the simulation.** Force through sections against reactions, and the residual of the hand-made fields at the truth, below 0.2% of the largest force, as for `yld2000_dn`.
-2. **Exact fields, right model** (Yld2000-2D truth of #44). Predicted errors of yield stress and r-value against direction, equibiaxial stress and r_b, at equal noise per point and equal number of points. Sets: A0, A45, A0+A45, B, against notched 45, 30+45+60, 0+45+90, and D.
+1. **Check the simulation.** Repeat the Hill48 case of [12] for E: their fields should return their result, about 1% in N. Stop the pull before the maximum force: beyond it plane stress fails [12, p. 32]. Force through sections against reactions, and the residual of the hand-made fields at the truth, below 0.2% of the largest force, as for `yld2000_dn`.
+2. **Exact fields, right model** (Yld2000-2D truth of #44). Predicted errors of yield stress and r-value against direction, equibiaxial stress and r_b, at equal noise per point and equal number of points. Sets: A0, A45, A0+A45, B, E, against notched 45, 30+45+60, 0+45+90, and D.
 3. **Exact fields, wrong model** (Hill48 on the same truth). Two questions: how wrong is Hill48 outside the region of its test, and does the biaxial force expose the Hill48 set fitted to notched tests?
 4. **Exact displacements** at the pixel size each shape would have, through the default fit. Only for a shape which passed.
 5. Images only after that.
@@ -146,6 +163,7 @@ A draft ticket was written with this study. In short:
 - **Three notched tests already suffice when the model is right**, noise included (above). A richer test cannot improve much on 0.1 to 0.4%.
 - **The bulge test gives equibiaxial tension more simply**, and to more strain: 0.66 [17], against 0.14 to 0.2 at best in a perforated cruciform [3, 4], where the biaxial part has less. DC04 bulge curves exist here.
 - **Real cruciform results are mixed**: 7 to 12% [5], r90 wrong [7], Hill48 not transferable [3].
+- **Which cruciform works depends on the material**: the best shape of [12] failed for an aluminium.
 - **Every small error is virtual.** The best virtual results use the same FE model or a mild DIC chain.
 - **We cannot test it on real data.** No open data set was found, so a cruciform result would stay a statement about our own FE model.
 - **It costs code**: two forces in the solver, the virtual mesh and the FE scripts.
@@ -188,7 +206,7 @@ DOIs were checked against Crossref, those of data sets against their repositorie
 9. Two reviews: Rossi et al. 2022, [10.1111/str.12426](https://doi.org/10.1111/str.12426), and Chen, Starman et al. 2024, [10.1007/s11831-024-10200-9](https://doi.org/10.1007/s11831-024-10200-9). Sections on biaxial tests. Second-hand for the papers they describe.
 10. Henriques et al. 2023, [10.21741/9781644902479-124](https://doi.org/10.21741/9781644902479-124). Method and results.
 11. Pottier et al. 2012, [10.1007/s11340-011-9555-3](https://doi.org/10.1007/s11340-011-9555-3). **Not reached**; described in 7 and 9.
-12. Martins, Andrade-Campos, Thuillier 2019, [10.1016/j.ijsolstr.2019.05.019](https://doi.org/10.1016/j.ijsolstr.2019.05.019). **Abstract only**; more in 7 and 9.
+12. Martins, Andrade-Campos, Thuillier 2019, [10.1016/j.ijsolstr.2019.05.019](https://doi.org/10.1016/j.ijsolstr.2019.05.019). Full, with figures. [Note](../../docs/literature/martins-2019-cruciform-vfm.md).
 13. Ricciardi, Seidl, Lester, Jones, Jones 2024, [arXiv 2411.07310](https://arxiv.org/abs/2411.07310). Parts.
 14. Upadhyay, Panzner, Van Petegem, Van Swygenhoven 2017, [10.1007/s11340-017-0270-6](https://doi.org/10.1007/s11340-017-0270-6). Results on geometry and conclusions. FE only, 316L.
 15. Coppieters et al. 2019, [10.1007/s12289-018-1444-1](https://doi.org/10.1007/s12289-018-1444-1). Section on the experiments. The cruciform served below 5% plastic strain, the tube up to uniform strain, about 0.25.
@@ -199,7 +217,7 @@ DOIs were checked against Crossref, those of data sets against their repositorie
 
 **Not reached, though relevant**
 
-- **Martins et al. 2019 [12] is the key paper**: VFM on three cruciforms, Hill48, then Yld2000-2D. Which shape won, and with what error, is known here only second-hand. Reading it could change the shortlist.
+- Zhang et al. 2014, [10.1016/j.ijmecsci.2014.05.020](https://doi.org/10.1016/j.ijmecsci.2014.05.020): the origin of the notched cruciform, named in 12.
 - Two preprints of 2026 on Yld2000-2D from a single heterogeneous biaxial test (SSRN 7412762 and 7661817). They may hold the first real test of design B.
 - Maček et al. 2026, [10.4028/p-tf8dpd](https://doi.org/10.4028/p-tf8dpd): a perforated cruciform optimised for identifiability with VFM.
 - Schmaltz and Willner 2014, [10.1111/str.12080](https://doi.org/10.1111/str.12080): comparison of biaxial shapes, real tests. Abstract only.

@@ -25,7 +25,7 @@ Yld2000-2D at the size of the 2019 paper (20,024 points x 27 steps, one 45 degre
 
 The strain field here is another one of the same size, so this too is approximate.
 
-Most of the gain comes from the solver, not the language: a return mapping which needs fewer and cheaper iterations, exact derivatives from the same pass as the stress, 8 points at a time with AVX-512, and threads. All measurements are in [`docs/perf-log.md`](docs/perf-log.md).
+Most of the gain comes from the solver, not the language: a return mapping which needs fewer and cheaper iterations, exact derivatives from the same pass as the stress, 8 points at a time with AVX-512, and threads. Present times are in [`docs/speed.md`](docs/speed.md), what we learned in [`docs/lessons`](docs/lessons/README.md).
 
 ## Accuracy
 
@@ -164,7 +164,7 @@ cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --po
 
 A folder with prepared strain works too (`--help` has the layout), and `--write DIR` stores F, strain, stress and the virtual work of every load step as CSV files.
 
-With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/perf-log.md`](docs/perf-log.md), "Ludwik hardening").
+With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/lessons/flow-curve.md`](docs/lessons/flow-curve.md)).
 
 Full-field maps, as one HTML page in `target/view/`:
 
@@ -187,7 +187,9 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 | `reference` | the original MATLAB code, its reports, and papers |
 | [`docs/demonstrator.md`](docs/demonstrator.md) | one virtual test from FE to parameters, by `scripts/demonstrator` |
 | [`docs/conventions.md`](docs/conventions.md) | conventions and assumptions: units, axes, shear, frames, angles |
-| [`docs/perf-log.md`](docs/perf-log.md) | speed and accuracy of the solver and its tools, with the command behind each number |
+| [`docs/lessons`](docs/lessons/README.md) | what we learned about speed, accuracy, noise and images, one short document for each lesson |
+| [`docs/speed.md`](docs/speed.md) | present speed of the solver |
+| [`docs/records`](docs/records/README.md) | the measurements in full, with the command behind each number |
 | [`docs/data-preparation.md`](docs/data-preparation.md) | how to prepare measured data, and why |
 | [`studies/`](studies/README.md) | questions about one material, specimen or paper, answered with the solver |
 | [`docs/literature`](docs/literature/README.md) | notes on papers |

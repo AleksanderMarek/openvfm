@@ -327,7 +327,7 @@ const fn ludwik(y0: f64, k: f64, n: f64) -> LudwikParams {
     LudwikParams { y0, k, n }
 }
 
-/// The numbers are in `docs/perf-log.md`; `scripts/fe/README.md` says how to make the data.
+/// The numbers are in `docs/records/ludwik-hardening.md`; `scripts/fe/README.md` says how to make the data.
 pub fn calculix_data_give_the_flow_curve_which_made_them() {
     let dataset = &LUDWIK_DATASETS[0];
     let truth = ludwik(174.0, 504.0, 0.51);
@@ -389,7 +389,7 @@ pub fn calculix_data_give_the_flow_curve_which_made_them() {
     }
 }
 
-/// `docs/perf-log.md` tabulates the results. The folders are made by
+/// `docs/records/displacements-from-images.md` tabulates the results. The folders are made by
 /// `scripts/dic/correlate.py`.
 fn assert_displacements_give(name: &str, y0: f64, h: f64) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))

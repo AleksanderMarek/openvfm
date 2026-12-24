@@ -3,8 +3,8 @@
 //!
 //! `cargo run --release --example edge_study -- SPECIMEN [--method LIST]`
 //!
-//! SPECIMEN is `demonstrator`, `hole` or `hole-ludwik`; `docs/perf-log.md`, "Free
-//! edges", says what they are and how they were judged. Folders are read from `data/`.
+//! SPECIMEN is `demonstrator`, `hole` or `hole-ludwik`; `docs/records/free-edges.md`
+//! says what they are and how they were judged. Folders are read from `data/`.
 //!
 //! `--method LIST`  separated by commas, each one of
 //!     exact             F of the finite element model

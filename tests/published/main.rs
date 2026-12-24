@@ -1,4 +1,4 @@
-//! The published numbers: `AGENTS.md` ("Correctness gate"), `docs/perf-log.md` and the 2020
+//! The published numbers: `AGENTS.md` ("Correctness gate"), `docs/records` and the 2020
 //! reports. They belong to datasets which are not in git, so these checks run only where
 //! `data/` has them; every other test makes its data in code.
 //!
