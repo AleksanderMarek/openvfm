@@ -1,7 +1,7 @@
 //! Hill48 fitted to FE tests of a material which follows Yld2000-2D, pulled at 0, 30, 45, 60
 //! and 90 degrees to the rolling direction. Do the angles disagree as in the real DC04
 //! tests? Question, definitions, limits and results are in the section "Hill48 fitted to a
-//! Yld2000-2D material" of `docs/perf-log.md`; `scripts/fe/hill_dn.sh` makes the data.
+//! Yld2000-2D material" of `studies/anisotropy_fe/log.md`; `scripts/fe/hill_dn.sh` makes the data.
 //!
 //! ```text
 //! cargo run --release --example yld2000_fe -- check
@@ -20,7 +20,7 @@
 //!   test, `compare` their pattern over the angles beside the real tests ([`REAL`]).
 //!
 //! `YLD2000_DN` is the folder of the data, `data/yld2000_dn` by default. Fits are stored in
-//! `target/yld2000_fe`. Starts, bounds and settings are those of `docs/dc04-protocol.md`.
+//! `target/yld2000_fe`. Starts, bounds and settings are those of `studies/dc04/protocol.md`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -318,7 +318,7 @@ impl Test {
             .with_material_angle(self.angle)
     }
 
-    /// The fields which stay fixed, as in `examples/dc04.rs`: sensitivity fields of the
+    /// The fields which stay fixed, as in `studies/dc04/dc04.rs`: sensitivity fields of the
     /// isotropic material with its axes at 0 degrees, and those of `s22` and `s12` at 45
     /// and -45. Scaled as usual.
     fn symmetric_fields(&self) -> Result<Vec<VirtualGradient>, FastError> {
@@ -963,7 +963,7 @@ fn main() -> Result<(), Failure> {
         Some("regions") => regions(model, fields, route),
         Some("compare") => compare(fields, route),
         _ => Err(
-            "use check, control, fit, regions or compare; see the top of examples/yld2000_fe.rs"
+            "use check, control, fit, regions or compare; see the top of studies/anisotropy_fe/yld2000_fe.rs"
                 .into(),
         ),
     }
