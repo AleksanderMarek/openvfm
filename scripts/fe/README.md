@@ -17,9 +17,25 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
   `--hardening ludwik` with `--y0`, `--k`, `--n` gives Y = Y0 + K p^n instead of linear hardening with `--y0`, `--h`; see [below](#ludwik-hardening). `model.json` in every folder records the law and its parameters.
 - `noise.py`: noise of DIC on exact displacements, with the correlation of overlapping subsets.
 - `compare_abaqus.py`: runs an Abaqus mesh in CalculiX and compares displacements and force at every load step.
+- `shapes.py`, `outline.py`: specimens with other outlines, see [below](#other-outlines).
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
 - `hill_dn.sh`, `section_force.py`, `umat.py`: see [Hill48](#hill48) and [Yld2000-2D](#yld2000-2d).
-- `test_fe.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
+- `test_fe.py`, `test_outline.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
+
+## Other outlines
+
+`--shape spline-notch`, `d-specimen`, `hourglass` or `perforated-cross`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`docs/research/specimen-shapes.md`](../../docs/research/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
+
+```sh
+uv run --project scripts/fe scripts/fe/specimen.py --shape hourglass --clamped --output <folder> --exact <folder>
+uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py docs/research/figures
+```
+
+- **A new shape** is a function in `shapes.py`: closed loops of `Line`, `Arc` and `Spline` in mm, the outer one first, then holes. `rounded` makes a polygon with radii at its corners, `mirrored` the other half. State the source of each dimension. The two ends must be straight, along x, the lowest and highest lines.
+- **Elements** have an eighth of the radius at each curve, but at least `--size-at-cuts` and at most `--size`.
+- **The grid** spans the widest row of the region, so it is not centred on x = 0 for the D. `--width`, `--height`, `--cut` and `--points` do not apply. `scripts/dic` does not know these shapes yet.
+- **Areas** in `area.csv` are those of the parts of cells inside the outline. A cell with its centre outside gives its part to the nearest point. The uniform field then agrees with the reaction within about 0.05%. Sheets with ellipses keep whole cells, so that old data can be made again; `--exact-areas` changes that and removes the 0.14% of the deep-notched specimen.
+- **Whole sections**: virtual work needs every piece of every row, bridges included. `specimen.py` prints how many pieces have no point.
 
 ## Ludwik hardening
 
@@ -96,6 +112,7 @@ MATERIAL=yld2000 scripts/fe/hill_dn.sh data/yld2000_dn data/yld2000_dn/work
 cargo run --release --example yld2000_fe -- check
 ```
 
+- Another specimen: `SHAPE=hourglass PULLS=45` before `scripts/fe/hill_dn.sh`, and `YLD2000_DN=<its folder>` before the example.
 - One test: `specimen.py --hardening ludwik --yld2000 A1,...,A8[,EXPONENT] --angle DEGREES`, exponent 6 by default, angle as for Hill48.
 - **From plane stress to solids.** The criterion is defined for plane stress only. The UMAT puts s11 - s33, s22 - s33 and s12 in it, so pressure has no effect, and adds the shears through the thickness as Hill48 does: seq^2 = f^2 + (Y0/s13)^2 s13^2 + (Y0/s23)^2 s23^2, where the yield stresses s13 and s23 are Y0 / sqrt(3) unless given in Python (`Yld2000`). This is an assumption about what plane stress tests cannot show. With s33 = s13 = s23 = 0 it is Yld2000-2D itself.
 - The tests need `CCX_YLD2000` set to this CalculiX, else those which run it are skipped.
