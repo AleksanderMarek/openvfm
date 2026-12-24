@@ -18,6 +18,7 @@ The present times are in [`speed.md`](../speed.md).
 - [**With exact strain the solver returns the parameters within 0.4%**](solver-accuracy.md). FE stress at edge points is no reference.
 - [**Total sensitivity fields are the most robust choice**](sensitivity-fields.md); incremental ones react most to noise, to E and to filters in time.
 - [**A small dX harms incremental fields once load steps are fine**](perturbation-size.md); total fields hardly react.
+- [**Whether a test has enough load steps shows only if the fit is repeated with half of them**](load-steps.md): no limit on the strain increment works.
 - [**A wrong E moves the hardening**](youngs-modulus.md), and DIC data do not show which E is right.
 - [**One test determines the flow curve, not Y0, K and n**](flow-curve.md): K and n correlate by 0.99.
 

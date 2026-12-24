@@ -9,6 +9,7 @@
 //! cargo run --release --example load_steps -- noise CASE [FIELDS...]
 //! cargo run --release --example load_steps -- bias demo|hole [FIELDS...]
 //! cargo run --release --example load_steps -- rule
+//! cargo run --release --example load_steps -- thin FOLDER OUTPUT even|odd
 //! ```
 //!
 //! - CASE is `demo`, `hill45`, `hill` (30, 45 and 60 degrees of pull together), `hole`,
@@ -22,11 +23,14 @@
 //! - `rule` sets the thresholds of the candidates and judges them, from the rows which
 //!   `steps` and `noise` store in `target/load_steps`.
 //!
+//! - `thin` copies a test with every second load step: `even` counts back from the last,
+//!   `odd` takes the others and the last. For programs which read whole folders.
+//!
 //! `LOAD_STEPS_DATA` is the folder with the data, `data` by default.
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
@@ -1295,6 +1299,34 @@ fn rule() -> Result<(), Failure> {
     Ok(())
 }
 
+/// Copies the CSV files below `source`, with the steps numbered again. `FGlob.csv` has one
+/// line per step; every other file is kept as it is.
+fn thin(source: &Path, output: &Path, steps: &[usize]) -> Result<(), Failure> {
+    fs::create_dir_all(output)?;
+    for entry in fs::read_dir(source)? {
+        let from = entry?.path();
+        let name = from.file_name().ok_or("no name")?;
+        let step = from
+            .file_stem()
+            .and_then(|s| s.to_str()?.parse::<usize>().ok());
+        if from.is_dir() {
+            thin(&from, &output.join(name), steps)?;
+        } else if name == "FGlob.csv" {
+            let text = fs::read_to_string(&from)?;
+            let lines: Vec<&str> = text.lines().collect();
+            let kept: Vec<&str> = steps.iter().map(|&t| lines[t]).collect();
+            fs::write(output.join(name), kept.join("\n") + "\n")?;
+        } else if let Some(step) = step {
+            if let Some(i) = steps.iter().position(|&t| t == step) {
+                fs::copy(&from, output.join(format!("{i}.csv")))?;
+            }
+        } else {
+            fs::copy(&from, output.join(name))?;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let task = match args.first().map(String::as_str) {
@@ -1303,9 +1335,22 @@ fn main() -> Result<(), Failure> {
         Some("noise") => Task::Noise,
         Some("rule") => return rule(),
         Some("bias") => Task::Bias,
+        Some("thin") => {
+            let [_, source, output, half] = args.as_slice() else {
+                return Err("thin needs FOLDER OUTPUT even|odd".into());
+            };
+            let source = Path::new(source);
+            let [even, odd] = halves(Force::from_csv(&source.join("FGlob.csv"))?.len());
+            let steps = match half.as_str() {
+                "even" => even,
+                "odd" => odd,
+                other => return Err(format!("{other} is not even or odd").into()),
+            };
+            return thin(source, Path::new(output), &steps);
+        }
         _ => {
             return Err(
-                "use steps, parts, noise, bias or rule; see the top of examples/load_steps.rs"
+                "use steps, parts, noise, bias, rule or thin; see the top of examples/load_steps.rs"
                     .into(),
             );
         }
