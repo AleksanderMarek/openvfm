@@ -1,6 +1,6 @@
 # Log: Hill48 on FE tests with a known material
 
-Moved from `docs/perf-log.md` on 2026-12-24, text unchanged. "Above" and "below" may mean a section of that file or of another study.
+Moved from `docs/perf-log.md` on 2026-12-24, text unchanged. "Above" and "below" may mean a section of that file, now in [`docs/records`](../../docs/records/README.md), or of another study.
 
 ## Hill48 in equilibrium: FE tests of the deep-notched specimen
 

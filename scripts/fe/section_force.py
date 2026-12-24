@@ -23,8 +23,9 @@ def section_forces(work: Path, heights) -> tuple[np.ndarray, np.ndarray]:
     mesh = Mesh(**np.load(work / "mesh.npz"))
     results = read_results(work, mesh, settings["thickness"], len(settings["pull"]))
     e, nu = settings["material"]["e"], settings["material"]["nu"]
-    width = settings["sheet"]["width"]
-    x = (np.arange(SAMPLES) + 0.5) * width / SAMPLES - width / 2
+    left, right = mesh.nodes[:, 0].min(), mesh.nodes[:, 0].max()
+    width = right - left
+    x = left + (np.arange(SAMPLES) + 0.5) * width / SAMPLES
     forces = []
     for y in heights:
         located = Located(mesh, np.stack([x, np.full(SAMPLES, y)], 1))
