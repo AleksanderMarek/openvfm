@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
 use rayon::prelude::*;
+use vfm_rust::bending::Bending;
 use vfm_rust::datasets::{Measurements, deformation_from_folder};
 use vfm_rust::displacement::{Displacements, cell_areas};
 use vfm_rust::fast::{
@@ -182,6 +183,7 @@ fn raise(noisy: &Test, clean: &Test, distances: &Distances) -> Test {
             steps: steps
                 .map(|((nx, ny), (cx, cy))| (raised(nx, cx), raised(ny, cy)))
                 .collect(),
+            uz: None,
         },
         force: Force::from_vec(noisy.force.values.clone()),
     }
@@ -291,12 +293,14 @@ impl Method {
                     fit: *fit,
                     modes: Modes::All,
                     trim: None,
+                    // The sheets are flat.
+                    bending: Bending::Keep,
                 };
                 fitted_fields(measured, THICKNESS, &options)?.0.deformation
             }
             Space::Edges(sigma) => {
                 let modes = Modes::All;
-                fitted_fields_at_edges(measured, THICKNESS, *sigma, modes, None)?
+                fitted_fields_at_edges(measured, THICKNESS, *sigma, modes, None, Bending::Keep)?
                     .0
                     .deformation
             }
@@ -318,6 +322,7 @@ impl Method {
                 fit: LocalFit::linear(2.65),
                 modes: Modes::All,
                 trim: None,
+                bending: Bending::Keep,
             };
             let plane = fitted_fields(measured, THICKNESS, &options)?.0.deformation;
             let combine = |a: &mut GradientSeries, b: &GradientSeries, sign: f64| {

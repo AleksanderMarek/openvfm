@@ -7,7 +7,7 @@
 Calibrates from the images of the target (`--calibration exact` takes the true one),
 correlates, turns the result into the axes of the specimen, and writes it on the points of
 `<images>/exact`: X.csv, Y.csv, Ux/, Uy/ and FGlob.csv, which the Rust code reads, and
-Uz/, positive towards the cameras, which it ignores. Prints the error against `exact/`.
+Uz/, positive towards the cameras, which it takes bending from. Prints the error against `exact/`.
 The axes tilt with the sheet, see `stereo.level`, unless `--keep-tilt` is given.
 
 `--noise A B SEED` adds camera noise as `correlate.py` does, also to the images of the

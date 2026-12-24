@@ -1,6 +1,6 @@
 # Design: fixed against total sensitivity fields with a known material
 
-Written on 2026-12-23 for the second part of issue 41, before the first of these fits. Changes after that are listed at the end. Results are in `docs/perf-log.md`; the code is `examples/dc04.rs`, `truth`.
+Written on 2026-12-23 for the second part of issue 41, before the first of these fits. Changes after that are listed at the end. Results are in `studies/dc04/log.md`; the code is `studies/dc04/dc04.rs`, `truth`.
 
 **Question.** On the measured DC04 tests, sensitivity fields of an isotropic material which are never updated (`fixed`) removed the false minima of total fields. That was seen after the failure. Are they as accurate where the truth is known, and does DN-60 alone fail with total fields when the model is exact?
 
@@ -23,7 +23,7 @@ Hill48 with Ludwik hardening, E = 200000 MPa, nu = 0.3. s22, s33 and s12 follow 
 
 ## Fits
 
-DN-30, 45 and 60 alone, in pairs and together; total and fixed fields; settings, bounds and the eight starts of `docs/dc04-protocol.md`, for exact and noisy data alike.
+DN-30, 45 and 60 alone, in pairs and together; total and fixed fields; settings, bounds and the eight starts of `studies/dc04/protocol.md`, for exact and noisy data alike.
 
 Sign of the angle: DN-60 alone, 45+60 and 30+45+60, where the material of DN-60 leans the other way than the fit assumes. Exact, and one seed. It reproduces the failure of the real DN-60 if total fields end at negative r-values or on a bound, and fixed fields at plausible ones.
 

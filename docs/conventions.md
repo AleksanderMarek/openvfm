@@ -2,7 +2,7 @@
 
 What you need to know to read the data, the equations and the results correctly. Each section ends with where the entry can be checked; `C` stands for `tests/conventions.rs`, which asserts the numbers of the worked examples. "MATLAB" is the original in `reference/matlab`.
 
-[Units](#units) · [Axes, grids and load steps](#axes-grids-and-load-steps) · [Components and shear](#components-and-shear) · [Strain measures](#strain-measures) · [Frames](#frames) · [Stress and virtual work](#stress-and-virtual-work) · [Virtual fields](#virtual-fields) · [Residuals and SSR](#residuals-and-ssr) · [Material angle](#material-angle) · [Parameters](#parameters) · [Assumptions](#assumptions)
+[Units](#units) · [Axes, grids and load steps](#axes-grids-and-load-steps) · [Components and shear](#components-and-shear) · [Strain measures](#strain-measures) · [Bending](#bending) · [Frames](#frames) · [Stress and virtual work](#stress-and-virtual-work) · [Virtual fields](#virtual-fields) · [Residuals and SSR](#residuals-and-ssr) · [Material angle](#material-angle) · [Parameters](#parameters) · [Assumptions](#assumptions)
 
 ## Units
 
@@ -69,6 +69,22 @@ Stored strain `c12` is **tensor shear**, half the engineering shear, as in MATLA
 ln U and ln V have the same principal values and differ by the rotation R. Increments are differences of total strain between load steps. *MATLAB* turns the increment of ln V to the material frame with the current rotation. This is the same only while R does not change: if it does, MATLAB's stress depends on the rotation, and the one here does not.
 
 *Checked by `C::large_deformation_strain_is_ln_u_and_small_strain_ln_v`, `C::small_strain_from_displacements_is_ln_v`, `matlab_stress_changes_with_rotation_and_ours_does_not` in `tests/hill_plasticity.rs`.*
+
+## Bending
+
+- **W, in `Uz/`, is positive towards the cameras**, relative to the unloaded shape, in axes which tilt with the sheet. The cameras see the face on that side.
+- **F in the middle of the sheet = F of the measured face + (h / 2) x second derivatives of W** with respect to undeformed X and Y, for all four components. The twist `w,12` goes to both `F12` and `F21`. This follows from `u_face = u_mid - (h / 2) grad w`. The strain of bending at the measured face is therefore `-(h / 2) w,ij`: a sheet whose middle comes towards the cameras is stretched there.
+- **Second derivatives** are those of one polynomial in X and Y, order 4 by default, fitted to W of the whole specimen in each image. A rigid shift or tilt has none.
+- **Thinning is not bending.** The face recedes by `(t / 2) (1 - 1 / J)`, with J the in-plane determinant of `F`. This is added to W before the fit.
+- J for the thinning comes from planes of sigma 1 grid point, however F is computed: wider ones, and the Gaussian, have errors at notches which look like bending.
+- `t` is the thickness before loading, `h = t / J` the current one. The correction neglects terms of the order of the strain times itself, and takes elastic thinning as volume preserving, too.
+- **On by default** wherever there is a `Uz/`; `--bending keep` leaves F of the face. Data without `Uz/`, and prepared data, are taken as they are.
+
+**Example.** t = 1.5 mm, `w,22` = +0.001 / mm (the middle further from the cameras than the ends), `w,12` = 0.0002 / mm, not strained in its middle. The face has `F22` = 1 - 0.00075 and `F12` = `F21` = -0.00015; the correction returns the identity.
+
+**DC04 data.** `data/dc04` and `data/dc04_w` have X to the right and **Y down the image**: their first row has the largest Y. Mirroring Y reverses the sign of the twist and of the shear together. Found by comparing displacements with those of MatchID, which agree within 0.003 mm.
+
+*Checked by `C::w_is_positive_towards_the_cameras_and_bending_is_removed`; bent, twisted, stretched and thinning sheets in `tests/bending.rs`.*
 
 ## Frames
 
@@ -145,6 +161,7 @@ The pull is along y, so the angle between pull and rolling direction is **90 deg
 
 - `Yld2000::yield_stress_ratio` and `lankford` take the other angle, from the rolling direction to the pull, as sheet metal tables do.
 - **Check the meaning of specimen names.** "DN-30" in the 2020 paper is an "angle to the RD". If that is the angle of the pull, DN-30 needs material angle 60 and DN-60 needs 30. For DN-45 it makes no difference.
+- **Two angles, do not mix them** (confirmed by the user). The number in a DN name is the angle between the **pull (y)** and the rolling direction. The **material angle, which is what the program takes**, is the angle from the **horizontal (x)** to material direction 1, the rolling direction. It is 90 minus the DN number: pass 60 for DN-30, 45 for DN-45, 30 for DN-60. The user's Abaqus models take the same angle as the program. To which side the rolling direction leans in the DC04 images is not known for certain. All specimens were probably speckled on the numbered face, so it should be the same for all tests of one angle; turning a specimen upside down does not change it.
 - A mirrored grid turns 30 into -30. In plain tension along y that changes nothing; in a notched specimen, where the strain has shear, it does.
 
 *Checked by `C::material_angle_runs_from_x_to_the_rolling_direction`, `C::material_angle_is_positive_from_x_towards_y`, `C::yield_stress_against_angle_counts_from_the_rolling_direction`; against the MATLAB algorithm in `tests/hill_plasticity.rs`.*
@@ -184,7 +201,7 @@ What the solver takes for granted. No test can show that a specimen meets these;
 
 | Assumption | Where | Watch for |
 |---|---|---|
-| Plane stress, everything constant through the thickness | all material models, work | bending, thick sheets, tight notches |
+| Plane stress, everything constant through the thickness | all material models, work | bending without `Uz/` (with it, see [Bending](#bending)), thick sheets, tight notches |
 | Isotropic linear elasticity between Hencky strain and Cauchy stress | all, also with Hill48 and Yld2000-2D | |
 | E and nu known, identified separately from elastic images or unloading | input | an error in E moves Y0 and H (`AGENTS.md`) |
 | Associated flow, isotropic hardening | all | reversed loading (Bauschinger effect) |

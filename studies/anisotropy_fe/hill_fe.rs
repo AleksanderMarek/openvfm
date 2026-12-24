@@ -2,7 +2,7 @@
 //! parameters, pulled at 0, 30, 45, 60 and 90 degrees to the rolling direction. Unlike in
 //! `dc04 -- truth`, strain, stress and force are those of one material in equilibrium.
 //! `scripts/fe/hill_dn.sh` makes the data; expectations and results are in the section
-//! "Hill48 in equilibrium" of `docs/perf-log.md`.
+//! "Hill48 in equilibrium" of `studies/anisotropy_fe/log.md`.
 //!
 //! ```text
 //! cargo run --release --example hill_fe -- check [PULL...]
@@ -15,11 +15,12 @@
 //!   `--method`). GROUP is one pull or several, as `30+45+60`.
 //!
 //! `HILL_DN` is the folder of the data, `data/hill_dn` by default. Starts, bounds and
-//! settings are those of `docs/dc04-protocol.md`.
+//! settings are those of `studies/dc04/protocol.md`.
 
 use std::path::PathBuf;
 use std::time::Instant;
 
+use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::datasets::DisplacementTest;
 use vfm_rust::fast::{
@@ -98,10 +99,12 @@ impl Test {
                 fit: LocalFit::linear(2.65),
                 modes: Modes::All,
                 trim: None,
+                // The sheets are flat.
+                bending: Bending::Keep,
             };
             fitted_fields(&measured, THICKNESS, &options)?
         } else {
-            fitted_fields_at_edges(&measured, THICKNESS, 2.65, Modes::All, None)?
+            fitted_fields_at_edges(&measured, THICKNESS, 2.65, Modes::All, None, Bending::Keep)?
         };
         Ok(Self {
             coords: fields.coords,
@@ -412,6 +415,6 @@ fn main() -> Result<(), Failure> {
             }
             fit(fields, route, &groups)
         }
-        _ => Err("use check or fit; see the top of examples/hill_fe.rs".into()),
+        _ => Err("use check or fit; see the top of studies/anisotropy_fe/hill_fe.rs".into()),
     }
 }

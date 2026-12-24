@@ -72,6 +72,7 @@ fn prepare(
             rows: 1..108,
             cols: 1..206,
         }),
+        ..Default::default()
     };
     let fields = specimen_fields(&test.measured, THICKNESS, &options)?;
     let (coords, deformation) = (fields.coords, fields.deformation);

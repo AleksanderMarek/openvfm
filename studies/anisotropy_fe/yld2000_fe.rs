@@ -1,7 +1,7 @@
 //! Hill48 fitted to FE tests of a material which follows Yld2000-2D, pulled at 0, 30, 45, 60
 //! and 90 degrees to the rolling direction. Do the angles disagree as in the real DC04
 //! tests? Question, definitions, limits and results are in the section "Hill48 fitted to a
-//! Yld2000-2D material" of `docs/perf-log.md`; `scripts/fe/hill_dn.sh` makes the data.
+//! Yld2000-2D material" of `studies/anisotropy_fe/log.md`; `scripts/fe/hill_dn.sh` makes the data.
 //!
 //! ```text
 //! cargo run --release --example yld2000_fe -- check
@@ -20,12 +20,13 @@
 //!   test, `compare` their pattern over the angles beside the real tests ([`REAL`]).
 //!
 //! `YLD2000_DN` is the folder of the data, `data/yld2000_dn` by default. Fits are stored in
-//! `target/yld2000_fe`. Starts, bounds and settings are those of `docs/dc04-protocol.md`.
+//! `target/yld2000_fe`. Starts, bounds and settings are those of `studies/dc04/protocol.md`.
 
 use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use vfm_rust::bending::Bending;
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::constitutive::yld2000::Yld2000;
 use vfm_rust::datasets::DisplacementTest;
@@ -67,8 +68,7 @@ const GROUPS: [&str; 6] = ["0", "30", "45", "60", "90", "30+45+60"];
 const AXES: [f64; 3] = [0.0, 45.0, 90.0];
 
 /// Hill48 fits of the real tests at 30, 45 and 60 degrees: r at 0, 45 and 90 degrees, and
-/// stress in tension at a plastic strain of 0.002. **Provisional**: replace the first by
-/// the final values once issue 42 is merged.
+/// stress in tension at a plastic strain of 0.002. The first has bending removed (issue 42).
 struct Real {
     name: &'static str,
     r: [[f64; 3]; 3],
@@ -77,9 +77,13 @@ struct Real {
 
 const REAL: [Real; 3] = [
     Real {
-        name: "issue 44, provisional: DN-30-1, DN-45-3, DN-60-1, total, first correction of bending",
-        r: [[1.50, 1.10, 0.91], [1.34, 1.12, 1.28], [0.98, 1.02, 1.66]],
-        stress: None,
+        name: "bending removed, order 4: DN-30-1, DN-45-3, DN-60-1, prepared, total",
+        r: [[1.67, 1.02, 1.00], [1.33, 1.08, 1.44], [0.92, 1.02, 1.65]],
+        stress: Some([
+            [202.0, 200.0, 179.0],
+            [191.0, 207.0, 195.0],
+            [187.0, 208.0, 215.0],
+        ]),
     },
     Real {
         name: "perf-log, bending not removed: DN-30-1 and DN-45-3 total, DN-60-1 fixed",
@@ -285,6 +289,8 @@ impl Test {
         let DisplacementTest { measured, force } =
             DisplacementTest::from_folder(&data().join(pull))?;
         let options = FitOptions {
+            // The sheets are flat.
+            bending: Bending::Keep,
             fit: LocalFit::linear(2.65),
             modes: Modes::All,
             trim: None,
@@ -312,7 +318,7 @@ impl Test {
             .with_material_angle(self.angle)
     }
 
-    /// The fields which stay fixed, as in `examples/dc04.rs`: sensitivity fields of the
+    /// The fields which stay fixed, as in `studies/dc04/dc04.rs`: sensitivity fields of the
     /// isotropic material with its axes at 0 degrees, and those of `s22` and `s12` at 45
     /// and -45. Scaled as usual.
     fn symmetric_fields(&self) -> Result<Vec<VirtualGradient>, FastError> {
@@ -957,7 +963,7 @@ fn main() -> Result<(), Failure> {
         Some("regions") => regions(model, fields, route),
         Some("compare") => compare(fields, route),
         _ => Err(
-            "use check, control, fit, regions or compare; see the top of examples/yld2000_fe.rs"
+            "use check, control, fit, regions or compare; see the top of studies/anisotropy_fe/yld2000_fe.rs"
                 .into(),
         ),
     }

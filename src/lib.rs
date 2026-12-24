@@ -4,6 +4,7 @@
 //! The binary entry point is in `main.rs`.
 
 // Shared modules available to all code
+pub mod bending;
 pub mod constitutive;
 pub mod cost_func;
 pub mod datasets;

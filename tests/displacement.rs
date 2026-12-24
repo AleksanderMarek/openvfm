@@ -42,6 +42,7 @@ fn synthetic(downwards: f64, current: impl Fn(f64, f64) -> (f64, f64)) -> Displa
             grid(&|x, y| current(x, y).0 - x),
             grid(&|x, y| current(x, y).1 - y),
         )],
+        uz: None,
     }
 }
 
@@ -84,7 +85,7 @@ fn options(smoothing: Option<Smoothing>, spacing: Spacing) -> GradientOptions {
     GradientOptions {
         smoothing,
         spacing,
-        trim: None,
+        ..Default::default()
     }
 }
 
@@ -515,6 +516,7 @@ fn computed(smoothing: Smoothing, spacing: Spacing) -> DeformationField {
         smoothing: Some(smoothing),
         spacing,
         trim,
+        ..Default::default()
     };
     deformation_gradient(&images().raw, &options).unwrap()
 }
@@ -751,6 +753,7 @@ fn identification_from_displacements_coordinates_force_and_thickness() {
             rows: 1..108,
             cols: 1..206,
         }),
+        ..Default::default()
     };
     let fields = specimen_fields(&images().raw, THICKNESS, &options).unwrap();
     let (coords, deformation) = (fields.coords, fields.deformation);

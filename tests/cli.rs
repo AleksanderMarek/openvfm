@@ -83,6 +83,42 @@ impl Folder {
         }
     }
 
+    /// Bend the sheet about x from the second load step on, which adds to `Uy` of the
+    /// measured face, and write `Uz/`.
+    fn bend(&self, curvature: f64) {
+        fs::create_dir_all(self.0.join("Uz")).unwrap();
+        let read = |name: &str| fs::read_to_string(self.0.join(name)).unwrap();
+        let (y, steps) = (
+            read("Y.csv"),
+            fs::read_dir(self.0.join("Uy")).unwrap().count(),
+        );
+        for t in 0..steps {
+            let k = if t > 0 { curvature } else { 0.0 };
+            let name = format!("Uy/{t}.csv");
+            let (mut along, mut out) = (String::new(), String::new());
+            for (ys, us) in y.lines().zip(read(&name).lines()) {
+                let cells = ys.split(',').zip(us.split(','));
+                let pairs = cells.map(|(y, u)| Some((y.parse().ok()?, u.parse().ok()?)));
+                let bent: Vec<_> = pairs
+                    .map(|p: Option<(f64, f64)>| {
+                        p.map_or((String::new(), String::new()), |(y, u)| {
+                            let face = u - 0.5 * THICKNESS * k * y;
+                            (face.to_string(), (0.5 * k * y * y).to_string())
+                        })
+                    })
+                    .collect();
+                let line = |i: usize| -> String {
+                    let cells = bent.iter().map(|b| if i == 0 { &*b.0 } else { &*b.1 });
+                    cells.collect::<Vec<_>>().join(",") + "\n"
+                };
+                along += &line(0);
+                out += &line(1);
+            }
+            fs::write(self.0.join(name), along).unwrap();
+            fs::write(self.0.join(format!("Uz/{t}.csv")), out).unwrap();
+        }
+    }
+
     fn path(&self) -> &str {
         self.0.to_str().unwrap()
     }
@@ -204,6 +240,49 @@ fn the_linear_method_reports_modes_and_subtracts_unloaded_images() {
 }
 
 #[test]
+fn bending_is_removed_unless_it_is_kept() {
+    let folder = Folder::new("bent");
+    let mut args = vec![folder.path()];
+    args.extend(MATERIAL);
+    // Without Uz/ the option changes nothing, and nothing is said.
+    let numbers = |args: &[&str]| {
+        let text = output(args);
+        let fits = text.lines().filter(|l| l.starts_with("210, 1600"));
+        let words = fits.flat_map(|l| l.split_whitespace().take(7));
+        let words: Vec<String> = words.map(str::to_owned).collect();
+        (words, text)
+    };
+    let (plain, text) = numbers(&args);
+    assert!(!text.contains("bending"), "{text}");
+    for choice in ["keep", "remove", "remove:3"] {
+        args.extend(["--bending", choice]);
+        assert_eq!(numbers(&args).0, plain, "{choice}");
+        args.truncate(7);
+    }
+
+    folder.bend(1e-4);
+    let text = output(&args);
+    assert!(
+        text.contains("bending removed, by a polynomial of order 4 for W: at the surface up to 1"),
+        "{text}"
+    );
+    for method in ["linear", "quadratic", "gaussian"] {
+        args.extend(["--method", method]);
+        if method == "gaussian" {
+            args.extend(["--smoothing", "none"]);
+        }
+        let (y0, h) = fit(&args);
+        assert!((y0 - Y0).abs() < 0.05, "{method}: Y0 {y0}");
+        assert!((h - H).abs() < 2.0, "{method}: H {h}");
+        args.truncate(7);
+    }
+    args.extend(["--bending", "keep"]);
+    assert!(output(&args).contains("bending kept"));
+    let (y0, _) = fit(&args);
+    assert!((y0 - Y0).abs() > 1.0, "Y0 {y0}");
+}
+
+#[test]
 fn bad_input_is_an_error_without_a_panic() {
     let folder = Folder::new("bad");
     let fails = |args: &[&str], expected: &str| {
@@ -235,6 +314,7 @@ fn bad_input_is_an_error_without_a_panic() {
         "a folder needs --thickness",
     );
     fails(&["full_data", "--smoothing", "1"], "is for displacements");
+    fails(&["full_data", "--bending", "keep"], "is for displacements");
     for (args, expected) in [
         (["--smoothing", "0"], "smoothing must be"),
         (["--window", "square"], "unknown window"),
@@ -248,6 +328,8 @@ fn bad_input_is_an_error_without_a_panic() {
         (["--modes", "7"], "number of modes"),
         (["--modes", "auto"], "at least 20 load steps"),
         (["--unloaded", "no_such_folder"], "no_such_folder"),
+        (["--bending", "flat"], "unknown treatment of bending"),
+        (["--bending", "remove:1"], "unknown treatment of bending"),
     ] {
         fails(&with(&args), expected);
     }

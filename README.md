@@ -109,7 +109,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 | `fe_hole_notches`, `fe_hole_notches_exact` | made here with CalculiX, [`scripts/fe/README.md`](scripts/fe/README.md) |
 | `fe_ludwik`, `fe_ludwik_exact` | the same specimen with Ludwik hardening, [`scripts/fe/README.md`](scripts/fe/README.md) |
 | `demonstrator` | made here by `scripts/demonstrator/run.py`, see below |
-| `paper_2017_linear` | made here with CalculiX, command in [`docs/perf-log.md`](docs/perf-log.md) |
+| `paper_2017_linear` | made here with CalculiX, command in [`studies/paper_2017/log.md`](studies/paper_2017/log.md) |
 
 - `cargo run --release -- <dataset>` needs that dataset.
 - `--example view` takes `exact_linear`, `full_data` or `fe_hole_notches_exact`.
@@ -187,7 +187,9 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 | `reference` | the original MATLAB code, its reports, and papers |
 | [`docs/demonstrator.md`](docs/demonstrator.md) | one virtual test from FE to parameters, by `scripts/demonstrator` |
 | [`docs/conventions.md`](docs/conventions.md) | conventions and assumptions: units, axes, shear, frames, angles |
-| [`docs/perf-log.md`](docs/perf-log.md) | every measurement, with the command behind it |
+| [`docs/perf-log.md`](docs/perf-log.md) | speed and accuracy of the solver and its tools, with the command behind each number |
+| [`docs/data-preparation.md`](docs/data-preparation.md) | how to prepare measured data, and why |
+| [`studies/`](studies/README.md) | questions about one material, specimen or paper, answered with the solver |
 | [`docs/literature`](docs/literature/README.md) | notes on papers |
 | [`AGENTS.md`](AGENTS.md) | rules for agents, facts about the data, and decisions on the formulation |
 
