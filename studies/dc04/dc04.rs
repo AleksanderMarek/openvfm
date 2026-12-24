@@ -44,19 +44,21 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ndarray::Array2;
-use vfm_rust::bending::{Bending, Surfaces, THINNING_SIGMA};
 use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
-use vfm_rust::datasets::DisplacementTest;
-use vfm_rust::displacement::{DeformationField, Displacements};
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, HillParams, LmOptions, LudwikParams, Parameters,
     Problem, SensitivityFields, SensitivityOptions, StressHistory, UpdateRule, YieldStresses,
     identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::kinematics::apply_elastic_volume_change;
-use vfm_rust::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_gradient, fitted_gradient_at_edges};
-use vfm_rust::modes::{Modes, ModesFound};
+use vfm_rust::io::datasets::DisplacementTest;
+use vfm_rust::io::loaders::{read_1d_array_from_csv, read_2d_array_from_csv};
+use vfm_rust::reference::kinematics::apply_elastic_volume_change;
+use vfm_rust::strain::bending::{Bending, Surfaces, THINNING_SIGMA};
+use vfm_rust::strain::displacement::{DeformationField, Displacements};
+use vfm_rust::strain::local_fit::{
+    FitOptions, LocalFit, fitted_gradient, fitted_gradient_at_edges,
+};
+use vfm_rust::strain::modes::{Modes, ModesFound};
 use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, TimeSeries, VirtualGradient};
 
 type Failure = Box<dyn std::error::Error>;
@@ -273,7 +275,7 @@ fn read_raw(
 /// Area of the parallelogram between the neighbours of each point, times thickness.
 ///
 /// The grid of these stereo tests is curved: a row leaves its straight line by up to
-/// 0.09 mm, more than `vfm_rust::displacement::cell_areas` accepts. The local fits use
+/// 0.09 mm, more than `vfm_rust::strain::displacement::cell_areas` accepts. The local fits use
 /// the coordinates of each point, so they need no straight grid.
 fn cell_areas(x: &Array2<f64>, y: &Array2<f64>) -> Array2<f64> {
     let (rows, cols) = x.dim();

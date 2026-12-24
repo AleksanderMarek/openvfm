@@ -22,12 +22,12 @@ use std::error::Error;
 use std::path::Path;
 
 use rayon::prelude::*;
-use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, LinearHardeningParams, LmOptions, Problem, SensitivityFields,
     SensitivityKind, SensitivityOptions, UpdateRule, identify_tests,
     identify_tests_with_sensitivity,
 };
+use vfm_rust::io::datasets::{Dataset, Measurements};
 use vfm_rust::models::{Force, Tensor2D, TimeSeries, VirtualGradient};
 use vfm_rust::vfs::mesh::{ElementGradient, Location, Moments, Target, VirtualMesh};
 

@@ -5,9 +5,9 @@ use std::fs;
 use std::path::Path;
 
 use ndarray::{Array2, s};
-use vfm_rust::displacement::{Displacements, Trim};
 use vfm_rust::fast::{Elasticity, LinearHardeningParams};
-use vfm_rust::kinematics::spatial_log_strain;
+use vfm_rust::reference::kinematics::spatial_log_strain;
+use vfm_rust::strain::displacement::{Displacements, Trim};
 use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
 
 use super::Specimen;

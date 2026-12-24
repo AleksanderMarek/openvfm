@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
 use super::{Dataset, DisplacementDataset, Truth};
-use crate::displacement::Trim;
 use crate::fast::{Elasticity, LinearHardeningParams, LudwikParams, Parameters};
-use crate::loaders::LoadError;
+use crate::io::loaders::LoadError;
+use crate::strain::displacement::Trim;
 
 /// The name of the file which describes the data of its folder.
 pub const FOLDER_FILE: &str = "dataset.toml";

@@ -4,14 +4,14 @@
 mod common;
 
 use common::{TempFolder, specimen};
-use vfm_rust::datasets::{
-    Dataset, Datasets, Entry, FOLDER_FILE, Measurements, Truth, stress_errors,
-};
-use vfm_rust::displacement::Trim;
 use vfm_rust::fast::{
     FastVonMises, Fit, LinearHardeningParams, LmOptions, LudwikParams, Problem, StressHistory,
 };
-use vfm_rust::loaders::LoadError;
+use vfm_rust::io::datasets::{
+    Dataset, Datasets, Entry, FOLDER_FILE, Measurements, Truth, stress_errors,
+};
+use vfm_rust::io::loaders::LoadError;
+use vfm_rust::strain::displacement::Trim;
 
 const STARTS: [(f64, f64); 4] = [
     (210.0, 1600.0),

@@ -1,5 +1,5 @@
 //! Filters over the DIC grid, organised for speed: the work behind
-//! [`crate::displacement`] and [`crate::local_fit`].
+//! [`crate::strain::displacement`] and [`crate::strain::local_fit`].
 //!
 //! Gaussian weights are separable, so each filter is a pass over neighbouring rows
 //! and one over neighbouring columns. Points outside the specimen have weight zero

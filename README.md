@@ -190,11 +190,14 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 
 | Path | Contents |
 |---|---|
+| [`docs/architecture.md`](docs/architecture.md) | **map of the program: start here to read the code** |
 | [`datasets.toml`](datasets.toml) | the datasets with known material parameters |
 | `src/fast` | the fast solver |
-| `src/constitutive`, `src/kinematics.rs` | readable reference versions, which the fast ones are tested against |
-| `src/local_fit.rs`, `src/displacement.rs` | from displacements to the deformation gradient |
+| `src/constitutive`, `src/reference` | readable reference versions, which the fast ones are tested against |
+| `src/strain` | from displacements to the deformation gradient |
 | `src/vfs` | virtual fields and the virtual mesh |
+| `src/io` | CSV readers, datasets, results for the map viewer |
+| `src/cli` | the command line |
 | `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
 | `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
 | `reference` | the original MATLAB code, its reports, and papers |

@@ -45,7 +45,7 @@ Modes in time are on in all rows. Noise is the RMS over the components of F in 1
 
 ### Modes in time
 
-`src/modes.rs` keeps the strongest singular vectors in time of F - I, those above sqrt(2) times the median singular value: for linear fits 7 to 11 of 50 with independent noise, 13 to 19 without. Exact data are unchanged by it.
+`src/strain/modes.rs` keeps the strongest singular vectors in time of F - I, those above sqrt(2) times the median singular value: for linear fits 7 to 11 of 50 with independent noise, 13 to 19 without. Exact data are unchanged by it.
 
 - Noise from step to step falls from 65e-6 to 24e-6 at sigma 2.7. Noise of the reference image is the same in all steps and remains: 76e-6 of 94e-6.
 - It helps incremental sensitivity too, unlike averaging neighbouring steps: with a line over sigma = 1 step, incremental H is 1894 on exact displacements (linear fit, sigma 3), against 1612 without and with modes. For uniform and total fields both do equally well.

@@ -1,5 +1,10 @@
 //! Levenberg-Marquardt identification of the parameters of a constitutive model.
 //!
+//! The readable reference, which the program runs only with `--scalar`. Its fast
+//! counterpart is `src/fast/identify.rs`, [`identify_tests`](crate::fast::identify_tests),
+//! with exact derivatives and bounds, and `src/fast/sensitivity.rs` for virtual fields
+//! which are updated. This one keeps its virtual fields.
+//!
 //! E and nu are held fixed. The solver works in normalised parameters
 //! `p_i / |p_i,start|`; the Jacobian is a central difference in that space.
 //!
@@ -15,9 +20,9 @@ use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt, TerminationRe
 use nalgebra::{DMatrix, DVector, Dyn, U1, VecStorage, Vector};
 
 use crate::constitutive::{ConstitutiveModel, IdentifiableModel};
-use crate::cost_func::compute_residuals;
-use crate::kinematics::apply_elastic_volume_change;
 use crate::models::{Coords, Force, StrainInput, Stress, VirtualField};
+use crate::reference::cost_func::compute_residuals;
+use crate::reference::kinematics::apply_elastic_volume_change;
 
 /// Finite-difference step in normalised parameters.
 const FD_STEP: f64 = 1e-4;
@@ -251,7 +256,7 @@ pub struct LevenbergMarquardtOptimizer {
     /// Used as `ftol`, `xtol` and `gtol`.
     pub tolerance: f64,
     /// Multiply stress by the elastic volume change J in the internal work, for
-    /// large deformation (see [`crate::kinematics`]).
+    /// large deformation (see [`crate::reference::kinematics`]).
     pub volume_change: bool,
 }
 

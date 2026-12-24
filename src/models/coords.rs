@@ -4,7 +4,7 @@ use std::path::Path;
 
 use ndarray::Array2;
 
-use crate::loaders::{LoadError, read_2d_array_from_csv};
+use crate::io::loaders::{LoadError, read_2d_array_from_csv};
 
 /// Coords: 2D grid coordinates (X, Y).
 ///

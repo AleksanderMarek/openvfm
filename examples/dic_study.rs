@@ -22,13 +22,13 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use vfm_rust::datasets::Dataset;
-use vfm_rust::displacement::{
+use vfm_rust::fast::{PackedStrain, Problem, SensitivityKind};
+use vfm_rust::io::datasets::Dataset;
+use vfm_rust::models::Coords;
+use vfm_rust::reference::kinematics::spatial_log_strain;
+use vfm_rust::strain::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
-use vfm_rust::fast::{PackedStrain, Problem, SensitivityKind};
-use vfm_rust::kinematics::spatial_log_strain;
-use vfm_rust::models::Coords;
 use vfm_rust::{Force, GradientSeries, TimeSeries, VirtualGradient};
 
 mod study;

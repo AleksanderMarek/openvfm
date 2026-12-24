@@ -14,14 +14,16 @@ use ndarray::Array2;
 use vfm_rust::constitutive::Unloading;
 use vfm_rust::constitutive::hardening::{Hardening, LudwikHardening, SwiftHardening};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Bounds, Elasticity, FastError, FastModel, Fit, HardeningParameters, HillParams,
     LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, SwiftParams, UpdateRule,
     YieldStresses, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::kinematics::{apply_elastic_volume_change, log_strain, spatial_log_strain};
+use vfm_rust::io::datasets::Dataset;
+use vfm_rust::reference::kinematics::{
+    apply_elastic_volume_change, log_strain, spatial_log_strain,
+};
 use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
