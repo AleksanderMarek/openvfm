@@ -1,7 +1,8 @@
 """Without CalculiX: displacements are given by formulas."""
 
 import numpy as np
-from convergence import curve_change, outline_points, parts, to_outline
+from boundary import outline_points, to_outline
+from convergence import curve_change, parts
 from fe import Located
 from mesh import Cut, Sheet, mesh
 from specimen import polar

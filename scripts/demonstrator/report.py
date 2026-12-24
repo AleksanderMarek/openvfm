@@ -17,8 +17,10 @@ from checks import (
     read_series,
     reconstruct,
     section_forces,
+    strain_of_meshes,
     yield_stress,
 )
+from fe import Mesh
 from scipy.ndimage import binary_erosion
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +31,7 @@ DISPLACEMENTS = "Ux", "Uy", "Uz"
 FIELDS = "uniform", "total"
 LOWEST = 1e-3  # plastic strain at which flow curves are first compared
 AWAY = 8  # points, three times the default width of the fit
+NEAR = 1.0  # mm from the outline, where strain of the two meshes is judged apart
 SUBSET = 21  # pixels, of DIC
 NEEDED = 0.6  # of a subset on the specimen, PARTIAL_SUBSET in scripts/dic/stereo.py
 
@@ -143,6 +146,36 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
     n["fe_meshes_last"] = float(100 * (coarse[-1] / force[-1] - 1))
     strip = {k: np.array(v) for k, v in _json(out / "fe/strip/strip.json").items()}
     n["fe_strip"] = float(100 * np.abs(strip["calculix"] / strip["hand"] - 1).max())
+    mesh = dict(np.load(out / "fe/work/mesh.npz"))
+    other = np.array(
+        [
+            read_grid(out / f"fe/coarse_exact/strain/{name}/{len(force) - 1}.csv")
+            for name in TENSOR
+        ]
+    )
+    meshes = n["fe_strain"] = strain_of_meshes(
+        x, y, strain[-1], other, Mesh(**mesh), NEAR
+    )
+    n["table_fe_strain"] = table(
+        ["Region", "Points", "Strain 22, RMS", "Largest", "11, RMS", "12, RMS"],
+        [
+            [title, str(meshes[name]["points"])]
+            + [
+                f"{1e6 * v:.0f}"
+                for v in (
+                    meshes[name]["rms"][1],
+                    meshes[name]["max"][1],
+                    meshes[name]["rms"][0],
+                    meshes[name]["rms"][2],
+                )
+            ]
+            for name, title in (
+                ("inside", "Inside"),
+                ("near", f"Within {NEAR:g} mm of the outline"),
+                ("all", "All points"),
+            )
+        ],
+    )
     stress = read_series(exact / "stress", TENSOR)
     heights, sections = section_forces(s, x, y, f_exact[-1], stress[-1])
     n["fe_sections"] = float(100 * np.abs(sections / force[-1] - 1).max())
@@ -150,10 +183,12 @@ def evaluate(s: dict, out: Path) -> tuple[dict, dict]:
     d |= {
         "x": x, "y": y, "force": force, "coarse": coarse, "strip": strip,
         "pull": np.array(model["pull"]), "sections": (heights, sections),
-        "mesh": dict(np.load(out / "fe/work/mesh.npz")), "strain": strain,
+        "mesh": mesh, "strain": strain,
     }  # fmt: skip
     judge("FE: plain strip against hand calculation, force", n["fe_strip"], limits["fe_strip"], "%", 3)  # fmt: skip
     judge("FE: force of the two meshes", n["fe_meshes"], limits["fe_meshes"], "%", 3)
+    for name, where in (("inside", "inside"), ("near", "near the outline")):
+        judge(f"FE: strain 22 of the two meshes, {where}, last step, RMS", 1e6 * meshes[name]["rms"][1], 1e6 * limits[f"fe_strain_{name}"], "x 1e-6", 0)  # fmt: skip
     judge("FE: force through every section against the reaction", n["fe_sections"], limits["fe_sections"], "%", 2)  # fmt: skip
 
     # Strains reached, from our own stress update at the true parameters.
