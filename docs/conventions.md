@@ -161,6 +161,7 @@ The pull is along y, so the angle between pull and rolling direction is **90 deg
 
 - `Yld2000::yield_stress_ratio` and `lankford` take the other angle, from the rolling direction to the pull, as sheet metal tables do.
 - **Check the meaning of specimen names.** "DN-30" in the 2020 paper is an "angle to the RD". If that is the angle of the pull, DN-30 needs material angle 60 and DN-60 needs 30. For DN-45 it makes no difference.
+- **DN names give the angle between pull and rolling direction** (confirmed by the user): DN-30 has material angle 60, DN-60 has 30, DN-45 has 45, the same number as the angle in the user's Abaqus models. To which side the rolling direction leans in the DC04 images is not known for certain. All specimens were probably speckled on the numbered face, so it should be the same for all tests of one angle; turning a specimen upside down does not change it.
 - A mirrored grid turns 30 into -30. In plain tension along y that changes nothing; in a notched specimen, where the strain has shear, it does.
 
 *Checked by `C::material_angle_runs_from_x_to_the_rolling_direction`, `C::material_angle_is_positive_from_x_towards_y`, `C::yield_stress_against_angle_counts_from_the_rolling_direction`; against the MATLAB algorithm in `tests/hill_plasticity.rs`.*
