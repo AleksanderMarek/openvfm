@@ -7,6 +7,7 @@
 //! cargo run --release --example load_steps -- steps CASE [FIELDS...]
 //! cargo run --release --example load_steps -- parts CASE [FIELDS...]
 //! cargo run --release --example load_steps -- noise CASE [FIELDS...]
+//! cargo run --release --example load_steps -- bias demo|hole [FIELDS...]
 //! cargo run --release --example load_steps -- rule
 //! ```
 //!
@@ -16,6 +17,8 @@
 //!   three by default.
 //! - `steps` fits tests with fewer steps and splits their error; `parts` leaves steps out
 //!   near yield or after it; `noise` does the first with measured displacements.
+//! - `bias` separates noise from smoothing: noisy displacements against exact ones, both
+//!   through the local fit and with the same steps.
 //! - `rule` sets the thresholds of the candidates and judges them, from the rows which
 //!   `steps` and `noise` store in `target/load_steps`.
 //!
@@ -981,12 +984,56 @@ fn parts<M: Law>(set: &str, tests: &[Test], truth: M, fields: Fields) -> Result<
     Ok(())
 }
 
+/// What noise changes at every number of steps: noisy against exact displacements, both
+/// through the local fit. The error of smoothing is in both.
+fn bias(short: &str, fields: &[Fields]) -> Result<(), Failure> {
+    let truth = if short == "demo" { DEMO } else { HOLE };
+    let clean = [Test::measured(&format!("load_steps/{short}"), 0.0)?];
+    let noisy = (1..=3)
+        .map(|seed| {
+            Ok([Test::measured(
+                &format!("load_steps/{short}_noise{seed}"),
+                0.0,
+            )?])
+        })
+        .collect::<Result<Vec<_>, Failure>>()?;
+    let (all, top) = (clean[0].len(), top(&clean, truth)?);
+    for &fields in fields {
+        println!(
+            "\n### {short}, {}\n\n| Steps | N | Exact displacements from the truth, % | Noisy from exact, seeds 1, 2, 3, % | Noisy from the truth, % |\n|---|---|---|---|---|",
+            fields.name()
+        );
+        let whole = ("all".to_string(), (0..all).collect());
+        for (label, steps) in std::iter::once(whole).chain(thinnings(all)) {
+            let fit = |tests: &[Test]| {
+                identify(&all_kept(tests, &steps), fields, &LudwikParams::starts())
+            };
+            let exact = fit(&clean)?.params;
+            let (mut from_exact, mut from_truth) = (Vec::new(), Vec::new());
+            for test in &noisy {
+                let found = fit(test)?.params;
+                from_exact.push(found.difference(&exact, top)?[0]);
+                from_truth.push(found.difference(&truth, top)?[0]);
+            }
+            println!(
+                "| {label} | {} | {:.3} | {} | {} |",
+                steps.len(),
+                exact.difference(&truth, top)?[0],
+                numbers(&from_exact),
+                numbers(&from_truth)
+            );
+        }
+    }
+    Ok(())
+}
+
 /// What to do with the tests of a case.
 #[derive(Clone, Copy, PartialEq)]
 enum Task {
     Steps,
     Parts,
     Noise,
+    Bias,
 }
 
 fn run<M: Law>(
@@ -1000,6 +1047,7 @@ fn run<M: Law>(
         match task {
             Task::Parts => parts(set, tests, truth, fields)?,
             Task::Steps => study(set, tests, truth, fields, &schedules(tests[0].len()))?,
+            Task::Bias => unreachable!("has its own data"),
             Task::Noise => study(set, tests, truth, fields, &thinnings(tests[0].len()))?,
         }
     }
@@ -1201,9 +1249,11 @@ fn main() -> Result<(), Failure> {
         Some("parts") => Task::Parts,
         Some("noise") => Task::Noise,
         Some("rule") => return rule(),
+        Some("bias") => Task::Bias,
         _ => {
             return Err(
-                "use steps, parts, noise or rule; see the top of examples/load_steps.rs".into(),
+                "use steps, parts, noise, bias or rule; see the top of examples/load_steps.rs"
+                    .into(),
             );
         }
     };
@@ -1215,6 +1265,12 @@ fn main() -> Result<(), Failure> {
     }
     if fields.is_empty() {
         fields = Fields::ALL.to_vec();
+    }
+    if task == Task::Bias {
+        return match name.as_str() {
+            "demo" | "hole" => bias(name, &fields),
+            other => Err(format!("no exact displacements for {other}").into()),
+        };
     }
     case(task, name, &fields)
 }
