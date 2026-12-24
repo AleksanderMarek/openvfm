@@ -1,6 +1,6 @@
 # Is the FE model of a specimen with tight notches fine enough?
 
-> **Yes, for identification.** Another mesh size, element or number of increments moves the flow curve by at most 0.09%, while the default fit from exact displacements to strain is wrong by 2.98 / 2.84% (uniform / total) on this specimen. See [Conclusion](#conclusion).
+> **Yes, for identification.** Another mesh size, element or number of increments moves the flow curve by at most 0.09% (0.11% together with a new mesh), while the default fit from exact displacements to strain is wrong by 2.98 / 2.84% (uniform / total) on this specimen. See [Conclusion](#conclusion).
 >
 > **The limit of 0.05 below no longer applies.** An agent proposed it; the user dropped it on 2026-12-24, after the first six runs had missed it: limits on recovered parameters make sense only in smoke tests with F directly from FE. The protocol and the verdicts of the first table are kept as history.
 
@@ -119,7 +119,7 @@ Flow curve, %, uniform / total, hole and tight notches:
 | Error from exact displacements, default fit | 2.98 / 2.84 |
 | Error from noisy images, default fit, worst seed | 2.50 / 1.78 |
 
-The last three are from [`free-edges.md`](free-edges.md), other runs with the same standard sizes.
+The last three are from [`free-edges.md`](free-edges.md), earlier runs on the same specimen.
 
 **Shown**
 
