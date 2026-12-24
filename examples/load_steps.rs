@@ -65,8 +65,8 @@ const fn ludwik(y0: f64, k: f64, n: f64) -> LudwikParams {
 }
 
 trait Law: Parameters {
-    /// Starts and bounds are those of the command line, `dc04-protocol.md` and
-    /// `examples/yld2000_fe.rs`.
+    /// Starts and bounds are those of the command line, `studies/dc04/protocol.md`
+    /// and `studies/anisotropy_fe/yld2000_fe.rs`.
     fn starts() -> Vec<Self>;
     fn bounds() -> Bounds<Self>;
     fn y0(&self) -> f64;
@@ -129,7 +129,7 @@ fn tension_difference(a: (LudwikParams, ByAngle), b: (LudwikParams, ByAngle)) ->
     worst
 }
 
-/// As in `dc04`.
+/// As in `studies/dc04/dc04.rs`.
 struct Random(u64);
 
 impl Random {
@@ -182,7 +182,7 @@ impl Law for Hill {
     }
 }
 
-/// Dogbone and bulge tests of DC04, as in `examples/yld2000_fe.rs`.
+/// Dogbone and bulge tests of DC04, as in `studies/anisotropy_fe/yld2000_fe.rs`.
 const YLD2000: Yld2000Params<LudwikParams> = Yld2000Params {
     hardening: ludwik(164.0, 459.0, 0.43),
     alphas: [1.071, 1.000, 0.774, 0.899, 0.923, 0.880, 0.975, 1.010],
