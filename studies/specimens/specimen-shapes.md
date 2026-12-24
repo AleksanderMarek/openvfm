@@ -1,23 +1,23 @@
-# Four specimens for FE: outlines, regions, meshes
+# Specimens for FE: outlines, regions, meshes
 
-2026-12-24, issue #46. Geometry only: the long FE runs wait for a look at these drawings. Why these four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
+2026-12-24, issue #46. The user approved the first four drawings on 2026-12-24. **The compliant specimen was added later (issue #54) and still waits for approval**; the perforated cross has its CAD values since. Runs: [log.md](log.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
 
 ![All shapes at one scale](figures/overview.png)
 
-| | Spline notch | D | Hourglass | Perforated cross | *Deep-notched* |
-|---|---|---|---|---|---|
-| Source | [Zhang 2022](https://doi.org/10.1016/j.ijsolstr.2022.111543), Fig. 3a | [Jones 2024](https://doi.org/10.1038/s41597-024-03949-y), [data, CC0](https://doi.org/10.25452/figshare.plus.25483534) | [Nishiwaki 2025](https://doi.org/10.1088/1742-6596/3104/1/012032), Fig. 2 | [Maček 2020](https://doi.org/10.3390/met10040542), Fig. 2 | 2020 paper |
-| Certainty | points printed, curve between them assumed: 0.07 mm mean, 0.2 mm at 95% | coordinates published | main dimensions printed, rest measured: 0.05 mm | same; fillets 0.1 mm | printed |
-| Model, mm (width x between held ends) | 30 x 138 | 82.6 x 110.1 | 40 x 70 | 30 x 70 | 45 x 75 |
-| Smallest radius, mm | 1.4 (tongue), 1.6 (lobes) | 2.54 | 1.0 (outer hole corners), 2, 3 | 0.41 (large hole), 0.55, 1 | 11 |
-| Thickness in the source, mm | 1.2 | 1.5 | 1.0 | 0.68 | 1.5 |
-| Region, mm; pitch | 22 x 30; 0.12 | 82.6 x 100; 0.41 | 40 x 30; 0.16 | 30 x 26; 0.13 | 31.8 x 17.6; 0.14 |
-| Points | 37242 | 25701 | 27112 | 37360 | 23106 |
-| Share within 1.3 mm of an edge | 22% | 11% | 32% | 32% | 12% |
-| Elements (CPS8R) | 13016 | 6862 | 9452 | 13568 | 5918 |
-| Element sides in 90° of the smallest radius | 13 | 13 | 13 | 8 | 58 |
-| Smallest scaled Jacobian | 0.39 | 0.47 | 0.61 | 0.44 | 0.50 |
-| Pull proposed, mm | 1.1 | 5.0 | 2.0 | 1.6 | 1.5 |
+| | Spline notch | D | Hourglass | Perforated cross | Compliant | *Deep-notched* |
+|---|---|---|---|---|---|---|
+| Source | [Zhang 2022](https://doi.org/10.1016/j.ijsolstr.2022.111543), Fig. 3a | [Jones 2024](https://doi.org/10.1038/s41597-024-03949-y), [data, CC0](https://doi.org/10.25452/figshare.plus.25483534) | [Nishiwaki 2025](https://doi.org/10.1088/1742-6596/3104/1/012032), Fig. 2 | [Maček 2020](https://doi.org/10.3390/met10040542), Fig. 2 | [Barroqueiro 2020](https://doi.org/10.1016/j.ijmecsci.2020.105764), Fig. 11, scaled by 0.45 | 2020 paper |
+| Certainty | points printed, curve between them assumed: 0.07 mm mean, 0.2 mm at 95% | coordinates published | main dimensions printed, rest measured: 0.05 mm | CAD of the authors | CAD of the user | printed |
+| Model, mm (width x between held ends) | 30 x 138 | 82.6 x 110.1 | 40 x 70 | 30 x 70 | 65.7 x 140 | 45 x 75 |
+| Smallest radius, mm | 1.4 (tongue), 1.6 (lobes) | 2.54 | 1.0 (outer hole corners), 2, 3 | 0.5 (corners of the holes), 1 | 0.9 (slanted slots), 2.25, 2.7 | 11 |
+| Thickness in the source, mm | 1.2 | 1.5 | 1.0 | 0.68 | at least 4 at full size, so 1.8 here, against buckling | 1.5 |
+| Region, mm; pitch | 22 x 30; 0.12 | 82.6 x 100; 0.41 | 40 x 30; 0.16 | 30 x 26; 0.13 | 65.7 x 76; 0.32 | 31.8 x 17.6; 0.14 |
+| Points | 37242 | 25701 | 27112 | 37296 | 32169 | 23106 |
+| Share within 1.3 mm of an edge | 22% | 11% | 32% | 32% | 22% | 12% |
+| Elements (CPS8R) | 13016 | 6904 | 9452 | 13384 | 14300 | 5918 |
+| Element sides in 90° of the smallest radius | 13 | 13 | 13 | 8 | 13 | 58 |
+| Smallest scaled Jacobian | 0.39 | 0.60 | 0.61 | 0.53 | 0.58 | 0.50 |
+| Pull proposed, mm | 1.1 | 5.0 | 2.0 | 1.6 | 3.0 | 1.5 |
 
 The pitch is 9 pixels of a 2448 x 2048 camera whose picture the region fills to 90%. So the D gets three times the pitch of the others, and its thin arm is only 12 points wide.
 
@@ -57,15 +57,29 @@ The pitch is 9 pixels of a 2448 x 2048 camera whose picture the region fills to 
 
 ![Perforated cross](figures/perforated-cross.png)
 
-- Printed: the main dimensions, R1, R3.5 and R8. The curved holes are arcs fitted to the drawing.
-- **Assumed**: held at the ends of the drawing, 70 mm apart. The source says only that the clamped part is that of a standard tensile specimen. The large holes end 7 mm from there, so the grips matter; ask or test before a real one is cut.
+- From the CAD of the authors (quarter model, January 2020), which is not in this repository; the coordinates are in issue #54. The outline measured in the figure before was at most 0.087 mm off, 0.016 mm on average.
+- Smallest radius 0.5 mm, not 0.41 as measured; the tip of the small hole is R1, not 0.85; an arc of R60 joins R8 and R1.
+- **Assumed**: held at the ends of the drawing, 70 mm apart. The CAD ends there too, and the source says only that the clamped part is that of a standard tensile specimen. The large holes end 7 mm from there, so the grips matter; ask or test before a real one is cut.
 - The region ends below the large holes. Its rows are whole sections: four branches, the small holes, both outer bridges.
+
+## Compliant
+
+![Compliant](figures/compliant.png)
+
+- Topology-optimised, from the user's CAD: the shape of the paper at a scale of 0.45 with longer grips. Coordinates in issue #54. Five holes: one in the middle, four slanted slots.
+- **Assumed**: held at the ends, 140 mm apart, so the grips deform freely. The pin holes (12 mm wide, 58 mm from the middle) are left out, as in the user's Abaqus model.
+- The region ends 1.7 mm beyond the tips of the slanted slots; its rows are whole sections.
+- **Pull**: 3.0 mm gives a largest strain of 20% in the user's Abaqus run with linear hardening. Not checked with Yld2000-2D.
+- **To look at**: the grips are 22.5 mm wide, less than the 33.9 mm of material in the narrowest row of the region, so they may yield too.
+- Buckling: the source needs 1.8 mm at this scale, for titanium; our sheet has 1.5 mm. Plane stress FE does not show it.
 
 ## Whole sections and areas
 
 Virtual work needs all material in every row. Each region spans the full width, and every piece of every row has points (exception above). Cells at an edge now count with the part inside the outline; a cell with its centre outside gives its part to the nearest point.
 
 ## Short check in CalculiX
+
+Made with the outline of the perforated cross measured in the figure, and without the compliant specimen.
 
 Von Mises with Ludwik hardening, coarse meshes (2200 to 5000 elements), 15 steps, ends held along x too. It shows balance and where strain begins, not accuracy.
 
@@ -87,4 +101,4 @@ Von Mises with Ludwik hardening, coarse meshes (2200 to 5000 elements), 15 steps
 
 ## Not done
 
-Long runs with Yld2000-2D, solids for the tight radii, buckling, images. `umat_yld2000.f` has not been run on these shapes.
+Long runs with Yld2000-2D (state in [log.md](log.md)), solids for the tight radii, buckling, images.

@@ -32,7 +32,13 @@ needs_ccx = pytest.mark.skipif(
     not (os.environ.get("CCX") or shutil.which("ccx")),
     reason="CalculiX is not installed",
 )
-FULL_SIZE = ["spline-notch", "d-specimen", "hourglass", "perforated-cross"]
+FULL_SIZE = [
+    "spline-notch",
+    "d-specimen",
+    "hourglass",
+    "perforated-cross",
+    "compliant",
+]
 
 
 # Outer edge, then hole.
@@ -188,7 +194,9 @@ def test_deep_notched_as_an_outline_is_the_sheet():
 def test_shapes(name):
     shape = OUTLINES[name]
     outline = Outline.read(json.loads(json.dumps(shape.sheet.record())))
-    model = mesh(outline, 2 * shape.size, 2 * shape.size_at_cuts)
+    # Coarse, but gmsh gives `compliant` two flat elements then.
+    coarse = 1 if name == "compliant" else 2
+    model = mesh(outline, coarse * shape.size, coarse * shape.size_at_cuts)
     assert quality(model).min() > 0.25
     exact = area_of(outline.outer.polygon(0.01))
     exact -= sum(area_of(hole.polygon(0.01)) for hole in outline.holes)
@@ -256,13 +264,36 @@ def test_d_specimen_goes_through_the_published_coordinates():
             assert distance < 6e-3, p + (D_CENTRE, 77.47)
 
 
+@pytest.mark.parametrize("name", ["perforated-cross", "compliant"])
+def test_outlines_from_cad(name):
+    """Parts meet without corners, which a wrong digit would make, and both axes are axes of
+    symmetry."""
+    outline = OUTLINES[name].sheet
+    (x0, y0), (x1, y1) = outline.limits()
+    size = {"perforated-cross": (30, 70), "compliant": (65.7, 140)}[name]
+    assert np.allclose((x1 - x0, y1 - y0), size, atol=1e-3)
+    assert len(outline.holes) == {"perforated-cross": 6, "compliant": 5}[name]
+    for loop in outline.loops():
+        curves = loop.curves(0.002)
+        for one, two in zip(curves, [*curves[1:], curves[0]]):
+            if np.allclose(np.abs(two[0]), (x1 if name != "compliant" else 11.25, y1)):
+                continue  # corners of the held ends
+            a, b = one[-1] - one[-2], two[1] - two[0]
+            turn = np.arctan2(a[0] * b[1] - a[1] * b[0], a @ b)
+            assert abs(np.degrees(turn)) < 1.5, two[0]
+    for y in np.linspace(0.013, y1 - 0.01, 200):
+        row = outline.intervals(y)
+        assert np.allclose(row, -row[::-1, ::-1], atol=1e-6)
+        assert np.allclose(row, outline.intervals(-y), atol=1e-6)
+
+
 def test_printed_dimensions():
     """Those which the construction does not take as input."""
     cross = OUTLINES["perforated-cross"].sheet
     large, small, slot = (hole.polygon(0.01) for hole in cross.holes[:3])
     assert np.isclose(large[:, 0].max(), 6.7, atol=0.05)
     assert np.isclose(small[:, 0].max(), 4.3, atol=0.05)
-    assert np.allclose([large[:, 1].max(), small[:, 1].min()], [28.1, 7.4], atol=1e-3)
+    assert np.allclose([large[:, 1].max(), small[:, 1].min()], [28.1, 7.4], atol=0.04)
     assert np.allclose(np.ptp(slot, 0), [8, 3], atol=1e-3)
     glass = OUTLINES["hourglass"].sheet
     assert np.isclose(np.diff(glass.intervals(0.0)).sum(), 18.28, atol=0.01)
