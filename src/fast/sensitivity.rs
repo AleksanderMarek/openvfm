@@ -220,7 +220,7 @@ impl<M: Material, const NSTRESS: usize, const TREAT: bool> SimdTask
         let large = !self.stretch.is_empty();
         let mut maps = [[[0.0; BLOCK]; NG]; NSTRESS];
         let blocks = self.strain.chunks_exact(block_len);
-        for (b, (strain, area)) in blocks.zip(self.area.chunks_exact(BLOCK)).enumerate() {
+        for (b, (strain, area)) in blocks.zip(self.area.as_chunks::<BLOCK>().0).enumerate() {
             for (material, out) in self
                 .materials
                 .into_iter()

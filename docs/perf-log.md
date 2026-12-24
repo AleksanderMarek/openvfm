@@ -2111,6 +2111,8 @@ A decides whether the wrong criterion *can* explain the real disagreement; B and
 
 ### Result
 
+**Update, 2026-12-24, with bending removed from the real tests (issue 42).** By the rule set before the fits, **statement A is now mixed**, no longer "for": total fields still give the real pattern (size 0.83, cosine 0.97; 0.71 to 0.72 and 0.96 with noisy stereo DIC), but fixed fields miss the limit of 0.5 in size (0.48, cosine 0.97), and different answers from the two kinds of fields count as mixed. The direction of the effect is the same everywhere; its size is short of the real one, most of all with fixed fields. The r-values with total fields agree within 0.14. Real fits with fixed fields and bending removed would be the fair partner of the fixed fields here; their r-values are not recorded. The summary below was written with the provisional values.
+
 **In short**
 
 - **Yes, a material like this gives the real disagreement.** Hill48 fitted to FE tests of the dogbone and bulge material gives r-values which depend on the angle of pull as in the real tests: r0(60) - r0(30) is -0.54 against -0.52, r90(60) - r90(30) +0.67 against +0.75. Pattern: size 0.91, cosine 0.98 (total fields, statement A "for"). All nine r-values agree within 0.11, although no notched test was used to make the material. The real numbers are **provisional** until issue 42 is merged.
@@ -2201,7 +2203,8 @@ Inside and outside the stress states of each test (definitions above):
 |---|---|---|---|---|---|
 | **FE, total** | 1.53, 1.02, 0.99 | 1.23, 1.09, 1.31 | 0.99, 1.04, 1.66 | | |
 | FE, fixed | 1.41, 1.04, 1.15 | 1.27, 1.05, 1.36 | 1.11, 1.05, 1.55 | | |
-| **Real, issue 44, total, provisional** | 1.50, 1.10, 0.91 | 1.34, 1.12, 1.28 | 0.98, 1.02, 1.66 | total 0.91, 0.98; fixed 0.53, 0.98 | for; for |
+| **Real, bending removed (order 4), prepared, total: DN-30-1, DN-45-3, DN-60-1** | 1.67, 1.02, 1.00 | 1.33, 1.08, 1.44 | 0.92, 1.02, 1.65 | total 0.83, 0.97; fixed 0.48, 0.97 | for; **mixed** |
+| Real, issue 44, total, provisional, replaced by the row above | 1.50, 1.10, 0.91 | 1.34, 1.12, 1.28 | 0.98, 1.02, 1.66 | total 0.91, 0.98; fixed 0.53, 0.98 | for; for |
 | Real, prepared, bending not removed (DN-60-1 fixed, as total fields fail) | 1.54, 1.08, 0.91 | 1.35, 1.11, 1.33 | 1.22, 0.98, 1.60 | total 1.05, 0.95; fixed 0.61, 0.95 | for; for |
 | Real, raw, all sound tests of an angle, fixed, bending not removed | 1.52, 1.35, 0.71 | 1.45, 1.06, 1.49 | 1.20, 1.02, 1.73 | total 0.60, 0.82; fixed 0.37, 0.86 | for; mixed |
 
@@ -2209,9 +2212,10 @@ Inside and outside the stress states of each test (definitions above):
 |---|---|---|---|---|---|
 | FE, total | 201.0, 199.5, 181.2 | 193.8, 204.1, 196.5 | 179.6, 200.1, 202.5 | -21 | +21 |
 | FE, fixed | 194.4, 200.5, 185.2 | 188.5, 202.8, 191.6 | 182.3, 200.6, 197.0 | -12 | +12 |
-| Real, prepared, as above | 206, 196, 181 | 194, 205, 194 | 189, 214, 200 | -17 | +19 |
+| Real, bending removed, total | 202, 200, 179 | 191, 207, 195 | 187, 208, 215 | -15 | +36 |
+| Real, prepared, bending not removed | 206, 196, 181 | 194, 205, 194 | 189, 214, 200 | -17 | +19 |
 
-- The pattern of the stress agrees less well: size 0.78, cosine 0.79 for total fields. The real 60 is 14 MPa higher at 45 degrees. Stresses with bending removed were not available.
+- The pattern of the stress agrees less well: size 0.78, cosine 0.79 for total fields. The real 60 is 14 MPa higher at 45 degrees. With bending removed: size 0.67, cosine 0.86 for total fields, 0.38 and 0.89 for fixed ones.
 - The last row of the first table was added after the results, to compare fixed fields with fixed fields. It weakens the answer for them.
 - **Seen afterwards, not planned.** (1) The real fit of 30+45+60 has r = 1.16, 1.17, 1.27 (prepared); here it is 1.16, 1.14, 1.26. So Hill48 on notched tests gives r near 1.2 even though the material has 1.9, 1.35 and 2.05: the r-values which "no sound notched fit gives" are no contradiction. (2) The equibiaxial stress is 5 to 7% low from 45 and from 30+45+60; the real notched fits are 6 to 8% low in the bulge test.
 - **The force does not reveal the wrong criterion**: it is matched within 0.15 to 0.3% by one Hill48 set, a tenth of the 1.6 to 2.4% left in the real tests. That part comes from something else.
@@ -2240,7 +2244,7 @@ Default local fit, total fields; 8 of 8 starts at one minimum in all Hill48 fits
 
 ### Commands
 
-To repeat the comparison when issue 42 is merged, replace the first entry of `REAL` in `examples/yld2000_fe.rs` and run `compare`; fits are stored.
+The real values are in `REAL` of `examples/yld2000_fe.rs`; `compare` uses the stored fits.
 
 ```sh
 cp -r $HOME/.local/share/vfm-fe/umat_hill $HOME/.local/share/vfm-fe/umat_yld2000
@@ -2497,3 +2501,45 @@ cargo run --release --example dc04 -- fit prepared+4 fixed DN-45-3
 cargo run --release --example dc04 -- bending prepared             # table of stored fits
 cargo run --release -- stereo_noise1 --thickness 1.5 --youngs-modulus 200500 --poisson-ratio 0.3 --bending keep
 ```
+
+## Rust 1.100.1 in place of 1.91.1, 2026-12-24
+
+Issue 35. Both toolchains built into their own target folders and run in alternation on an otherwise idle machine, the order reversed in every second round: `vfm_rust <dataset> --fields <uniform|total> --threads <1|8>`, default formulation. A time below is the sum over the three starting points of the minimum (of the median) of one run; the minimum is over rounds, the median is that of the rounds. All in ms.
+
+```sh
+CARGO_TARGET_DIR=<old> cargo +1.91.1 build --release
+CARGO_TARGET_DIR=<new> cargo +1.100.1 build --release
+<old or new>/release/vfm_rust full_data --fields total --threads 1 --repeats 20
+```
+
+The compiler alone (same source and `Cargo.lock`, 6 rounds of 20 repeats), minimum / median:
+
+| Dataset, fields | Threads | 1.91.1 | 1.100.1 |
+|---|---|---|---|
+| `exact_linear`, uniform | 1 | 58.2 / 68.8 | 58.9 / 68.4 |
+| `exact_linear`, uniform | 8 | 14.3 / 16.3 | 14.3 / 16.4 |
+| `exact_linear`, total | 1 | 275.8 / 327.3 | 281.1 / 330.6 |
+| `exact_linear`, total | 8 | 88.6 / 98.0 | 91.0 / 97.2 |
+| `full_data`, uniform | 1 | 91.0 / 106.5 | 90.1 / 106.2 |
+| `full_data`, uniform | 8 | 22.9 / 28.2 | 22.1 / 27.8 |
+| `full_data`, total | 1 | 483.5 / 492.6 | 500.5 / 512.1 |
+| `full_data`, total | 8 | 155.5 / 198.0 | 159.3 / 199.1 |
+
+After the lint fixes and `cargo update` (5 rounds of 10 repeats), with the spread of the minimum over the rounds and the median over rounds of new / old within a round:
+
+| Dataset, fields | Threads | Before: 1.91.1 | After: 1.100.1 | New / old in a round |
+|---|---|---|---|---|
+| `exact_linear`, uniform | 1 | 57.7 to 63.5 | 58.4 to 62.4 | +1.2% |
+| `exact_linear`, uniform | 8 | 15.6 to 16.4 | 15.1 to 16.4 | -1.5% |
+| `exact_linear`, total | 1 | 276.0 to 295.7 | 282.5 to 300.0 | +0.3% |
+| `exact_linear`, total | 8 | 92.7 to 96.9 | 93.9 to 97.8 | +0.9% |
+| `full_data`, uniform | 1 | 89.5 to 95.8 | 90.6 to 95.1 | +1.2% |
+| `full_data`, uniform | 8 | 23.6 to 26.7 | 23.1 to 24.2 | -3.0% |
+| `full_data`, total | 1 | 482.4 to 522.7 | 508.0 to 531.4 | +3.4% |
+| `full_data`, total | 8 | 162.2 to 189.0 | 161.9 to 196.5 | +2.1% |
+
+- **One case is slower: total fields on `full_data` on 1 thread, by 3.4%** (in all 6 rounds of the first comparison and all 5 of the second). On 8 threads the difference is inside the spread, and so is everything else.
+- It is the compiler: the first table has one source and one set of packages. By parts (a temporary copy of `bench_fast`, 1 thread, 3 rounds, minimum), only the update of the sensitivity fields in large deformation differs, 27.6 with 1.91.1 and 28.6 with 1.100.1; stress, evaluation, virtual mesh and the small-strain update are equal. That is less than the whole difference, about 3 ms per update in the identification. Why the new code is slower is not known: `perf` is not permitted on this machine.
+- **Results.** The compiler changes nothing: every value in `fits.csv` is the same to the last bit, and the lint fixes (`as_chunks`, `step_by`, `chunks`) change nothing either. nalgebra 0.34.2 changes the last digits with sensitivity fields: at most 2e-11 in Y0, 1e-10 in H and 1.5e-7 in SSR, relative. Uniform fields are the same to the last bit, and the printed values and the regression values of `AGENTS.md` are unchanged.
+- **Packages.** `csv` was not used and is removed. Updated: nalgebra 0.34.1 to 0.34.2, matrixmultiply 0.3.10 to 0.3.11, libm 0.2.15 to 0.2.16, and autocfg, bytemuck, cfg-if, num-bigint, num-integer, proc-macro2, quote, semver, syn, typenum, unicode-ident. ndarray stays at 0.15 and nalgebra at 0.34.
+- 194 tests pass with each toolchain (7 ignored, of which the two comparisons with the scalar reference on whole datasets were run and pass with 1.100.1). The minimum stays 1.89; `as_chunks` needs 1.88.

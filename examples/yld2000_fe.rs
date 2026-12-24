@@ -68,8 +68,7 @@ const GROUPS: [&str; 6] = ["0", "30", "45", "60", "90", "30+45+60"];
 const AXES: [f64; 3] = [0.0, 45.0, 90.0];
 
 /// Hill48 fits of the real tests at 30, 45 and 60 degrees: r at 0, 45 and 90 degrees, and
-/// stress in tension at a plastic strain of 0.002. **Provisional**: replace the first by
-/// the final values once issue 42 is merged.
+/// stress in tension at a plastic strain of 0.002. The first has bending removed (issue 42).
 struct Real {
     name: &'static str,
     r: [[f64; 3]; 3],
@@ -78,9 +77,13 @@ struct Real {
 
 const REAL: [Real; 3] = [
     Real {
-        name: "issue 44, provisional: DN-30-1, DN-45-3, DN-60-1, total, first correction of bending",
-        r: [[1.50, 1.10, 0.91], [1.34, 1.12, 1.28], [0.98, 1.02, 1.66]],
-        stress: None,
+        name: "bending removed, order 4: DN-30-1, DN-45-3, DN-60-1, prepared, total",
+        r: [[1.67, 1.02, 1.00], [1.33, 1.08, 1.44], [0.92, 1.02, 1.65]],
+        stress: Some([
+            [202.0, 200.0, 179.0],
+            [191.0, 207.0, 195.0],
+            [187.0, 208.0, 215.0],
+        ]),
     },
     Real {
         name: "perf-log, bending not removed: DN-30-1 and DN-45-3 total, DN-60-1 fixed",
