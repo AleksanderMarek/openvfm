@@ -645,7 +645,7 @@ fn flow_error(found: LudwikParams, truth: LudwikParams, (from, to): (f64, f64)) 
         .fold(0.0, f64::max)
 }
 
-/// The numbers are in `docs/perf-log.md`.
+/// The numbers are in `docs/records/ludwik-hardening.md`.
 #[test]
 fn calculix_data_give_the_flow_curve_which_made_them() {
     let Some(data) = calculix() else { return };

@@ -93,7 +93,7 @@ def region(name: str, pitch: float | None = None):
 
 
 def test_sheets_get_the_meshes_they_had_before_outlines():
-    """Counts from before `outline.py`; 5918 is in docs/perf-log.md. gmsh gives
+    """Counts from before `outline.py`; 5918 is in studies/anisotropy_fe/log.md. gmsh gives
     `hole-notches` one of two meshes, also before."""
     before = {
         "double-notch": {(11487, 3678)},
@@ -126,7 +126,7 @@ def test_width_of_a_sheet_less_tilted_ellipses():
 
 
 def test_whole_cells_overstate_the_deep_notched_specimen():
-    """0.14%, found in docs/perf-log.md from the force. The exact areas have none of it."""
+    """0.14%, found in studies/anisotropy_fe/log.md from the force. The exact areas have none of it."""
     sheet = SHAPES["deep-notched"].sheet
     x, y, pitch = grid(45, 17.6, 0.14)
     inside = np.zeros(x.shape, bool)
