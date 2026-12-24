@@ -26,6 +26,7 @@ The present times are in [`speed.md`](../speed.md).
 - [**Smoothing goes wrong where an edge cuts the window**](smoothing-edges.md): fit planes instead of averaging.
 - [**No single width suits every specimen**](fit-width.md), and a good result can be two errors which cancel.
 - [**Quadratics near edges remove much of the bias**](quadratic-at-edges.md), but do not win with strong noise at tight notches, so they are not the default.
+- [**Corners where a notch meets a loaded end do the harm**](edges-by-kind.md): remove rows there with `--ends 8` if you use quadratics, and prefer total fields.
 - [**Filtering in time helps some fields and breaks others**](smoothing-in-time.md), so it is off by default.
 - [**Remove bending where W is measured**](bending.md); its size near the outline is not verified.
 

@@ -17,7 +17,7 @@ use vfm_rust::datasets::{
 };
 use vfm_rust::displacement::{
     DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
-    specimen_fields,
+    specimen_fields, without_ends,
 };
 use vfm_rust::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, LinearHardeningParams, LmOptions, LudwikParams,
@@ -28,7 +28,8 @@ use vfm_rust::fast::{
 use vfm_rust::kinematics;
 use vfm_rust::loaders::LoadError;
 use vfm_rust::local_fit::{
-    EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges, suggested_width,
+    EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges,
+    fitted_fields_by_edge, suggested_width,
 };
 use vfm_rust::models::Coords;
 use vfm_rust::modes::{MIN_STEPS, Modes, ModesFound, keep_modes};
@@ -94,12 +95,13 @@ Displacements only:
   --thickness T   of the specimen, in mm [default: that of the dataset]
   --method M      from displacements to F: linear, planes fitted around each point;
                   quadratic, the same inside, with less bias where strain changes
-                  towards an edge and more noise there; or gaussian, smoothing and
-                  differences [default: linear; gaussian with --window or
-                  --smoothing none]
+                  towards an edge and more noise there; by-edge, quadratic at notches
+                  and holes and linear at straight sides and loaded ends; or gaussian,
+                  smoothing and differences [default: linear; gaussian with --window
+                  or --smoothing none]
   --smoothing S   standard deviation of the Gaussian weights of every method, in
                   grid points; none, gaussian only, for differences alone
-                  [default: 2.65 for linear and quadratic, 2 for gaussian]
+                  [default: 2 for gaussian, 2.65 for the others]
   --window W      smoothing window of the gaussian method: centred, 2 ceil(3 S) + 1
                   points, or matlab, the even window of floor(6 S) points and the
                   grid spacing of the MATLAB original [default: centred]
@@ -116,6 +118,8 @@ Displacements only:
                   rows and columns to identify from, 0-based, without R1 and C1;
                   derivatives use the whole grid. none keeps everything
                   [default: that of the dataset; none for a FOLDER]
+  --ends N        rows to remove at each loaded end, the first and the last ones of
+                  what --trim keeps, after the derivatives are taken [default: 0]
 Points of a ragged outline without a neighbour along an axis are dropped.
 With local fits or --modes, the noise of F which changes between load steps
 is reported, and for linear the width which suits it.
@@ -299,6 +303,8 @@ struct Raw {
     /// `None` if not asked for.
     modes: Option<Modes>,
     trim: Option<Trim>,
+    /// Rows removed at each loaded end of what `trim` keeps.
+    ends: usize,
     unloaded: Option<PathBuf>,
     bending: Bending,
 }
@@ -316,6 +322,9 @@ enum Method {
     Quadratic {
         sigma: f64,
     },
+    ByEdge {
+        sigma: f64,
+    },
 }
 
 /// The choice of `--method`.
@@ -324,6 +333,7 @@ enum MethodName {
     Gaussian,
     Linear,
     Quadratic,
+    ByEdge,
 }
 
 impl Source {
@@ -389,6 +399,7 @@ struct DataArgs {
     unloaded: Option<PathBuf>,
     bending: Option<Bending>,
     trim: Option<Option<Trim>>,
+    ends: Option<usize>,
 }
 
 impl DataArgs {
@@ -403,6 +414,7 @@ impl DataArgs {
             ("--unloaded", self.unloaded.is_some()),
             ("--bending", self.bending.is_some()),
             ("--trim", self.trim.is_some()),
+            ("--ends", self.ends.is_some()),
         ];
         if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
             return Err(format!("{option} is for displacements, not '{name}'"));
@@ -461,6 +473,7 @@ impl DataArgs {
             method,
             modes: self.modes,
             trim: (self.trim).unwrap_or_else(|| dataset.as_ref().map(|d| d.trim.clone())),
+            ends: self.ends.unwrap_or(0),
             dataset,
             unloaded: self.unloaded,
             bending: self.bending.unwrap_or_default(),
@@ -480,9 +493,11 @@ impl DataArgs {
                 return Err("--window is for --method gaussian".to_string());
             }
             let sigma = self.sigma.unwrap_or(Some(LINEAR_SIGMA));
-            let sigma = sigma.ok_or("--method linear or quadratic needs a --smoothing width")?;
+            let sigma =
+                sigma.ok_or("--method linear, quadratic or by-edge needs a --smoothing width")?;
             return Ok(match name {
                 MethodName::Quadratic => Method::Quadratic { sigma },
+                MethodName::ByEdge => Method::ByEdge { sigma },
                 _ => Method::Linear { sigma },
             });
         }
@@ -553,6 +568,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Options>,
             "--unloaded" => data.unloaded = Some(value()?.into()),
             "--bending" => data.bending = Some(parse_bending(&value()?)?),
             "--trim" => data.trim = Some(parse_trim(&value()?)?),
+            "--ends" => data.ends = Some(parse_ends(&value()?)?),
             "--fields" => kind = parse_fields(&value()?)?,
             "--mesh" => sensitivity.elements = parse_mesh(&value()?)?,
             "--dx" => sensitivity.perturbation = parse_number(&value()?)?,
@@ -645,8 +661,9 @@ fn parse_method(text: &str) -> Result<MethodName, String> {
         "gaussian" => Ok(MethodName::Gaussian),
         "linear" => Ok(MethodName::Linear),
         "quadratic" => Ok(MethodName::Quadratic),
+        "by-edge" => Ok(MethodName::ByEdge),
         _ => Err(format!(
-            "unknown method '{text}': use gaussian, linear or quadratic"
+            "unknown method '{text}': use gaussian, linear or quadratic, or by-edge"
         )),
     }
 }
@@ -773,6 +790,11 @@ fn parse_count(text: &str) -> Result<usize, String> {
         Ok(n) if n > 0 => Ok(n),
         _ => Err(format!("'{text}' is not a positive whole number")),
     }
+}
+
+fn parse_ends(text: &str) -> Result<usize, String> {
+    let wrong = |_| format!("--ends needs a number of rows, 0 or more, not '{text}'");
+    text.parse().map_err(wrong)
 }
 
 fn parse_law(text: &str) -> Result<LawName, String> {
@@ -939,12 +961,17 @@ fn fields(
     formulation: Formulation,
 ) -> Result<(Input, FieldsFound), DisplacementError> {
     let measured = &test.measured;
+    let trim = if raw.ends > 0 {
+        Some(without_ends(&measured.x, raw.trim.as_ref(), raw.ends)?)
+    } else {
+        raw.trim.clone()
+    };
     let (specimen, modes): (SpecimenFields, _) = match raw.method {
         Method::Gaussian { smoothing, spacing } => {
             let options = GradientOptions {
                 smoothing,
                 spacing,
-                trim: raw.trim.clone(),
+                trim,
                 bending: raw.bending,
             };
             let mut specimen = specimen_fields(measured, raw.thickness, &options)?;
@@ -958,7 +985,7 @@ fn fields(
             let options = FitOptions {
                 fit: LocalFit::linear(sigma),
                 modes: raw.modes.unwrap_or(Modes::All),
-                trim: raw.trim.clone(),
+                trim,
                 bending: raw.bending,
             };
             let (specimen, modes) = fitted_fields(measured, raw.thickness, &options)?;
@@ -966,9 +993,14 @@ fn fields(
         }
         Method::Quadratic { sigma } => {
             let modes = raw.modes.unwrap_or(Modes::All);
-            let trim = raw.trim.clone();
             let (specimen, modes) =
                 fitted_fields_at_edges(measured, raw.thickness, sigma, modes, trim, raw.bending)?;
+            (specimen, Some(modes))
+        }
+        Method::ByEdge { sigma } => {
+            let modes = raw.modes.unwrap_or(Modes::All);
+            let (specimen, modes) =
+                fitted_fields_by_edge(measured, raw.thickness, sigma, modes, trim, raw.bending)?;
             (specimen, Some(modes))
         }
     };
@@ -1188,6 +1220,13 @@ fn print_source(raw: &Raw) {
             let edge = EDGE_WIDENING * sigma;
             format!("local quadratic fit, sigma {sigma}, {edge:.2} at the outermost points")
         }
+        Method::ByEdge { sigma } => {
+            let edge = EDGE_WIDENING * sigma;
+            format!(
+                "local fit by kind of edge, sigma {sigma}: quadratic at notches and holes, \
+                 {edge:.2} at their outermost points, linear elsewhere"
+            )
+        }
     };
     let trim = raw.trim.as_ref().map_or_else(
         || "none".to_string(),
@@ -1197,6 +1236,9 @@ fn print_source(raw: &Raw) {
         "thickness {} mm, smoothing: {smoothing}; trim: {trim}",
         raw.thickness
     );
+    if raw.ends > 0 {
+        println!("{} rows removed at each loaded end", raw.ends);
+    }
     if let Some(folder) = &raw.unloaded {
         println!("mean of the images in {} subtracted", folder.display());
     }
