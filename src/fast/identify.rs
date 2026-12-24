@@ -9,6 +9,7 @@ use super::{
 };
 use crate::models::{Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
 use ndarray::Array2;
+use std::borrow::Borrow;
 
 /// Packed data of one identification problem. Build once, evaluate many times.
 ///
@@ -363,13 +364,15 @@ impl Problem {
 /// Identify one set of parameters from several tests, for example with different
 /// material angles. Every residual counts equally.
 ///
-/// Without bounds, steps are only kept from leaving the admissible parameters.
+/// The tests can be borrowed: `&[Problem]` and `&[&Problem]` both do. Without bounds,
+/// steps are only kept from leaving the admissible parameters.
 pub fn identify_tests<M: Parameters>(
-    tests: &[Problem],
+    tests: &[impl Borrow<Problem>],
     start: M,
     bounds: Option<&Bounds<M>>,
     options: &LmOptions,
 ) -> Result<Fit<M>, FastError> {
+    let tests = tests.iter().map(Borrow::borrow).collect();
     levenberg_marquardt(&mut Fixed(tests), start, bounds, options)
 }
 
@@ -418,11 +421,11 @@ pub(super) trait Objective<M: Parameters> {
 }
 
 /// Virtual fields which do not depend on the parameters.
-struct Fixed<'a>(&'a [Problem]);
+struct Fixed<'a>(Vec<&'a Problem>);
 
 impl<M: Parameters> Objective<M> for Fixed<'_> {
     fn evaluate(&self, params: M) -> Result<Evaluation<M>, FastError> {
-        evaluate_all(self.0.iter(), params)
+        evaluate_all(self.0.iter().copied(), params)
     }
 
     fn needs_positive(&self) -> bool {
@@ -434,7 +437,7 @@ impl<M: Parameters> Objective<M> for Fixed<'_> {
     }
 
     fn jumps(&self) -> bool {
-        self.0.iter().any(Problem::jumps)
+        self.0.iter().any(|problem| problem.jumps())
     }
 
     fn update(

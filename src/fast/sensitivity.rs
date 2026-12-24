@@ -32,6 +32,7 @@
 //! [`mesh`](crate::vfs::mesh)). One pass over the points gives three stress
 //! histories and their sums; a second writes the weights in the packed layout.
 
+use std::borrow::BorrowMut;
 use std::marker::PhantomData;
 
 use rayon::prelude::*;
@@ -827,15 +828,15 @@ impl Problem {
 
 /// Identify one set of parameters from several tests, each with sensitivity-based
 /// virtual fields of its own, see [`Problem::identify_with_sensitivity`]. The fields of
-/// all tests are updated together.
+/// all tests are updated together. The problems can be borrowed, as `&mut Problem`.
 pub fn identify_tests_with_sensitivity<M: Parameters>(
-    tests: &mut [(Problem, SensitivityFields<M>)],
+    tests: &mut [(impl BorrowMut<Problem>, SensitivityFields<M>)],
     start: M,
     bounds: Option<&Bounds<M>>,
     options: &LmOptions,
     rule: UpdateRule,
 ) -> Result<Fit<M>, FastError> {
-    let tests = tests.iter_mut().map(|(problem, fields)| (problem, fields));
+    let tests = (tests.iter_mut()).map(|(problem, fields)| (problem.borrow_mut(), fields));
     Updating::new(tests.collect(), rule)?.identify(start, bounds, options)
 }
 
