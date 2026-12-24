@@ -1738,7 +1738,9 @@ fn path(name: &str, fields: &str) -> Result<(), Failure> {
         max_evaluations: 500,
         ..Default::default()
     };
-    println!("| Tests, {fields} | Load steps | Stress, % | r | Converged |\n|---|---|---|---|---|");
+    println!(
+        "| Tests, {fields} | Load steps | Stress, % | r | Converged | Stress at 0.002, 0/45/90, before | after |\n|---|---|---|---|---|---|---|"
+    );
     for fit in read_fits(&stored(name), fields)? {
         if !sound(&fit)? {
             continue;
@@ -1794,13 +1796,22 @@ fn path(name: &str, fields: &str) -> Result<(), Failure> {
             }
         }
         let [stress, r] = largest_errors(params, fit.params)?;
+        let mut low = [String::new(), String::new()];
+        for (text, params) in low.iter_mut().zip([fit.params, params]) {
+            let m = Material::new(params)?;
+            *text = DIRECTIONS
+                .map(|a| format!("{:.2}", m.tension(a, &[0.002])[0]))
+                .join(", ");
+        }
         let steps: Vec<_> = (places.iter())
             .map(|(place, all)| format!("{} in {all}", place.len()))
             .collect();
         println!(
-            "| {} | {} | {stress:.3} | {r:.4} | {converged} |",
+            "| {} | {} | {stress:.3} | {r:.4} | {converged} | {} | {} |",
             fit.group,
-            steps.join(", ")
+            steps.join(", "),
+            low[0],
+            low[1],
         );
     }
     Ok(())

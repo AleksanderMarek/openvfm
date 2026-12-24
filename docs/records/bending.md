@@ -222,7 +222,7 @@ What it may cost:
 
 - **Order 3 removes less.** At the last step it leaves 2.19 to 3.36 um of W, against 1.67 to 2.91 with order 4, and removes much less strain in some tests (DN-45-3: 116, 77, 34 against 215, 131, 73e-6, components 11, 22, 12). If what order 4 adds is real, the default now misses it.
 - **DN-60-2** (epipolar error 4.7 pixels) reached the good minimum with total fields only with orders 4 and 5.
-- **DN-60-1 from raw displacements** reached it with order 4 and not with order 2. **Order 3 was not tried** there; this is to be checked where the raw data are.
+- **DN-60-1 from raw displacements** reached it with order 4 and not with order 2. **Order 3 was not tried** there. Done since: it does not reach it either, see [the log of the study](../../studies/dc04/log.md#order-of-the-bending-polynomial-on-the-real-tests).
 
 #### The demonstrator by order
 

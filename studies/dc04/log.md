@@ -251,3 +251,242 @@ cargo run --release --example dc04 -- truth exact    # 2.4 minutes with 6 thread
 cargo run --release --example dc04 -- truth noise    # 6.9 minutes
 cargo run --release --example dc04 -- truth sign     # 2.4 minutes
 ```
+
+## Edges on the real tests
+
+2026-12-24, issue 37. Questions, criteria and limits: second part of [`protocol.md`](protocol.md), committed before the first fit. F from the raw displacements; rows are removed after the fit of F and after bending. **DN-30-2 and DN-60-2 have an epipolar error of 4.8 and 4.7 pixels**, with the calibration used as measured.
+
+**The real tests do not support `--method quadratic --ends 8` with total fields as the default.** It fails three of the criteria:
+
+- **Images of the first specimen**: worse than the default on one of three sets, 0.61 against 0.55% ([table](../../docs/records/edges-by-kind.md#images-of-the-first-specimen-with-known-parameters)).
+- **Sound fits are lost.** As measured, DN-30-2 and DN-45-4 end at false minima once rows are removed (1 and 2 of 8 starts, but with the smallest SSR); with bending removed, so do the DN-60 tests together. Planes lose the same ones, so it is the rows, not the quadratic.
+- **Repeats do not agree better.** DN-45-1 and -3 go from 2.04 to 4.19% apart; with bending removed the mean over 30 and 45 degrees rises from 1.57 to 1.91% in stress and from 0.088 to 0.109 in r.
+- Passed: the force of unseen tests stays within 0.1 points (single angles sound with both).
+
+Stress at 0.002 in MPa and r, each at 0/45/90 degrees, and starts of 8 at the best minimum. "Fails": an r-value below 0, a parameter on a bound, or not converged. Bending as measured:
+
+| Tests | Planes | Planes, 8 rows | Quadratic | Quadratic, 8 rows |
+|---|---|---|---|---|
+| DN-30-1, total | 203.2, 194.1, 181.7; 1.58, 1.16, 0.99; 8 | 202.5, 194.1, 181.1; 1.60, 1.16, 1.00; 8 | 204.9, 193.5, 181.2; 1.60, 1.17, 0.96; 8 | 203.3, 193.6, 180.8; 1.61, 1.17, 0.98; 8 |
+| DN-30-2 (4.8 px), total | 205.5, 193.7, 183.7; 1.45, 1.13, 0.92; 8 | 214.7, 151.2, 92.1; -4.73, 0.14, 0.35; 1 **fails** | 207.8, 193.2, 184.3; 1.44, 1.14, 0.90; 8 | 216.9, 149.8, 91.4; -4.57, 0.13, 0.34; 1 **fails** |
+| DN-45-1, total | 197.6, 206.9, 198.5; 1.36, 1.19, 1.39; 8 | 198.9, 206.3, 199.4; 1.35, 1.21, 1.37; 8 | 197.5, 208.0, 197.8; 1.40, 1.18, 1.41; 8 | 199.2, 206.7, 199.1; 1.37, 1.21, 1.37; 8 |
+| DN-45-3, total | 194.2, 201.3, 193.1; 1.39, 1.21, 1.36; 8 | 200.1, 199.9, 196.5; 1.35, 1.26, 1.25; 8 | 194.2, 202.1, 193.1; 1.41, 1.20, 1.37; 8 | 200.0, 200.0, 196.1; 1.37, 1.27, 1.26; 8 |
+| DN-45-4, total | 197.5, 206.7, 197.3; 1.36, 1.16, 1.36; 8 | 84.8, 196.0, 137.4; 1.14, 0.21, -3.85; 3 **fails** | 196.9, 208.0, 196.7; 1.39, 1.15, 1.39; 8 | 84.8, 196.7, 136.3; 1.16, 0.22, -3.90; 2 **fails** |
+| DN-60-1, total | 83.5, 149.9, 213.7; 0.35, -0.00, -2.68; 3 **fails** | 83.7, 151.0, 212.3; 0.36, -0.00, -2.70; 4 **fails** | 83.4, 150.0, 213.3; 0.35, -0.00, -2.65; 3 **fails** | 83.6, 151.0, 211.9; 0.36, -0.01, -2.68; 8 **fails** |
+| DN-60-2 (4.7 px), total | 85.0, 145.2, 233.3; 0.28, 0.00, -2.95; 3 **fails** | 85.2, 145.5, 235.1; 0.27, -0.01, -3.01; 3 **fails** | 84.3, 145.0, 232.4; 0.28, -0.01, -2.84; 3 **fails** | 84.8, 145.2, 234.4; 0.27, -0.01, -2.94; 8 **fails** |
+| 30, total | 203.1, 193.0, 180.5; 1.56, 1.14, 0.96; 8 | 202.5, 192.9, 179.8; 1.58, 1.14, 0.97; 8 | 205.1, 192.5, 180.6; 1.57, 1.15, 0.93; 8 | 203.8, 192.4, 180.0; 1.59, 1.15, 0.95; 8 |
+| 45, total | 195.0, 204.7, 196.0; 1.37, 1.18, 1.40; 8 | 198.4, 204.0, 198.3; 1.34, 1.22, 1.34; 8 | 195.1, 205.7, 195.7; 1.39, 1.18, 1.41; 8 | 198.6, 204.2, 198.0; 1.35, 1.22, 1.33; 8 |
+| 60, total | 83.9, 146.5, 224.7; 0.31, -0.00, -2.76; 8 **fails** | 84.1, 147.1, 225.2; 0.30, -0.01, -2.80; 8 **fails** | 83.6, 146.9, 223.5; 0.31, -0.01, -2.71; 8 **fails** | 83.9, 147.2, 224.3; 0.31, -0.01, -2.76; 8 **fails** |
+| all angles, seven tests, total | 199.9, 204.6, 204.5; 1.22, 1.23, 1.35; 8 | 201.6, 203.6, 206.1; 1.20, 1.26, 1.32; 8 | 200.4, 205.3, 205.0; 1.23, 1.23, 1.36; 8 | 201.8, 203.7, 206.4; 1.20, 1.27, 1.32; 8 |
+| DN-30-1, fixed | 205.7, 177.3, 176.1; 1.51, 1.33, 0.82; 8 | 203.6, 177.7, 177.1; 1.49, 1.34, 0.86; 8 | 205.3, 176.9, 175.2; 1.55, 1.34, 0.83; 8 | 202.4, 177.4, 176.6; 1.50, 1.35, 0.88; 8 |
+| DN-30-2 (4.8 px), fixed | 223.1, 171.7, 178.9; 1.34, 1.39, 0.61; 8 | 220.9, 171.4, 179.1; 1.35, 1.42, 0.64; 8 | 221.1, 173.3, 179.6; 1.37, 1.39, 0.65; 8 | 220.0, 171.8, 179.5; 1.37, 1.43, 0.66; 8 |
+| DN-45-1, fixed | 188.8, 205.6, 189.3; 1.44, 1.09, 1.45; 8 | 189.7, 203.0, 190.5; 1.40, 1.13, 1.43; 8 | 189.5, 206.5, 188.9; 1.47, 1.08, 1.45; 8 | 191.0, 203.1, 190.5; 1.42, 1.14, 1.40; 8 |
+| DN-45-3, fixed | 176.2, 198.1, 177.3; 1.50, 1.04, 1.54; 8 | 184.1, 194.2, 182.9; 1.42, 1.17, 1.38; 8 | 178.0, 199.1, 177.5; 1.53, 1.05, 1.51; 8 | 184.0, 194.3, 181.4; 1.47, 1.16, 1.38; 8 |
+| DN-45-4, fixed | 184.5, 203.8, 186.1; 1.43, 1.06, 1.49; 8 | 189.2, 203.3, 190.4; 1.39, 1.12, 1.42; 8 | 185.9, 205.4, 186.9; 1.45, 1.06, 1.49; 8 | 189.3, 204.0, 190.4; 1.40, 1.11, 1.44; 8 |
+| DN-60-1, fixed | 181.7, 208.0, 195.1; 1.25, 1.03, 1.74; 8 | 180.7, 203.1, 196.4; 1.17, 1.07, 1.71; 8 | 182.4, 208.4, 195.7; 1.25, 1.04, 1.74; 8 | 181.0, 203.2, 196.2; 1.18, 1.07, 1.71; 8 |
+| DN-60-2 (4.7 px), fixed | 183.7, 208.5, 200.7; 1.13, 1.01, 1.68; 0 **fails** | 182.5, 202.1, 204.8; 1.01, 1.07, 1.66; 8 | 184.0, 210.1, 199.3; 1.18, 1.00, 1.70; 8 | 182.6, 203.8, 201.8; 1.08, 1.06, 1.68; 8 |
+| 30, fixed | 212.1, 172.6, 173.2; 1.52, 1.35, 0.71; 8 | 209.8, 173.7, 175.2; 1.49, 1.36, 0.75; 8 | 211.4, 172.4, 172.2; 1.57, 1.35, 0.72; 8 | 208.5, 173.7, 175.1; 1.50, 1.37, 0.77; 8 |
+| 45, fixed | 183.3, 202.6, 184.4; 1.45, 1.06, 1.49; 8 | 187.8, 200.2, 188.0; 1.40, 1.14, 1.41; 8 | 184.6, 203.7, 184.7; 1.48, 1.06, 1.48; 8 | 188.3, 200.6, 187.6; 1.42, 1.14, 1.40; 8 |
+| 60, fixed | 181.8, 207.5, 196.9; 1.20, 1.02, 1.73; 8 | 181.2, 202.2, 199.4; 1.11, 1.07, 1.69; 8 | 182.6, 208.2, 197.3; 1.21, 1.03, 1.74; 8 | 181.5, 202.9, 198.4; 1.14, 1.08, 1.70; 8 |
+| all angles, seven tests, fixed | 190.1, 200.5, 191.4; 1.36, 1.17, 1.40; 8 | 192.0, 197.7, 193.5; 1.31, 1.22, 1.36; 8 | 191.8, 200.5, 192.4; 1.36, 1.19, 1.38; 8 | 192.7, 197.3, 193.8; 1.31, 1.24, 1.35; 8 |
+
+Bending removed with order 3:
+
+| Tests | Planes | Planes, 8 rows | Quadratic | Quadratic, 8 rows |
+|---|---|---|---|---|
+| DN-30-1, total | 205.5, 196.5, 183.6; 1.59, 1.16, 0.99; 8 | 204.3, 196.4, 182.9; 1.61, 1.16, 1.00; 8 | 207.0, 196.0, 183.1; 1.61, 1.16, 0.96; 8 | 204.9, 196.0, 182.6; 1.62, 1.16, 0.99; 8 |
+| DN-30-2 (4.8 px), total | 206.8, 195.3, 185.1; 1.46, 1.13, 0.93; 8 | 205.5, 195.0, 183.9; 1.49, 1.13, 0.95; 8 | 209.1, 194.8, 185.9; 1.45, 1.15, 0.91; 8 | 207.2, 194.3, 184.1; 1.49, 1.15, 0.92; 8 |
+| DN-45-3, total | 193.9, 203.1, 194.0; 1.39, 1.19, 1.40; 8 | 199.8, 201.4, 197.3; 1.35, 1.25, 1.28; 8 | 194.0, 203.9, 194.0; 1.41, 1.19, 1.41; 8 | 199.7, 201.4, 196.9; 1.37, 1.26, 1.28; 8 |
+| DN-45-4, total | 199.4, 209.8, 199.2; 1.38, 1.15, 1.37; 8 | 202.0, 209.5, 201.1; 1.36, 1.18, 1.33; 8 | 198.7, 211.1, 198.6; 1.40, 1.14, 1.40; 8 | 201.3, 209.9, 200.7; 1.37, 1.17, 1.35; 8 |
+| DN-60-1, total | 107.9, 171.2, 219.1; 0.44, 0.27, -5.90; 2 **fails** | 101.7, 168.2, 215.3; 0.43, 0.20, -4.51; 1 **fails** | 177.8, 204.0, 214.6; 0.89, 1.03, 2.07; 8 | 107.5, 171.9, 217.6; 0.45, 0.26, -5.80; 2 **fails** |
+| DN-60-2 (4.7 px), total | 84.0, 150.5, 216.4; 0.34, -0.01, -2.69; 1 **fails** | 84.2, 150.6, 218.2; 0.33, -0.01, -2.74; 1 **fails** | 185.7, 207.1, 213.3; 0.97, 1.07, 1.78; 7 | 84.0, 150.6, 217.2; 0.34, -0.01, -2.70; 8 **fails** |
+| 30, total | 204.8, 195.0, 182.0; 1.57, 1.14, 0.96; 8 | 203.6, 195.0, 181.3; 1.59, 1.14, 0.98; 8 | 206.6, 194.6, 182.1; 1.58, 1.15, 0.94; 8 | 204.8, 194.5, 181.5; 1.60, 1.15, 0.96; 8 |
+| 45 (-3, -4), total | 195.2, 206.6, 196.0; 1.39, 1.16, 1.41; 8 | 199.3, 205.6, 198.5; 1.36, 1.20, 1.34; 8 | 194.9, 207.5, 195.6; 1.41, 1.16, 1.43; 8 | 198.8, 205.8, 198.1; 1.37, 1.20, 1.35; 8 |
+| 60, total | 177.2, 203.8, 213.3; 0.89, 1.02, 2.05; 6 | 83.5, 151.7, 211.8; 0.36, -0.01, -2.66; 8 **fails** | 87.2, 155.1, 213.4; 0.37, 0.03, -2.85; 3 **fails** | 83.4, 151.9, 210.8; 0.36, -0.01, -2.64; 7 **fails** |
+| all angles, four tests, total | 203.7, 206.2, 206.9; 1.22, 1.24, 1.30; 8 | 205.1, 205.2, 208.3; 1.20, 1.27, 1.28; 8 | 204.3, 206.8, 207.4; 1.23, 1.24, 1.31; 8 | 205.2, 205.2, 208.5; 1.20, 1.28, 1.28; 8 |
+| all angles, six tests, total | 201.2, 206.8, 205.7; 1.23, 1.22, 1.35; 8 | 202.6, 205.7, 207.1; 1.21, 1.24, 1.32; 8 | 202.0, 207.3, 206.4; 1.23, 1.22, 1.35; 8 | 203.0, 205.7, 207.5; 1.21, 1.25, 1.33; 8 |
+| DN-30-1, fixed | 198.3, 187.0, 178.7; 1.55, 1.23, 1.00; 8 | 198.6, 186.0, 179.9; 1.51, 1.26, 1.00; 8 | 197.3, 186.9, 177.6; 1.58, 1.24, 1.02; 8 | 196.7, 186.1, 179.1; 1.52, 1.26, 1.03; 8 |
+| DN-30-2 (4.8 px), fixed | 218.0, 178.6, 184.1; 1.34, 1.37, 0.72; 8 | 217.2, 177.4, 185.0; 1.33, 1.41, 0.73; 8 | 216.0, 180.3, 184.8; 1.36, 1.36, 0.76; 8 | 216.0, 178.0, 184.9; 1.34, 1.41, 0.75; 8 |
+| DN-45-3, fixed | 180.3, 200.0, 183.2; 1.43, 1.08, 1.54; 8 | 186.5, 196.5, 187.3; 1.38, 1.18, 1.40; 8 | 181.8, 201.0, 183.5; 1.45, 1.08, 1.52; 8 | 186.3, 196.5, 185.8; 1.41, 1.17, 1.40; 8 |
+| DN-45-4, fixed | 183.3, 203.6, 184.6; 1.45, 1.05, 1.50; 8 | 187.5, 204.1, 188.6; 1.41, 1.09, 1.45; 8 | 184.4, 205.2, 185.3; 1.47, 1.04, 1.50; 8 | 187.3, 204.9, 188.6; 1.42, 1.08, 1.47; 8 |
+| DN-60-1, fixed | 184.7, 209.1, 197.7; 1.23, 1.04, 1.69; 8 | 182.8, 204.9, 198.7; 1.16, 1.07, 1.69; 8 | 185.0, 209.3, 197.9; 1.24, 1.05, 1.70; 8 | 182.9, 204.9, 198.4; 1.17, 1.07, 1.69; 8 |
+| DN-60-2 (4.7 px), fixed | 185.0, 211.0, 201.5; 1.15, 1.00, 1.70; 8 | 183.0, 204.7, 206.0; 1.02, 1.05, 1.71; 8 | 185.1, 212.5, 200.0; 1.21, 1.00, 1.72; 8 | 183.0, 206.1, 203.3; 1.08, 1.04, 1.72; 8 |
+| 30, fixed | 206.6, 180.5, 176.9; 1.53, 1.29, 0.83; 8 | 206.1, 180.6, 179.3; 1.48, 1.32, 0.85; 8 | 205.5, 180.5, 176.0; 1.57, 1.29, 0.84; 8 | 204.3, 180.9, 178.9; 1.50, 1.32, 0.88; 8 |
+| 45 (-3, -4), fixed | 182.5, 202.1, 183.7; 1.46, 1.06, 1.50; 8 | 187.6, 200.6, 187.8; 1.41, 1.13, 1.41; 8 | 183.6, 203.3, 184.2; 1.47, 1.06, 1.50; 8 | 187.5, 201.0, 187.0; 1.43, 1.13, 1.42; 8 |
+| 60, fixed | 184.6, 209.5, 199.2; 1.20, 1.03, 1.70; 8 | 183.0, 204.5, 201.6; 1.10, 1.07, 1.70; 8 | 185.0, 210.2, 199.2; 1.22, 1.03, 1.72; 8 | 183.2, 205.2, 200.6; 1.13, 1.07, 1.70; 8 |
+| all angles, four tests, fixed | 191.3, 198.8, 190.4; 1.39, 1.20, 1.36; 8 | 193.5, 197.3, 193.3; 1.33, 1.24, 1.33; 8 | 193.0, 198.6, 191.3; 1.39, 1.22, 1.34; 8 | 193.5, 197.0, 192.9; 1.35, 1.25, 1.33; 8 |
+| all angles, six tests, fixed | 191.0, 201.4, 191.2; 1.38, 1.16, 1.39; 8 | 193.1, 199.2, 193.9; 1.33, 1.22, 1.35; 8 | 192.5, 201.3, 192.1; 1.39, 1.19, 1.38; 8 | 193.1, 198.9, 193.6; 1.34, 1.23, 1.35; 8 |
+
+Distance between repeats, stress in % / r. As measured, then with bending removed ("-": one of them fails):
+
+| Repeats | Planes | 8 rows | Quadratic | 8 rows |
+|---|---|---|---|---|
+| DN-30-1, DN-30-2, total | 1.47 / 0.135 | - | 1.84 / 0.158 | - |
+| DN-45-1, DN-45-3, total | 2.04 / 0.035 | 4.22 / 0.118 | 2.22 / 0.038 | 4.19 / 0.113 |
+| DN-45-1, DN-45-4, total | 2.25 / 0.037 | - | 2.25 / 0.031 | - |
+| DN-45-3, DN-45-4, total | 1.51 / 0.045 | - | 1.58 / 0.052 | - |
+| DN-30-1, DN-30-2, fixed | 7.35 / 0.208 | 7.41 / 0.220 | 6.45 / 0.183 | 7.25 / 0.220 |
+| DN-45-1, DN-45-3, fixed | 2.59 / 0.090 | 2.44 / 0.042 | 2.52 / 0.065 | 2.06 / 0.048 |
+| DN-45-1, DN-45-4, fixed | 2.03 / 0.034 | 1.73 / 0.020 | 1.93 / 0.042 | 1.90 / 0.034 |
+| DN-45-3, DN-45-4, fixed | 2.12 / 0.070 | 1.56 / 0.056 | 2.18 / 0.083 | 1.70 / 0.068 |
+| DN-60-1, DN-60-2, fixed | - | 3.82 / 0.158 | 2.07 / 0.073 | 2.57 / 0.100 |
+
+| Repeats | Planes | 8 rows | Quadratic | 8 rows |
+|---|---|---|---|---|
+| DN-30-1, DN-30-2, total | 1.54 / 0.133 | 1.36 / 0.117 | 2.04 / 0.162 | 1.59 / 0.132 |
+| DN-45-3, DN-45-4, total | 1.61 / 0.042 | 2.12 / 0.077 | 1.69 / 0.050 | 2.23 / 0.086 |
+| DN-60-1, DN-60-2, total | - | - | 4.17 / 0.299 | - |
+| DN-30-1, DN-30-2, fixed | 9.05 / 0.282 | 8.51 / 0.268 | 8.33 / 0.259 | 8.52 / 0.279 |
+| DN-45-3, DN-45-4, fixed | 0.90 / 0.043 | 1.97 / 0.091 | 0.85 / 0.035 | 2.21 / 0.091 |
+| DN-60-1, DN-60-2, fixed | 1.56 / 0.080 | 3.05 / 0.141 | 1.36 / 0.053 | 2.01 / 0.092 |
+
+- **Removing rows moves some tests more than repeats differ**: DN-45-3 by 3.1 to 3.5% with total and 3.8 to 4.6% with fixed fields. The quadratic alone moves nothing by more than 1.3%. On synthetic tests of this kind rows hardly matter, so the ends of the real tests differ from the model in something. What it is was not looked for.
+- **What decides with total fields is which minimum has the smaller SSR**, and small changes flip it. In the lost fits the good minimum is still there with planes, as the next one (DN-45-4: 177.6, 524, 0.507, SSR 0.0117 against 0.0083). As fields and scales follow the parameters, these SSRs do not rank them.
+- **Quadratics with all rows** and bending removed bring back DN-60-1 (8 of 8) and DN-60-2 (7 of 8), but not both together. Not one of the questions, and seen afterwards.
+- Fixed fields converge to one minimum in every case but `raw` DN-60-2, where no start converges.
+
+## Order of the bending polynomial on the real tests
+
+2026-12-24, issue 37, with 8 rows removed. Distance from order 3, stress in % / r ("-": one of the two fails):
+
+| Tests | Planes: 2 | 4 | Quadratic: 2 | 4 |
+|---|---|---|---|---|
+| DN-30-1, total | 0.08 / 0.004 | 2.55 / 0.079 | 0.07 / 0.003 | 2.39 / 0.072 |
+| DN-30-2 (4.8 px), total | 0.13 / 0.004 | 3.22 / 0.107 | 0.13 / 0.003 | 3.07 / 0.094 |
+| DN-45-3, total | 0.03 / 0.001 | 2.13 / 0.081 | 0.01 / 0.000 | 1.75 / 0.067 |
+| DN-45-4, total | 0.05 / 0.002 | 0.51 / 0.019 | 0.05 / 0.002 | 0.44 / 0.017 |
+| DN-60-1, total | - | - | - | - |
+| DN-60-2 (4.7 px), total | - | - | - | - |
+| 30, total | 0.04 / 0.002 | 3.01 / 0.095 | 0.04 / 0.001 | 2.86 / 0.085 |
+| 45 (-3, -4), total | 0.05 / 0.002 | 1.54 / 0.060 | 0.03 / 0.001 | 1.24 / 0.049 |
+| 60, total | - | - | - | - |
+| all angles, four tests, total | 0.03 / 0.001 | 0.14 / 0.008 | 0.03 / 0.001 | 0.19 / 0.009 |
+| all angles, six tests, total | 0.01 / 0.000 | 0.17 / 0.008 | 0.01 / 0.000 | 0.21 / 0.009 |
+| DN-30-1, fixed | 0.15 / 0.005 | 6.15 / 0.257 | 0.08 / 0.003 | 6.22 / 0.272 |
+| DN-30-2 (4.8 px), fixed | 0.16 / 0.004 | 8.02 / 0.208 | 0.14 / 0.004 | - |
+| DN-45-3, fixed | 0.03 / 0.001 | 2.50 / 0.117 | 0.02 / 0.001 | 2.49 / 0.122 |
+| DN-45-4, fixed | 0.12 / 0.004 | 0.65 / 0.040 | 0.13 / 0.004 | 0.82 / 0.047 |
+| DN-60-1, fixed | 0.06 / 0.002 | 4.09 / 0.159 | 0.05 / 0.003 | 4.44 / 0.176 |
+| DN-60-2 (4.7 px), fixed | 0.02 / 0.001 | 6.77 / 0.237 | 0.02 / 0.001 | 7.50 / 0.269 |
+| 30, fixed | 0.06 / 0.002 | 6.64 / 0.214 | 0.04 / 0.001 | 6.80 / 0.229 |
+| 45 (-3, -4), fixed | 0.04 / 0.001 | 1.52 / 0.071 | 0.06 / 0.002 | 1.51 / 0.076 |
+| 60, fixed | 0.04 / 0.002 | 5.43 / 0.197 | 0.04 / 0.002 | 5.90 / 0.220 |
+| all angles, four tests, fixed | 0.07 / 0.002 | 1.02 / 0.036 | 0.08 / 0.003 | 0.97 / 0.035 |
+| all angles, six tests, fixed | 0.06 / 0.002 | 0.99 / 0.038 | 0.07 / 0.002 | 0.94 / 0.037 |
+
+- **Orders 2 and 3 are the same**: at most 0.16% and 0.005, against a scatter of repeats of 1.4 to 8.5%. With all rows at most 0.52% and 0.032 (DN-60 together, total fields).
+- **Order 4 is another result**: up to 3.2% with total and 8.0% with fixed fields, beyond the scatter of repeats at 30 degrees (total), and at 60 degrees and DN-45-3 (fixed). With all tests together it is within 1.1%.
+- **So by the rule set beforehand order 2 is not proposed**, since it does not equal order 4 everywhere. Between 2 and 3 nothing speaks for either, and the default of 3 can stay.
+- **Which of 3 and 4 is right stays open.** With fixed fields orders 2 and 3 fit better in five of six tests (planes, SSR below). Order 4 predicts the unseen forces better from DN-30 (7.2 against 10.0%) and worse from DN-60 (6.1 against 3.9%).
+
+| Test | Order 2 | 3 | 4 |
+|---|---|---|---|
+| DN-30-1 | 1.599e-1 | 1.593e-1 | 1.874e-1 |
+| DN-30-2 (4.8 px) | 7.569e-2 | 7.771e-2 | 8.485e-2 |
+| DN-45-3 | 1.699e-1 | 1.701e-1 | 2.165e-1 |
+| DN-45-4 | 1.658e-1 | 1.687e-1 | 1.826e-1 |
+| DN-60-1 | 1.219e-1 | 1.222e-1 | 1.401e-1 |
+| DN-60-2 (4.7 px) | 9.161e-2 | 9.227e-2 | 9.194e-2 |
+
+**DN-60-1 with total fields, raw displacements** (starts at the best minimum):
+
+| Order | Planes | Planes, 8 rows | Quadratic | Quadratic, 8 rows |
+|---|---|---|---|---|
+| 2 | fails (2 / 8) | r = 0.88, 1.01, 2.15 (5 / 8) | 0.89, 1.03, 2.08 (7 / 8) | fails (1 / 8) |
+| **3** | **fails (2 / 8)** | fails (1 / 8) | 0.89, 1.03, 2.07 (8 / 8) | fails (2 / 8) |
+| 4 | 0.90, 1.09, 1.78 (8 / 8) | 0.88, 1.04, 1.98 (8 / 8) | 0.86, 1.07, 1.89 (8 / 8) | 0.85, 1.03, 2.07 (8 / 8) |
+
+- **`fit raw+3 total DN-60-1` does not recover**: Y0 = 102.9, r = 0.44, 0.27, -5.90. The good minimum is the next one (165.1, 470, 0.562; SSR 0.0045 against 0.0038). Only order 4 finds it with every method. DN-60-2 recovers with no order once rows are removed.
+- With fixed fields every order gives DN-60-1 one plausible minimum.
+
+Largest bending strain at the surface within 1 mm of the outline, 1e-6, all rows → 8 rows removed (`orders`, `orders 8`):
+
+| Order | DN-30-1 | DN-30-2 (4.8 px) | DN-45-3 | DN-45-4 | DN-60-1 | DN-60-2 (4.7 px) |
+|---|---|---|---|---|---|---|
+| 2 | 105 → 105 | 112 → 112 | 114 → 114 | 131 → 131 | 147 → 147 | 105 → 105 |
+| 3 | 230 → 215 | 169 → 159 | 182 → 174 | 201 → 191 | 269 → 257 | 140 → 136 |
+| 4 | 913 → 695 | 663 → 507 | 902 → 726 | 604 → 501 | 1030 → 816 | 717 → 591 |
+
+Removed rows take away 17 to 24% of the edge values of order 4, not half as expected.
+
+## Load steps of the real tests
+
+2026-12-24, issue 45. Planes, all rows. Change of the result, stress in % / r, when every second step is left out, and with one more image between any two steps (`data/dc04_double`). **Path error**: the same residuals with the stress integrated through the doubled steps. The last column takes another image, one or two later, between the steps. "Fails" as above; the tests have 24 (DN-30-2, DN-60-2) to 47 steps.
+
+| Tests | Even half | Odd half | Doubled | Path error | Path error, other images |
+|---|---|---|---|---|---|
+| DN-30-1, total | 0.20 / 0.009 | 0.46 / 0.016 | 0.33 / 0.005 | 0.36 / 0.025 | 0.25 / 0.013 |
+| DN-30-2 (4.8 px), total | 0.46 / 0.009 | 0.75 / 0.027 | fails | 0.44 / 0.010 | 0.57 / 0.011 |
+| DN-45-1, total | 1.30 / 0.053 | 0.19 / 0.007 | 0.80 / 0.037 | 0.27 / 0.008 | 0.74 / 0.026 |
+| DN-45-3, total | 0.39 / 0.010 | 0.43 / 0.015 | 0.20 / 0.008 | 0.35 / 0.017 | 0.46 / 0.016 |
+| DN-45-4, total | fails | 0.17 / 0.008 | 0.88 / 0.038 | 0.54 / 0.022 | 0.70 / 0.038 |
+| DN-60-1, total (all steps fail) | fails | fails | fails | - | - |
+| DN-60-2 (4.7 px), total (all steps fail) | fails | fails | fails | - | - |
+| 30, total | 0.15 / 0.005 | 0.49 / 0.018 | fails | 0.20 / 0.017 | 0.23 / 0.010 |
+| 45, total | 0.38 / 0.016 | 0.19 / 0.009 | 0.31 / 0.017 | 0.32 / 0.012 | 0.52 / 0.022 |
+| 60, total (all steps fail) | fails | fails | fails | - | - |
+| all angles, seven tests, total | 0.61 / 0.023 | 0.76 / 0.028 | 0.14 / 0.007 | 0.30 / 0.009 | 0.19 / 0.006 |
+| DN-30-1, fixed | 0.43 / 0.015 | 0.41 / 0.009 | 1.45 / 0.040 | 1.14 / 0.025 | 0.62 / 0.020 |
+| DN-30-2 (4.8 px), fixed | 0.96 / 0.018 | 0.77 / 0.008 | 0.43 / 0.012 | 0.46 / 0.013 | 0.71 / 0.015 |
+| DN-45-1, fixed | 0.61 / 0.027 | 0.37 / 0.011 | 0.82 / 0.040 | 0.21 / 0.003 | 0.54 / 0.019 |
+| DN-45-3, fixed | 0.60 / 0.019 | 0.32 / 0.012 | 0.24 / 0.003 | 0.40 / 0.020 | 0.64 / 0.020 |
+| DN-45-4, fixed | 0.40 / 0.014 | 0.26 / 0.006 | 0.53 / 0.027 | 0.92 / 0.035 | 1.07 / 0.053 |
+| DN-60-1, fixed | 0.38 / 0.010 | 0.59 / 0.015 | 0.39 / 0.016 | 0.23 / 0.001 | 2.44 / 0.104 |
+| DN-60-2 (4.7 px), fixed (all steps fail) | sound | sound | sound | - | - |
+| 30, fixed | 0.33 / 0.015 | 0.71 / 0.014 | 1.21 / 0.030 | 1.09 / 0.032 | 0.41 / 0.010 |
+| 45, fixed | 0.23 / 0.009 | 0.14 / 0.006 | 0.40 / 0.023 | 0.28 / 0.010 | 0.28 / 0.007 |
+| 60, fixed | 0.54 / 0.020 | 0.67 / 0.017 | 0.29 / 0.016 | 0.20 / 0.003 | 1.50 / 0.065 |
+| all angles, seven tests, fixed | 0.37 / 0.015 | 0.31 / 0.007 | 0.31 / 0.013 | 0.56 / 0.020 | 0.46 / 0.018 |
+
+| Tests | Even half | Odd half | Doubled | Path error |
+|---|---|---|---|---|
+| DN-30-1, total | 0.28 / 0.010 | 0.34 / 0.013 | 0.27 / 0.005 | 0.37 / 0.025 |
+| DN-30-2 (4.8 px), total | 0.36 / 0.005 | 0.75 / 0.024 | 0.18 / 0.005 | 0.39 / 0.010 |
+| DN-45-3, total | 0.65 / 0.021 | 0.67 / 0.024 | 0.21 / 0.010 | 0.59 / 0.027 |
+| DN-45-4, total | 0.65 / 0.023 | 0.23 / 0.010 | 1.04 / 0.045 | 0.54 / 0.022 |
+| DN-60-1, total (all steps fail) | fails | fails | sound | - |
+| DN-60-2 (4.7 px), total (all steps fail) | fails | fails | fails | - |
+| 30, total | 0.25 / 0.008 | 0.39 / 0.016 | 0.21 / 0.004 | 0.23 / 0.018 |
+| 45 (-3, -4), total | 0.31 / 0.013 | 0.63 / 0.031 | 0.45 / 0.023 | 0.37 / 0.017 |
+| 60, total | fails | fails | fails | 0.47 / 0.024 |
+| all angles, four tests, total | 0.39 / 0.015 | 0.25 / 0.013 | 0.12 / 0.003 | 0.35 / 0.010 |
+| all angles, six tests, total | 0.56 / 0.021 | 0.53 / 0.022 | 0.11 / 0.004 | 0.28 / 0.007 |
+| DN-30-1, fixed | 0.77 / 0.028 | 0.68 / 0.025 | 0.99 / 0.035 | 1.47 / 0.040 |
+| DN-30-2 (4.8 px), fixed | 0.84 / 0.015 | 0.69 / 0.008 | 0.42 / 0.012 | 0.19 / 0.006 |
+| DN-45-3, fixed | 0.53 / 0.016 | 0.33 / 0.011 | 0.19 / 0.003 | 0.45 / 0.022 |
+| DN-45-4, fixed | 0.44 / 0.016 | 0.37 / 0.013 | 0.66 / 0.030 | 1.01 / 0.039 |
+| DN-60-1, fixed | 0.34 / 0.012 | 0.61 / 0.017 | 0.45 / 0.014 | 0.22 / 0.003 |
+| DN-60-2 (4.7 px), fixed | 1.16 / 0.028 | 0.79 / 0.017 | 0.72 / 0.025 | 0.39 / 0.024 |
+| 30, fixed | 0.60 / 0.021 | 1.01 / 0.029 | 1.08 / 0.030 | 1.48 / 0.035 |
+| 45 (-3, -4), fixed | 0.14 / 0.011 | 0.31 / 0.018 | 0.29 / 0.017 | 0.57 / 0.018 |
+| 60, fixed | 0.39 / 0.018 | 0.58 / 0.014 | 0.38 / 0.017 | 0.19 / 0.003 |
+| all angles, four tests, fixed | 0.30 / 0.011 | 0.29 / 0.008 | 0.19 / 0.011 | 0.60 / 0.020 |
+| all angles, six tests, fixed | 0.34 / 0.014 | 0.31 / 0.003 | 0.20 / 0.010 | 0.50 / 0.016 |
+
+
+- **The rule is not met**: 5 of 38 sound fits pass (0.35%, 0.035). Halves move the others by up to 1.3% and 0.053, and turn DN-45-4 and the DN-60 tests together into false minima. All tests have more than 10 steps.
+- **The path error is larger than expected**: 0.2 to 0.6% with total fields and up to 1.5% with fixed ones, against 0.02% for as many steps on a synthetic test. 13 of 38 fits are below the limits (before rounding).
+- **The looser criterion fails as well**, path error and change by doubling below half of the scatter of repeats: at 45 degrees in r (DN-45-4: 0.038 to 0.045 by doubling), and because doubling turns DN-30-2 and both DN-30 tests together into false minima.
+- **So it is not shown that 34 to 39 steps are enough within 0.35%.** Doubling moves sound fits by 0.1 to 1.5%, mostly less than repeats differ (1.5 to 2.3% with total fields), and does not bring repeats closer. Nothing here shows that more steps would be better either.
+- **Much of it depends on the single image**: with other images between the steps the path error is of the same size but often not the same (DN-60-1, fixed: 0.23 and 2.44%). Yet both choices raise the stress at 0.002 at 45 degrees, in 33 of 36 fits, by up to 1.6%. Noise added along the path would do that, and so would a path which is not straight. They were not separated.
+
+## Limits of these three sections
+
+- No truth. Two or three repeats an angle, and at 30 and 60 degrees one of the two has the poor calibration. Hill48 is known not to describe all angles.
+- "Fails" is a judgement by plausible r-values. A sound fit is not a verified one.
+- Starts which did not converge: `raw` DN-60-2 and `quadratic+4:ends8` DN-30-2 with fixed fields (none of 8), and one to three of 8 in several DN-60 fits with total fields.
+
+### Checks
+
+- Version before the change and new one give the same files to the last bit: `raw fixed` 45 and DN-45-3, `quadratic fixed` 60, `raw total` DN-45-3, `raw+4 total` DN-60-1, `prepared total` DN-45-3.
+- Unit tests of the example: rows and load steps are left out after bending, with height, force and pairing right; the shorter region carries the same force.
+
+```sh
+uv run --project scripts/export_data python scripts/export_data/dc04.py --double data/dc04_processed data/dc04_double DN-30-1 DN-30-2 DN-45-1 DN-45-3 DN-45-4 DN-60-1 DN-60-2
+cargo run --release --example dc04 -- fit quadratic:ends8 total DN-30-1 DN-30-2 DN-45-1 DN-45-3 DN-45-4 DN-60-1 DN-60-2 30 45 60 30+45+60
+cargo run --release --example dc04 -- fit raw+3:ends8 fixed DN-30-1 DN-30-2 DN-45-3 DN-45-4 DN-60-1 DN-60-2 30 45w 60 30+45+60good 30+45+60w    # also +2, +4, quadratic, total
+cargo run --release --example dc04 -- fit raw:even total ...                  # also raw:odd, raw:double, raw+3:...
+cargo run --release --example dc04 -- compare raw raw:ends8 quadratic quadratic:ends8    # tables of stored fits; the first is the reference
+cargo run --release --example dc04 -- path raw total                          # needs the stored fits of raw
+cargo run --release --example dc04 -- orders 8
+```

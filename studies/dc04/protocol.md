@@ -111,3 +111,9 @@ Written on 2026-12-24 for the real parts of issues 37 and 45, before the first o
 ## Limits set beforehand
 
 No truth on DC04; two or three repeats an angle, and two of six tests with a poor calibration; one model, which is known not to describe all angles; the scatter contains the differences of the specimens. A small residual or a good force is no evidence of identified parameters.
+
+## Changes to this part
+
+1. **Load steps left out in memory**, after F and bending (`:even`, `:odd`), and not by `load_steps thin`, which copies `steps.csv` as it is, so the numbers of the load steps would no longer fit those of `data/dc04_w`. Decided before the first of these fits.
+2. **Path error with other images between the load steps** (one or two later): added after the path errors came out larger than expected, to see whether they depend on the image. It judges nothing.
+3. The scatter at 45 degrees is the mean over its pairs. The protocol did not say so; it is set by what the edges question already used.
