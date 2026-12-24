@@ -1,5 +1,7 @@
 # Is the FE model of a specimen with tight notches fine enough?
 
+> **UNFINISHED, paused on 2026-12-24.** The six planned variants are done, and the limit of 0.05 is missed. Four runs which say why are missing, so there is no conclusion yet. See [State](#state) at the end.
+
 2026-12-24, issue 36. The same question was answered for the demonstrator specimen, whose notches are wide (radii of 8 to 9 mm at the root): mesh, integration and increments moved the fits by at most 0.01 points. Here it is `hole-notches`, the specimen of `fe_hole_notches`: a hole of radius 3 mm, notches of 2.5 and 1.5 mm.
 
 ## Protocol, written before the runs
@@ -38,4 +40,53 @@ uv run --project scripts/fe scripts/fe/convergence.py compare data/fe_convergenc
 
 ```sh
 uv run --project scripts/fe scripts/fe/convergence.py same-mesh data/fe_convergence/hole_notches
+```
+
+The runs with this command were started and stopped before any of them finished.
+
+## Results of the first six runs
+
+Ryzen 9 7950X shared with other work, so times are rough. 18544 points in all meshes, 2623 of them within 1 mm of the outline. Flow curves from p = 0.001 to 0.0645. "Error" is the largest error of the flow curve against the truth, "moved" the largest difference from the curve of the standard model, both in % and signed.
+
+| Model | Elements | Time, s (threads) | Force, last / largest, % | Strain 22 to standard, RMS / max, 1e-6 | Uniform: Y0, H, error, moved | Total: Y0, H, error, moved | Limit |
+|---|---|---|---|---|---|---|---|
+| Standard, 4 increments | 3996 | 476 (1) | | | 210.072, 1604.02, +0.106 | 210.084, 1604.92, +0.128 | |
+| Coarse | 2428 | 266 (1) | -0.0016 / 0.0063 | 167 / 4285 | 210.189, 1600.73, +0.090, +0.054 | 210.203, 1603.77, +0.142, +0.056 | **missed** |
+| Fine | 7166 | 953 (1) | -0.0009 / 0.0033 | 109 / 4822 | 209.965, 1608.46, +0.163, +0.057 | 209.992, 1606.20, +0.125, -0.043 | **missed** |
+| Half | 11760 | 1368 (2) | -0.0015 / 0.0034 | 109 / 4492 | 209.948, 1607.19, +0.131, -0.057 | 210.001, 1602.65, +0.055, -0.073 | **missed** |
+| Full integration, another mesh | 3988 | 1209 (1) | +0.0039 / 0.0141 | 114 / 4809 | 209.928, 1606.48, +0.111, -0.067 | 209.997, 1600.74, +0.014, -0.114 | **missed** |
+| 12 increments, another mesh | 4012 | 1209 (1) | -0.0007 / 0.0084 | 56 / 1701 | 210.055, 1606.11, +0.143, +0.038 | 210.102, 1603.94, +0.114, -0.014 | within |
+
+Strain 22 at the last step against the finest mesh (half), RMS / largest in 1e-6:
+
+| Model | Inside | of it interpolation | of it nodes | Within 1 mm | of it interpolation | of it nodes |
+|---|---|---|---|---|---|---|
+| Standard | 69 / 1031 | 55 / 1035 | 46 / 635 | 234 / 4492 | 156 / 2035 | 179 / 2774 |
+| Coarse | 103 / 1009 | 78 / 984 | 69 / 850 | 345 / 3295 | 227 / 2093 | 288 / 3405 |
+| Fine | 44 / 781 | 38 / 628 | 25 / 287 | 100 / 1213 | 79 / 852 | 66 / 706 |
+| Full integration, another mesh | 85 / 836 | 52 / 635 | 68 / 646 | 230 / 1774 | 158 / 2035 | 168 / 1998 |
+| 12 increments, another mesh | 68 / 790 | 54 / 1086 | 46 / 459 | 229 / 2791 | 157 / 2035 | 181 / 2057 |
+
+- **The limit is missed**, also by the change of the error alone: with elements half the size it falls by 0.07 points for total fields, with full integration by 0.11.
+- The curve does not settle steadily as the mesh gets finer, while strain does. Whether the moves are scatter from one mesh to the next is not known; the missing runs are there to show it.
+- Force changes by at most 0.014% and shows none of this.
+- Against the finest mesh, interpolation within elements and displacements of the nodes contribute about equally to the difference in strain.
+
+## State
+
+**Finished**: the six runs above, in `data/fe_convergence/hole_notches`, with their fits and `convergence.json`; the small run of the demonstrator, in `data/fe_convergence/demonstrator_quick`. There strain 22 of the two meshes differs by 234e-6 RMS inside (500 allowed) and 459e-6 within 1 mm of the outline (1000 allowed).
+
+**Missing**
+
+- The four runs on the same mesh, about 25 minutes on four threads.
+- A full run of the demonstrator with the new check, so whether its tolerances of 100e-6 and 200e-6 are met is not known.
+- The conclusion here, the lesson in `docs/lessons/finite-elements.md`, and, if the limit stays missed, a proposal for structured rings around the notches.
+- `docs/demonstrator.md` must be made again on the user's laptop, with `--repeat` and `--realistic` too: new tolerances change the settings, and recorded runs with other settings are not shown.
+
+```sh
+export CCX=<path to ccx>
+cargo build --release
+uv run --project scripts/fe scripts/fe/convergence.py same-mesh data/fe_convergence/hole_notches
+uv run --project scripts/fe scripts/fe/convergence.py compare data/fe_convergence/hole_notches
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --set run.threads=5 --output data/fe_convergence/demonstrator_full
 ```
