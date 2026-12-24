@@ -1,23 +1,20 @@
 //! Deformation gradient from local fits, and its reduction to modes in time.
 
-use std::path::Path;
+mod common;
 
+use common::sheet;
 use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
 use vfm_rust::bending::Bending;
 use vfm_rust::displacement::{DisplacementError, Displacements, Trim, without_ends};
-use vfm_rust::fast::{Elasticity, Problem};
+use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
 use vfm_rust::local_fit::{
     EDGE_WIDENING, EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields,
     fitted_fields_at_edges, fitted_fields_by_edge, fitted_gradient, fitted_gradient_by_edge,
     suggested_width,
 };
 use vfm_rust::modes::{Modes, keep_modes};
-use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
-
-#[allow(dead_code)]
-#[path = "../examples/study/mod.rs"]
-mod study;
+use vfm_rust::{Gradient2D, GradientSeries};
 
 const SHAPE: (usize, usize) = (34, 40);
 
@@ -739,49 +736,61 @@ fn unloaded_images_remove_the_noise_of_the_reference() {
     assert!(loaded.subtract_unloaded(&unloaded).is_err());
 }
 
-/// `docs/records/smoothing-and-local-fits.md` tabulates the results. The folders are made by
-/// `scripts/dic/correlate.py`, so without them there is nothing to check.
+/// The notched sheet of `common::sheet`, against the parameters behind its force.
+/// `tests/published` does the same with displacements from images.
 #[test]
-fn image_displacements_give_the_documented_parameters() {
-    for (name, y0, h) in [
-        ("image_clean", 209.47, 1585.0),
-        ("image_noise1pc", 209.77, 1588.0),
-    ] {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("data")
-            .join(name);
-        if !folder.is_dir() {
-            eprintln!("skipped: no data/{name}");
-            continue;
-        }
-        let measured = Displacements::from_folder(&folder).unwrap();
-        let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
-        let options = FitOptions {
-            fit: LocalFit::linear(2.7),
-            modes: Modes::Automatic,
-            trim: Some(Trim {
-                rows: 1..108,
-                cols: 1..206,
-            }),
-            bending: Bending::default(),
+fn local_fits_of_a_notched_sheet_give_its_parameters() {
+    let elasticity = Elasticity {
+        youngs_modulus: 200_500.0,
+        poisson_ratio: 0.3,
+    };
+    let truth = LinearHardeningParams {
+        y0: 210.0,
+        h: 1600.0,
+    };
+    let sheet = sheet::sheet();
+    let trim = Trim {
+        rows: 7..53,
+        cols: 0..sheet::SHAPE.1,
+    };
+    let force = sheet.force(&trim, elasticity, truth);
+    let identify = |label: &str, at_edges: bool, modes: Modes| {
+        let (data, trim) = (&sheet.measured, Some(trim.clone()));
+        let fields = if at_edges {
+            let bending = Bending::default();
+            fitted_fields_at_edges(data, sheet::THICKNESS, 2.7, modes, trim, bending)
+        } else {
+            let options = FitOptions {
+                fit: LocalFit::linear(2.7),
+                modes,
+                trim,
+                bending: Bending::default(),
+            };
+            fitted_fields(data, sheet::THICKNESS, &options)
         };
-        let (fields, _) = fitted_fields(&measured, 1.5, &options).unwrap();
-        let (coords, deformation) = (fields.coords, fields.deformation);
-        let field = VirtualGradient::uniform_tension(
-            deformation.shape,
-            deformation.ntime(),
-            coords.calc_roi_height(),
-        );
-        let elasticity = Elasticity {
-            youngs_modulus: 200_500.0,
-            poisson_ratio: 0.3,
+        let fields = fields.unwrap().0;
+        let (coords, f) = (&fields.coords, &fields.deformation);
+        let field = sheet::uniform(coords);
+        let start = LinearHardeningParams {
+            y0: 120.0,
+            h: 500.0,
         };
-        let mut problem =
-            Problem::large_deformation(elasticity, &deformation, &[field], &coords.area, &force)
-                .unwrap();
-        let fit = study::fit(&mut problem, &coords, None).unwrap().unwrap();
-        println!("{name}: Y0 {:.3}, H {:.2}", fit.params.y0, fit.params.h);
-        assert!((fit.params.y0 - y0).abs() < 0.05);
-        assert!((fit.params.h - h).abs() < 1.0);
-    }
+        let fit = Problem::large_deformation(elasticity, f, &[field], &coords.area, &force)
+            .unwrap()
+            .identify(start, &LmOptions::default())
+            .unwrap();
+        println!("{label}: Y0 {:.3}, H {:.2}", fit.params.y0, fit.params.h);
+        assert!(fit.converged);
+        (fit.params.y0, fit.params.h)
+    };
+    let error = |(y0, h): (f64, f64)| (y0 / truth.y0 - 1.0, h / truth.h - 1.0);
+    // Without noise nothing is lost by the choice of modes.
+    let planes = identify("planes", false, Modes::Automatic);
+    let all = identify("planes, all modes", false, Modes::All);
+    assert!((planes.0 - all.0).abs() < 1e-3 && (planes.1 - all.1).abs() < 1e-2);
+    // The window is as wide as the notch is deep. Quadratics at the edges lose less.
+    let planes = error(planes);
+    assert!(planes.0.abs() < 0.012 && planes.1.abs() < 0.025);
+    let quadratics = error(identify("quadratics at edges", true, Modes::All));
+    assert!(quadratics.0.abs() < 0.8 * planes.0.abs() && quadratics.1.abs() < 0.9 * planes.1.abs());
 }

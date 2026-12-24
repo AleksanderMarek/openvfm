@@ -9,6 +9,7 @@
 mod common;
 
 mod command_line;
+mod displacement;
 mod hill;
 mod identification;
 mod stress;
@@ -47,6 +48,15 @@ checks! {
     identification::displacements_of_clean_images needs "image_clean";
     identification::displacements_of_noisy_images needs "image_noise1pc";
     identification::formulation_and_page_of_the_datasets needs "exact_linear", "full_data";
+    identification::local_fits_of_clean_images needs "image_clean";
+    identification::local_fits_of_noisy_images needs "image_noise1pc";
+    displacement::exported_coordinates_are_those_of_the_prepared_data needs "full_data", "full_data_displacement";
+    displacement::matlab_settings_reproduce_the_stored_gradient needs "full_data", "full_data_displacement";
+    displacement::spacing_per_axis_and_edge_differences_are_small needs "full_data", "full_data_displacement";
+    displacement::centred_window_differs_by_the_half_point_shift needs "full_data", "full_data_displacement";
+    displacement::identification_from_displacements needs "full_data", "full_data_displacement";
+    displacement::areas_agree_with_the_stored_ones needs "full_data", "full_data_displacement";
+    displacement::identification_from_displacements_coordinates_force_and_thickness needs "full_data", "full_data_displacement";
     hill::one_test_determines_three_combinations_of_parameters needs "full_data";
     hill::three_of_five_parameters_have_a_second_minimum needs "full_data";
     command_line::matchid_displacements needs "full_data_displacement";

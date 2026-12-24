@@ -7,6 +7,7 @@
 pub mod data;
 pub mod one_test;
 pub mod sbvf;
+pub mod sheet;
 
 use std::f64::consts::PI;
 use std::fs;

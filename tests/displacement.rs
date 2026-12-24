@@ -1,16 +1,16 @@
 //! Deformation gradient and point areas from displacements.
 
-use std::sync::OnceLock;
+mod common;
 
+use common::sheet;
 use ndarray::Array2;
-use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::displacement::{
     Cut, DeformationField, DisplacementError, Displacements, GradientOptions, Outline, Smoothing,
     Spacing, Trim, cell_areas, cell_areas_within, deformation_gradient, specimen_fields,
     without_ends,
 };
 use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
-use vfm_rust::{Force, GradientSeries, VirtualGradient};
+use vfm_rust::{Coords, Force, GradientSeries};
 
 const PITCH: (f64, f64) = (0.2, 0.15);
 /// Grid with a notch in the left side and a hole.
@@ -570,327 +570,241 @@ fn specimen_fields_are_trimmed_together_after_computing() {
     assert_eq!(area[[0, 0]], 2.0);
 }
 
-// The image deformation dataset, against the F which MATLAB computed from it.
+// The notched sheet of `common::sheet`, whose exact gradient is known. `tests/published`
+// has the same questions for the image deformation dataset.
 
-const COMPONENTS: [&str; 4] = ["F11", "F12", "F21", "F22"];
+const ELASTICITY: Elasticity = Elasticity {
+    youngs_modulus: 205_000.0,
+    poisson_ratio: 0.3,
+};
+const TRUTH: LinearHardeningParams = LinearHardeningParams {
+    y0: 210.0,
+    h: 1600.0,
+};
 
-struct Images {
-    raw: Displacements,
-    measured: Measurements,
-    stored: GradientSeries,
+fn whole() -> Trim {
+    Trim {
+        rows: 0..sheet::SHAPE.0,
+        cols: 0..sheet::SHAPE.1,
+    }
 }
 
-fn images() -> &'static Images {
-    static DATA: OnceLock<Images> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let folder =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/full_data_displacement");
-        let dataset = Dataset::find("full_data").unwrap();
-        let measured = dataset.load().unwrap();
-        Images {
-            raw: Displacements::from_folder(&folder).unwrap(),
-            stored: dataset.load_deformation(&measured).unwrap(),
-            measured,
-        }
-    })
-}
-
-/// The settings in `dataInfo` of the MATLAB result: sigma 2, rows 2 to 108 and
-/// columns 2 to 206, counting from 1.
-fn computed(smoothing: Smoothing, spacing: Spacing) -> DeformationField {
-    let trim = Some(Trim {
-        rows: 1..108,
-        cols: 1..206,
-    });
-    let options = GradientOptions {
-        smoothing: Some(smoothing),
-        spacing,
-        trim,
-        ..Default::default()
+/// `nanconv(U, fspecial('gaussian', 12, 2), 'edge', 'nanout')` and the central differences of
+/// `deformationGradient.m`, written out as in `reference/matlab`. `None` where MATLAB
+/// interpolates because a neighbour is missing.
+fn matlab_gradient(data: &Displacements, step: usize, at: (usize, usize)) -> Option<[f64; 4]> {
+    const WINDOW: usize = 12;
+    const SIGMA: f64 = 2.0;
+    let shape = data.x.dim();
+    let filter = |k: usize| {
+        let r = k as f64 - 0.5 * (WINDOW - 1) as f64;
+        (-r * r / (2.0 * SIGMA * SIGMA)).exp()
     };
-    deformation_gradient(&images().raw, &options).unwrap()
-}
-
-/// Whether all four neighbours of a trimmed point are on the specimen.
-fn is_interior(row: usize, col: usize) -> bool {
-    let x = &images().raw.x;
-    let (row, col) = (row + 1, col + 1);
-    [
-        (row, col),
-        (row - 1, col),
-        (row + 1, col),
-        (row, col - 1),
-        (row, col + 1),
-    ]
-    .into_iter()
-    .all(|p| !x[p].is_nan())
-}
-
-/// Maximum and RMS difference of each component, for interior and edge points.
-fn compare(label: &str, field: &DeformationField) -> [[(f64, f64); 4]; 2] {
-    let stored = &images().stored;
-    assert_eq!(field.deformation.shape, stored.shape);
-    let mut sums = [[(0.0_f64, 0.0_f64); 4]; 2];
-    let mut counts = [0_usize; 2];
-    for (a, b) in field.deformation.time_steps.iter().zip(&stored.time_steps) {
-        for ((row, col), &expected) in b.c11.indexed_iter() {
-            let (a, b) = (a.at_point(row, col), b.at_point(row, col));
-            assert_eq!(a[0].is_nan(), expected.is_nan(), "({row}, {col})");
-            if expected.is_nan() {
+    // `conv2(..., 'same')` keeps the full convolution from element `WINDOW / 2` on.
+    let from = |i: usize, k: usize| (i + WINDOW / 2).checked_sub(k);
+    let smooth = |u: &Array2<f64>, (row, col): (usize, usize)| {
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for (i, j) in (0..WINDOW).flat_map(|i| (0..WINDOW).map(move |j| (i, j))) {
+            let (Some(r), Some(c)) = (from(row, i), from(col, j)) else {
                 continue;
+            };
+            if r < shape.0 && c < shape.1 && !u[(r, c)].is_nan() {
+                sum += filter(i) * filter(j) * u[(r, c)];
+                weight += filter(i) * filter(j);
             }
-            let region = usize::from(!is_interior(row, col));
-            for c in 0..4 {
-                let error = (a[c] - b[c]).abs();
-                assert!(error.is_finite());
-                sums[region][c].0 = sums[region][c].0.max(error);
-                sums[region][c].1 += error * error;
-            }
-            counts[region] += 1;
         }
+        sum / weight
+    };
+    let (row, col) = at;
+    if row == 0 || col == 0 || row + 1 == shape.0 || col + 1 == shape.1 {
+        return None;
     }
-    for (region, name) in ["interior", "edge"].into_iter().enumerate() {
-        let points = counts[region] / stored.ntime();
-        for (c, component) in COMPONENTS.into_iter().enumerate() {
-            let sum = &mut sums[region][c];
-            sum.1 = (sum.1 / counts[region] as f64).sqrt();
-            println!(
-                "{label}: {name} ({points} points) {component}: max {:.1e}, rms {:.1e}",
-                sum.0, sum.1
-            );
-        }
+    let along_x = [(row, col - 1), (row, col + 1)];
+    let along_y = [(row - 1, col), (row + 1, col)];
+    let points = [at].into_iter().chain(along_x).chain(along_y);
+    if points.into_iter().any(|p| data.x[p].is_nan()) {
+        return None;
     }
-    sums
+    let pitch_x = (data.x[along_x[1]] - data.x[along_x[0]]) / 2.0;
+    let pitch_y = (data.y[along_y[1]] - data.y[along_y[0]]) / 2.0;
+    let pitch = (pitch_x.abs() + pitch_y.abs()) / 2.0;
+    let (ux, uy) = &data.steps[step];
+    let slope =
+        |u, [a, b]: [(usize, usize); 2], pitch: f64| (smooth(u, b) - smooth(u, a)) / pitch / 2.0;
+    // Y decreases downwards.
+    Some([
+        slope(ux, along_x, pitch) + 1.0,
+        slope(ux, along_y, -pitch),
+        slope(uy, along_x, pitch),
+        slope(uy, along_y, -pitch) + 1.0,
+    ])
 }
 
 #[test]
-fn exported_coordinates_are_those_of_the_prepared_data() {
-    let field = computed(Smoothing::matlab(2.0), Spacing::Mean);
-    let coords = &images().measured.coords;
-    for (a, b) in [(&field.x, &coords.x), (&field.y, &coords.y)] {
-        for (a, b) in a.iter().zip(b) {
-            assert!(a.is_nan() && b.is_nan() || (a - b).abs() <= 5e-7);
-        }
-    }
-    // Y decreases along the rows.
-    assert!(field.y[[1, 100]] < field.y[[0, 100]]);
-}
-
-#[test]
-fn matlab_settings_reproduce_the_stored_gradient() {
+fn matlab_settings_reproduce_the_matlab_algorithm() {
     let smoothing = Smoothing::matlab(2.0);
     assert_eq!(smoothing.window, 12);
-    let [interior, _] = compare("MATLAB", &computed(smoothing, Spacing::Mean));
-    assert!(interior.iter().all(|&(max, _)| max < 1e-13));
-}
-
-#[test]
-fn spacing_per_axis_and_edge_differences_are_small() {
-    let [interior, edge] = compare(
-        "per axis",
-        &computed(Smoothing::matlab(2.0), Spacing::PerAxis),
-    );
-    assert!(interior.iter().all(|&(max, _)| max < 2e-6));
-    // MATLAB fills edge points by interpolation across the convex hull, not by
-    // one-sided differences.
-    assert!(edge.iter().all(|&(max, _)| max < 1e-2));
-}
-
-#[test]
-fn centred_window_differs_by_the_half_point_shift() {
-    let smoothing = Smoothing::centred(2.0);
-    assert_eq!(smoothing.window, 13);
-    let [interior, _] = compare("centred", &computed(smoothing, Spacing::PerAxis));
-    assert!(interior.iter().all(|&(max, _)| max > 1e-4 && max < 1e-2));
-
-    // Averaging the MATLAB result over the four points around (row - 1/2,
-    // col - 1/2) undoes most of its shift.
-    let centred = computed(smoothing, Spacing::Mean).deformation;
-    let shifted = computed(Smoothing::matlab(2.0), Spacing::Mean).deformation;
-    let t = centred.ntime() - 1;
-    let (a, b) = (&centred.time_steps[t].c22, &shifted.time_steps[t].c22);
-    let (mut same_point, mut half_point) = (0.0, 0.0);
-    for ((row, col), &value) in a.indexed_iter().filter(|((r, c), _)| *r > 0 && *c > 0) {
-        let corners = [
-            (row, col),
-            (row - 1, col),
-            (row, col - 1),
-            (row - 1, col - 1),
-        ];
-        if corners.iter().all(|&(r, c)| is_interior(r, c)) {
-            let mean = corners.iter().map(|&p| b[p]).sum::<f64>() / 4.0;
-            same_point += (value - b[[row, col]]).powi(2);
-            half_point += (value - mean).powi(2);
+    // Rows closer than columns, so that the mean pitch is neither of them.
+    let mut data = sheet::sheet().measured;
+    data.y *= 0.95;
+    let trim = Trim {
+        rows: 1..59,
+        cols: 1..35,
+    };
+    let trimmed = GradientOptions {
+        trim: Some(trim),
+        ..options(Some(smoothing), Spacing::Mean)
+    };
+    let field = deformation_gradient(&data, &trimmed).unwrap();
+    let mut worst = 0.0_f64;
+    let mut count = 0;
+    for step in [0, sheet::STEPS - 1] {
+        let f = &field.deformation.time_steps[step];
+        for ((row, col), x) in field.x.indexed_iter() {
+            let at = (row + 1, col + 1);
+            // The coordinates of the point stay with it.
+            assert_eq!(x.to_bits(), data.x[at].to_bits());
+            assert_eq!(field.y[(row, col)].to_bits(), data.y[at].to_bits());
+            if let Some(expected) = matlab_gradient(&data, step, at) {
+                for (a, b) in f.at_point(row, col).into_iter().zip(expected) {
+                    assert!(a.is_finite());
+                    worst = worst.max((a - b).abs());
+                }
+                count += 1;
+            }
         }
     }
-    println!("F22 sum of squares: {same_point:.2e} at the point, {half_point:.2e} shifted back");
-    assert!(half_point < 0.05 * same_point);
+    println!("{count} points, largest difference {worst:.1e}");
+    assert!(count > 3000 && worst < 1e-13);
+}
+
+/// One length for both axes scales each difference by the ratio of pitches.
+#[test]
+fn spacing_per_axis_is_exact_and_the_mean_pitch_is_not() {
+    let f = [1.04, -0.03, 0.07, 0.95];
+    let data = synthetic(-1.0, |x, y| (f[0] * x + f[1] * y, f[2] * x + f[3] * y));
+    let inside = |r: usize, c: usize| full_support(1, r, c);
+    let gradient = |spacing| deformation_gradient(&data, &options(None, spacing)).unwrap();
+    assert!(worst(&gradient(Spacing::PerAxis), |_, _| f, inside) < 1e-12);
+    let mean = 0.5 * (PITCH.0 + PITCH.1);
+    let (a, b) = (PITCH.0 / mean, PITCH.1 / mean);
+    let scaled = [
+        1.0 + (f[0] - 1.0) * a,
+        f[1] * b,
+        f[2] * a,
+        1.0 + (f[3] - 1.0) * b,
+    ];
+    assert!(worst(&gradient(Spacing::Mean), |_, _| scaled, inside) < 1e-12);
+}
+
+/// Smoothing a field whose gradient is linear in space does not change the gradient, but the
+/// even window of MATLAB moves it by half a point along rows and columns.
+#[test]
+fn centred_window_differs_by_the_half_point_shift() {
+    let data = synthetic(-1.0, |x, y| {
+        (
+            x + 0.01 * x * x + 0.004 * x * y,
+            y + 0.02 * y * y - 0.01 * x * x,
+        )
+    });
+    let exact = |x: f64, y: f64| {
+        [
+            1.0 + 0.02 * x + 0.004 * y,
+            0.004 * x,
+            -0.02 * x,
+            1.0 + 0.04 * y,
+        ]
+    };
+    // Y decreases with the row.
+    let shifted = |x: f64, y: f64| exact(x + 0.5 * PITCH.0, y - 0.5 * PITCH.1);
+    let gradient = |smoothing: Smoothing| {
+        let options = options(Some(smoothing), Spacing::PerAxis);
+        let inside = move |r, c| full_support(smoothing.window, r, c);
+        (deformation_gradient(&data, &options).unwrap(), inside)
+    };
+    assert_eq!(Smoothing::centred(2.0).window, 13);
+    let (centred, inside) = gradient(Smoothing::centred(1.0));
+    assert!(worst(&centred, exact, inside) < 1e-11);
+    let (matlab, inside) = gradient(Smoothing::matlab(1.0));
+    assert!(worst(&matlab, shifted, inside) < 1e-11);
+    assert!(worst(&matlab, exact, inside) > 1e-3);
+}
+
+fn identify(deformation: &GradientSeries, coords: &Coords, force: &Force) -> (f64, f64, f64) {
+    let field = sheet::uniform(coords);
+    let start = LinearHardeningParams {
+        y0: 150.0,
+        h: 3000.0,
+    };
+    let fit = Problem::large_deformation(ELASTICITY, deformation, &[field], &coords.area, force)
+        .unwrap()
+        .identify(start, &LmOptions::default())
+        .unwrap();
+    assert!(fit.converged);
+    (fit.params.y0, fit.params.h, fit.ssr)
 }
 
 #[test]
 fn identification_from_displacements() {
-    let coords = &images().measured.coords;
-    let identify = |label: &str, deformation: &GradientSeries| {
-        let field = VirtualGradient::uniform_tension(
-            deformation.shape,
-            deformation.ntime(),
-            coords.calc_roi_height(),
-        );
-        let elasticity = Elasticity {
-            youngs_modulus: 205_000.0,
-            poisson_ratio: 0.3,
-        };
-        let force = &images().measured.force;
-        let fit =
-            Problem::large_deformation(elasticity, deformation, &[field], &coords.area, force)
-                .unwrap()
-                .identify(
-                    LinearHardeningParams {
-                        y0: 150.0,
-                        h: 3000.0,
-                    },
-                    &LmOptions::default(),
-                )
-                .unwrap();
-        assert!(fit.converged);
-        println!(
-            "{label}: Y0 {:.3}, H {:.2}, SSR {:.1}",
-            fit.params.y0, fit.params.h, fit.ssr
-        );
-        (fit.params.y0, fit.params.h)
-    };
-    let stored = identify("stored F", &images().stored);
-    assert!((stored.0 - 210.600).abs() < 0.05 && (stored.1 - 1524.92).abs() < 1.0);
-
-    // Even with the MATLAB settings the result differs a little: the 216 edge
-    // points are filled differently.
-    for (label, smoothing, spacing) in [
-        ("MATLAB settings", Smoothing::matlab(2.0), Spacing::Mean),
-        (
-            "per axis, window 12",
-            Smoothing::matlab(2.0),
-            Spacing::PerAxis,
-        ),
-        (
-            "per axis, window 13",
-            Smoothing::centred(2.0),
-            Spacing::PerAxis,
-        ),
-    ] {
-        let fit = identify(label, &computed(smoothing, spacing).deformation);
-        assert!((fit.0 - stored.0).abs() < 0.2 && (fit.1 - stored.1).abs() < 5.0);
-    }
-}
-
-/// Outline points of the trimmed grid are those without all four neighbours in
-/// the untrimmed one.
-#[test]
-fn areas_agree_with_the_stored_ones() {
-    let field = computed(Smoothing::matlab(2.0), Spacing::Mean);
-    let raw = &images().raw;
+    let sheet = sheet::sheet();
+    // Without the rows at the loaded ends, whose windows are cut. The notch and the sides stay.
     let trim = Trim {
-        rows: 1..108,
-        cols: 1..206,
+        rows: 7..53,
+        cols: 0..sheet::SHAPE.1,
     };
-    let area = cell_areas(&raw.x, &raw.y, THICKNESS, Some(&trim)).unwrap();
-    let stored = &images().measured.coords.area;
-    assert_eq!(area.dim(), stored.dim());
+    let force = sheet.force(&trim, ELASTICITY, TRUTH);
+    let exact = sheet.exact(&trim);
+    let (y0, h, _) = identify(&exact.deformation, &exact.coords, &force);
+    println!("exact F: Y0 {y0:.4}, H {h:.3}");
+    assert!((y0 - TRUTH.y0).abs() < 1e-3 && (h - TRUTH.h).abs() < 0.02);
 
-    // [maximum, sum of squares, points] of the relative difference.
-    let mut sums = [[0.0_f64; 3]; 2];
-    let mut totals = [0.0; 2];
-    for ((row, col), &a) in area.indexed_iter() {
-        assert_eq!(a.is_nan(), field.x[[row, col]].is_nan());
-        if a.is_nan() {
-            continue;
-        }
-        let b = stored[[row, col]];
-        let error = (a - b).abs() / b;
-        let region = &mut sums[usize::from(!is_interior(row, col))];
-        region[0] = region[0].max(error);
-        region[1] += error * error;
-        region[2] += 1.0;
-        totals[0] += a;
-        totals[1] += b;
+    let run = |label: &str, smoothing, spacing| {
+        let options = GradientOptions {
+            trim: Some(trim.clone()),
+            ..options(smoothing, spacing)
+        };
+        let fields = specimen_fields(&sheet.measured, THICKNESS, &options).unwrap();
+        let (y0, h, _) = identify(&fields.deformation, &fields.coords, &force);
+        println!("{label}: Y0 {y0:.3}, H {h:.2}");
+        (y0, h)
+    };
+    let (y0, h) = run("differences alone", None, Spacing::PerAxis);
+    assert!((y0 - TRUTH.y0).abs() < 0.1 && (h - TRUTH.h).abs() < 2.0);
+
+    // A window as wide as the notch is deep lowers the strain there, so stress has to rise
+    // faster with it.
+    let matlab = Some(Smoothing::matlab(2.0));
+    let mean = run("MATLAB settings", matlab, Spacing::Mean);
+    let per_axis = run("per axis, window 12", matlab, Spacing::PerAxis);
+    let centred = run("window 13", Some(Smoothing::centred(2.0)), Spacing::PerAxis);
+    for (y0, h) in [mean, per_axis, centred] {
+        assert!((y0 / TRUTH.y0 - 1.0).abs() < 0.01);
+        assert!((1.05..1.08).contains(&(h / TRUTH.h)));
     }
-    for ([max, squares, count], name) in sums.into_iter().zip(["interior", "edge"]) {
-        println!(
-            "area: {name} ({count} points) relative max {max:.2e}, rms {:.2e}",
-            (squares / count).sqrt()
-        );
-        // The coordinates are exported with six significant digits and the
-        // areas with six decimals.
-        assert!(max < 5e-4);
-    }
-    println!(
-        "area: total {:.6} computed, {:.6} stored, relative difference {:.2e}",
-        totals[0],
-        totals[1],
-        totals[0] / totals[1] - 1.0
-    );
-    assert!((totals[0] / totals[1] - 1.0).abs() < 1e-5);
+    // The pitch is the same along both axes.
+    assert!((mean.0 - per_axis.0).abs() < 1e-6 && (mean.1 - per_axis.1).abs() < 1e-4);
 }
 
+/// From files: coordinates, force and thickness as the only other input.
 #[test]
 fn identification_from_displacements_coordinates_force_and_thickness() {
-    let folder =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/full_data_displacement");
-    let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
-    let options = GradientOptions {
-        smoothing: Some(Smoothing::matlab(2.0)),
-        spacing: Spacing::Mean,
-        trim: Some(Trim {
-            rows: 1..108,
-            cols: 1..206,
-        }),
-        ..Default::default()
+    let folder = common::TempFolder::new("sheet");
+    let sheet = sheet::sheet();
+    sheet.write(&folder.0, &sheet.force(&whole(), ELASTICITY, TRUTH));
+    let measured = Displacements::from_folder(&folder.0).unwrap();
+    let force = Force::from_csv(&folder.0.join("FGlob.csv")).unwrap();
+    let run = |thickness| {
+        let fields = specimen_fields(&measured, thickness, &GradientOptions::default()).unwrap();
+        let height = fields.coords.calc_roi_height();
+        assert!((height - sheet::SHAPE.0 as f64 * sheet::PITCH).abs() < 1e-9);
+        identify(&fields.deformation, &fields.coords, &force)
     };
-    let fields = specimen_fields(&images().raw, THICKNESS, &options).unwrap();
-    let (coords, deformation) = (fields.coords, fields.deformation);
-    let height = coords.calc_roi_height();
-
-    let identify = |label: &str, height: f64| {
-        let field =
-            VirtualGradient::uniform_tension(deformation.shape, deformation.ntime(), height);
-        let elasticity = Elasticity {
-            youngs_modulus: 205_000.0,
-            poisson_ratio: 0.3,
-        };
-        let fit =
-            Problem::large_deformation(elasticity, &deformation, &[field], &coords.area, &force)
-                .unwrap()
-                .identify(
-                    LinearHardeningParams {
-                        y0: 150.0,
-                        h: 3000.0,
-                    },
-                    &LmOptions::default(),
-                )
-                .unwrap();
-        assert!(fit.converged);
-        println!(
-            "{label}, H_roi {height:.4}: Y0 {:.3}, H {:.2}, SSR {:.1}",
-            fit.params.y0, fit.params.h, fit.ssr
-        );
-        (fit.params.y0, fit.params.h, fit.ssr)
-    };
-
-    // With the stored areas these settings give 210.528, 1527.71 and 11731.
-    // The stored areas, rounded to six decimals, are 3.5e-6 larger in total,
-    // which the sum of squared residuals is sensitive enough to show.
-    let fit = identify("computed F and area", height);
-    assert!((fit.0 - 210.528).abs() < 0.01);
-    assert!((fit.1 - 1527.71).abs() < 0.1);
-    assert!((fit.2 - 11731.0).abs() < 10.0);
-
-    let pitch = height / deformation.shape.0 as f64;
-    println!("ROI height {height:.6}, pitch {pitch:.6}");
-    for (label, height) in [
-        ("one pitch less", height - pitch),
-        ("one pitch more", height + pitch),
-        ("1% less", 0.99 * height),
-        ("1% more", 1.01 * height),
-    ] {
-        identify(label, height);
-    }
+    let (y0, h, ssr) = run(THICKNESS);
+    println!("Y0 {y0:.4}, H {h:.3}, SSR {ssr:.3}");
+    assert!((y0 - TRUTH.y0).abs() < 0.1 && (h - TRUTH.h).abs() < 2.5);
+    assert!(ssr < 1.0);
+    // The stress which balances the force falls as the thickness rises.
+    let (thick, _, _) = run(1.01 * THICKNESS);
+    println!("1% thicker: Y0 {thick:.4}");
+    assert!((0.985..0.992).contains(&(thick / y0)));
 }
