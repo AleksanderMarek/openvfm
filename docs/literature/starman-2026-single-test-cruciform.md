@@ -20,7 +20,7 @@ Starman, Maček, Halilovič, Lava, Pierron, Coppieters, 2026. *Towards Single-Te
 
 - Design by force balance and low gradients is better argued than design by spread of strain, and suits DIC.
 - It packs three tensile directions into one test. We already have several directions from notched tests, so for us the joints are the new part, and they are the weak part.
-- Candidate B of the [study on biaxial tests](../research/biaxial-tests.md).
+- Candidate B of the [study on biaxial tests](../../studies/specimens/biaxial-tests.md).
 
 ## Where we differ or disagree
 

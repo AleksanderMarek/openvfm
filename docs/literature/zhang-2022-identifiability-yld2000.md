@@ -20,7 +20,7 @@ Zhang, Van Bael, Andrade-Campos, Coppieters, 2022. *Parameter identifiability an
 - 45° first, for every new shape.
 - A good γ_K is necessary, not sufficient: 7.2 went with an error of 8.6%.
 - The authors plan yield stresses and r-values as unknowns instead of `alphas`. Starman et al. 2026 ([doi:10.4028/p-jz5rxd](https://doi.org/10.4028/p-jz5rxd)) did this and converged in 3 to 5 iterations where the `alphas` failed. *Inference*: worth trying for `data/dn45`, whose fit does not converge.
-- The shape is a candidate in [specimen-geometries](../research/specimen-geometries.md).
+- The shape is a candidate in [specimen-geometries](../../studies/specimens/specimen-geometries.md).
 
 ## Where we differ or disagree
 

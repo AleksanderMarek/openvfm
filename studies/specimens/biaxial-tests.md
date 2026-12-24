@@ -5,7 +5,7 @@ Literature study for issue #47, 2026-12-24. No simulation was done. The work is 
 ## Short answer
 
 - **No study found shows that a cruciform beats several notched tests at equal effort.** None made that comparison. The nearest one has a perforated cruciform ahead of one notched test: 3.7% against 10.0% mean error of the `alphas` with synthetic DIC, 7.1% against 10.6% on real tests [5].
-- **If the model is right, we hardly need a biaxial test.** On a Yld2000-2D material, notched tests at 30, 45 and 60° return the equibiaxial yield stress within 0.19% on exact data and 0.1% after stereo DIC, although no test gets near that state ([perf log](../perf-log.md), "Hill48 fitted to a Yld2000-2D material"). The formula carries it there.
+- **If the model is right, we hardly need a biaxial test.** On a Yld2000-2D material, notched tests at 30, 45 and 60° return the equibiaxial yield stress within 0.19% on exact data and 0.1% after stereo DIC, although no test gets near that state ([log](../anisotropy_fe/log.md), "Hill48 fitted to a Yld2000-2D material"). The formula carries it there.
 - **If the model is wrong, we do.** Hill48 fitted to the same three tests is 5% low at equibiaxial tension, and the force shows 0.2% misfit. *Inference*: the value of a biaxial test is to turn that hidden error into a visible residual. It should be judged by that, and not only by parameter errors with the right model.
 - **The common perforated cruciform sees less than its name says.** Its stress states cluster between uniaxial tension and plane strain at 45° to the arms [4], and with all `alphas` free only α7 was reliable [1].
 - **A cruciform can fail on r-values.** On real AA5086 a notched cruciform gave good yield stresses but too low an r-value at 90°, and wrong ears of a drawn cup. An out-of-plane test on the same sheet did better on both [7].
@@ -149,7 +149,7 @@ A draft ticket was written with this study. In short:
 - **Every small error is virtual.** The best virtual results use the same FE model or a mild DIC chain.
 - **We cannot test it on real data.** No open data set was found, so a cruciform result would stay a statement about our own FE model.
 - **It costs code**: two forces in the solver, the virtual mesh and the FE scripts.
-- **What this does not answer**: the bulge test gives one point, no plane strain and no direction. The measured DC04 notched fits are 7 to 9% low in the bulge test ([perf log](../perf-log.md)), so the model or the tests are wrong somewhere between uniaxial and equibiaxial tension. Only tests in between can show where. The plane strain states of A are the best reason to do it.
+- **What this does not answer**: the bulge test gives one point, no plane strain and no direction. The measured DC04 notched fits are 7 to 9% low in the bulge test ([log](../dc04/log.md)), so the model or the tests are wrong somewhere between uniaxial and equibiaxial tension. Only tests in between can show where. The plane strain states of A are the best reason to do it.
 
 ## Open measured data
 
@@ -177,13 +177,13 @@ PMMA and composite cruciforms with images exist, but do not serve metal plastici
 
 DOIs were checked against Crossref, those of data sets against their repositories.
 
-1. Starman, Zhang, Lava, Halilovič, Coppieters 2024, [10.21741/9781644903131-195](https://doi.org/10.21741/9781644903131-195). Full. [Note](../literature/starman-2024-vfm-perforated-cruciform.md).
-2. Starman, Maček, Halilovič, Lava, Pierron, Coppieters 2026, [10.4028/p-jz5rxd](https://doi.org/10.4028/p-jz5rxd). Full. [Note](../literature/starman-2026-single-test-cruciform.md).
+1. Starman, Zhang, Lava, Halilovič, Coppieters 2024, [10.21741/9781644903131-195](https://doi.org/10.21741/9781644903131-195). Full. [Note](../../docs/literature/starman-2024-vfm-perforated-cruciform.md).
+2. Starman, Maček, Halilovič, Lava, Pierron, Coppieters 2026, [10.4028/p-jz5rxd](https://doi.org/10.4028/p-jz5rxd). Full. [Note](../../docs/literature/starman-2026-single-test-cruciform.md).
 3. Coppieters, Hakoyama, Debruyne, Takahashi, Kuwabara 2018, real test, [10.3390/icem18-05208](https://doi.org/10.3390/icem18-05208). **Parts, through a tool which summarises pages**: check its numbers before use.
-4. The same authors 2018, virtual test, [10.1088/1742-6596/1063/1/012039](https://doi.org/10.1088/1742-6596/1063/1/012039). Full. [Note on 3 and 4](../literature/coppieters-2018-perforated-cruciform.md).
-5. Zhang et al. 2023, [10.1016/j.ijsolstr.2023.112534](https://doi.org/10.1016/j.ijsolstr.2023.112534). Through our [note](../literature/zhang-2023-multiple-experiments.md).
+4. The same authors 2018, virtual test, [10.1088/1742-6596/1063/1/012039](https://doi.org/10.1088/1742-6596/1063/1/012039). Full. [Note on 3 and 4](../../docs/literature/coppieters-2018-perforated-cruciform.md).
+5. Zhang et al. 2023, [10.1016/j.ijsolstr.2023.112534](https://doi.org/10.1016/j.ijsolstr.2023.112534). Through our [note](../../docs/literature/zhang-2023-multiple-experiments.md).
 6. Sharma et al. 2026, [arXiv 2606.17390](https://arxiv.org/abs/2606.17390). Section on the cruciform.
-7. Chen, Wang, Chu et al. 2023, [10.3390/ma16216904](https://doi.org/10.3390/ma16216904). Results and conclusions. [Note](../literature/chen-2023-cruciform-against-out-of-plane.md).
+7. Chen, Wang, Chu et al. 2023, [10.3390/ma16216904](https://doi.org/10.3390/ma16216904). Results and conclusions. [Note](../../docs/literature/chen-2023-cruciform-against-out-of-plane.md).
 8. The specimen of 7: arms 30 mm, corner notches R5 with centres 34 mm apart, 230 mm long, 2 mm sheet [7, Fig. 6]. After Zhang, Léotoing, Guines, Thuillier 2015, [10.1007/s11340-014-9983-y](https://doi.org/10.1007/s11340-014-9983-y), **not reached**.
 9. Two reviews: Rossi et al. 2022, [10.1111/str.12426](https://doi.org/10.1111/str.12426), and Chen, Starman et al. 2024, [10.1007/s11831-024-10200-9](https://doi.org/10.1007/s11831-024-10200-9). Sections on biaxial tests. Second-hand for the papers they describe.
 10. Henriques et al. 2023, [10.21741/9781644902479-124](https://doi.org/10.21741/9781644902479-124). Method and results.
