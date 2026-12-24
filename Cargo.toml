@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 
+# `python/` is the package for Python. Everything here leaves it out unless it is named,
+# so the solver needs neither Python nor PyO3.
+[workspace]
+members = ["python"]
+default-members = ["."]
+
 [dependencies]
 levenberg-marquardt = "0.15.0"
 ndarray = "0.15"
@@ -16,6 +22,7 @@ toml = { version = "1.2", default-features = false, features = ["parse", "preser
 [[example]]
 name = "dc04"
 path = "studies/dc04/dc04.rs"
+test = true
 
 [[example]]
 name = "hill_fe"

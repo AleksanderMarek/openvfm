@@ -44,7 +44,7 @@ On a real 45 degree test of DC04 steel, the Hill48 fit agrees with the [publishe
 
 ## What it does
 
-- **Materials**: von Mises, Hill48 and Yld2000-2D (exponent 6 or 8), each with linear, Swift, Ludwik or Voce hardening, for one or several tests. Hill48 and Yld2000-2D are used from the library, not the command line.
+- **Materials**: von Mises, Hill48 and Yld2000-2D (exponent 6 or 8), each with linear, Swift, Ludwik or Voce hardening, from one mechanical test or several together.
 - **Small strain or large deformation**, chosen when the data are prepared.
 - **Virtual fields**: uniform, your own, or sensitivity-based (total or incremental).
 - **From raw DIC displacements** to the deformation gradient, with local fits that are not biased at edges.
@@ -174,6 +174,39 @@ poisson_ratio = 0.3
 
 A folder with prepared strain works too (`--help` has the layout), and `--write DIR` stores F, strain, stress and the virtual work of every load step as CSV files.
 
+### Hill48 and Yld2000-2D, from several mechanical tests
+
+Put the folders of the mechanical tests in one folder. What they share goes in a `dataset.toml` beside them, the angle of the rolling direction in each:
+
+```text
+sheet/
+  dataset.toml        youngs_modulus = 200000
+                      poisson_ratio = 0.3
+                      thickness = 1.5
+  pull_30/
+    dataset.toml      material_angle = 60
+    X.csv  Y.csv  Ux/  Uy/  FGlob.csv
+  pull_45/
+    dataset.toml      material_angle = 45
+    ...
+  pull_60/
+    dataset.toml      material_angle = 30
+    ...
+```
+
+```sh
+cargo run --release -- sheet --yield hill48 --hardening ludwik --fields total
+cargo run --release -- sheet --yield yld2000 --hardening ludwik --fields total   # --exponent 8 for a = 8
+cargo run --release -- sheet/pull_45 --yield hill48 --fields total               # one mechanical test
+```
+
+- **`material_angle` runs from the horizontal axis x to the rolling direction**, in degrees, positive towards y. It is 90 minus the angle between the pull and the rolling direction ([conventions](docs/conventions.md#material-angle)). The program prints both, so check them.
+- Every folder with data takes part, prepared strain and displacements alike. Folders without data are skipped and named. To fit only some, or data kept elsewhere, make a folder of links: `ln -s /path/to/pull_30 sheet/pull_30`. If the data must stay untouched, make a real folder with a `dataset.toml` and link the files into it.
+- The fit starts from six points and tells which of them reach the best minimum. Read the yield stress and r-value against angle, not the parameters: different sets can describe the same material.
+- Without `--yield` the same folder is fitted with von Mises.
+
+### More options
+
 With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/lessons/flow-curve.md`](docs/lessons/flow-curve.md)).
 
 `--check-steps` tells whether a test has enough load steps: it fits again with every second step left out and reports how far the flow curve moves (see [`docs/lessons/load-steps.md`](docs/lessons/load-steps.md)).
@@ -184,7 +217,7 @@ Full-field maps, as one HTML page in `target/view/`:
 cargo run --release --example view -- full_data
 ```
 
-Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust::fast`. `cargo doc --open` shows examples.
+Every use from code goes through `vfm_rust::fast`. `cargo doc --open` shows examples.
 
 ## Where things are
 
@@ -198,6 +231,7 @@ Hill48 and Yld2000-2D fits, and every other use from code, go through `vfm_rust:
 | `src/vfs` | virtual fields and the virtual mesh |
 | `src/io` | CSV readers, datasets, results for the map viewer |
 | `src/cli` | the command line |
+| [`python`](python/README.md) | the same solver as a Python package, from NumPy arrays |
 | `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
 | `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
 | `reference` | the original MATLAB code, its reports, and papers |
@@ -246,6 +280,6 @@ CI uses Rust 1.100.1 and no data, so the checks of published numbers are reporte
 VFM_BACKEND=portable cargo test --release            # or avx2, avx512
 ```
 
-The tests which run CalculiX, and those of `scripts/dic`, run only by hand: "CalculiX and DIC tests" under Actions, "Run workflow" ([`manual.yml`](.github/workflows/manual.yml)). CI sets no limits on speed.
+The tests which run CalculiX, and those of `scripts/dic` and `python`, run only by hand: "CalculiX, DIC and Python tests" under Actions, "Run workflow" ([`manual.yml`](.github/workflows/manual.yml)). CI sets no limits on speed.
 
 Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).

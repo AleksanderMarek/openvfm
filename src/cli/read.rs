@@ -1,9 +1,9 @@
 //! From files to the input of the solver, and the `Problem` made of it.
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use vfm_rust::fast::{Elasticity, FastError, Problem};
+use vfm_rust::fast::{FastError, Problem};
 use vfm_rust::io::datasets::{
     DisplacementTest, Formulation, Measurements, deformation_from_folder,
 };
@@ -23,7 +23,9 @@ use vfm_rust::strain::modes::{Modes, ModesFound, keep_modes};
 use vfm_rust::{Force, GradientSeries, TimeSeries, VirtualGradient};
 
 use super::fit::time;
-use super::options::{Method, Raw, Source};
+use super::materials::Material;
+use super::options::Options;
+use super::sources::{MechanicalTest, Method, Raw, Source};
 
 /// The strain measure of a formulation, over the whole test.
 pub(super) enum Kinematics {
@@ -191,30 +193,33 @@ pub(super) struct Loaded {
     pub(super) fields: Option<(FieldsFound, (f64, f64))>,
 }
 
+fn read_prepared(
+    folder: &Path,
+    formulation: Formulation,
+    repeats: usize,
+) -> Result<Loaded, Box<dyn Error>> {
+    let loaded = time(repeats, || load(folder, formulation))?;
+    Ok(Loaded {
+        input: loaded.result,
+        load: (loaded.min, loaded.median),
+        fields: None,
+    })
+}
+
 pub(super) fn read(
     source: &Source,
     formulation: Formulation,
     repeats: usize,
 ) -> Result<Loaded, Box<dyn Error>> {
     match source {
-        Source::Prepared(_) | Source::PreparedFolder(..) => {
-            let folder = match source {
-                Source::Prepared(dataset) => {
-                    // For its message if the dataset is missing.
-                    if !dataset.path().is_dir() {
-                        dataset.load()?;
-                    }
-                    dataset.path()
-                }
-                _ => PathBuf::from(source.name()),
-            };
-            let loaded = time(repeats, || load(&folder, formulation))?;
-            Ok(Loaded {
-                input: loaded.result,
-                load: (loaded.min, loaded.median),
-                fields: None,
-            })
+        Source::Prepared(dataset) => {
+            // For its message if the dataset is missing.
+            if !dataset.path().is_dir() {
+                dataset.load()?;
+            }
+            read_prepared(&dataset.path(), formulation, repeats)
         }
+        Source::PreparedFolder(folder) => read_prepared(&folder.path, formulation, repeats),
         Source::Displacements(raw) => {
             let test = time(repeats, || load_displacements(raw))?;
             let input = time(repeats, || fields(raw, &test.result, formulation))?;
@@ -229,13 +234,24 @@ pub(super) fn read(
     }
 }
 
-pub(super) fn prepare(elasticity: Elasticity, input: &Input) -> Result<Problem, FastError> {
+/// With the uniform field, and turned into material axes if the material has any.
+pub(super) fn prepare<M: Material>(
+    test: &MechanicalTest,
+    input: &Input,
+    options: &Options,
+) -> Result<Problem, FastError> {
+    let elasticity = test.source.elasticity();
     let fields = [input.uniform_gradient()];
     let (area, force) = (&input.coords.area, &input.force);
-    match &input.kinematics {
+    let problem = match &input.kinematics {
         Kinematics::SmallStrain(e) => Problem::small_strain(elasticity, e, &fields, area, force),
         Kinematics::LargeDeformation(f) => {
             Problem::large_deformation(elasticity, f, &fields, area, force)
         }
+    }?;
+    let problem = problem.with_unloading(options.unloading);
+    match test.angle {
+        Some(angle) if M::ANISOTROPIC => problem.with_material_angle(angle),
+        _ => Ok(problem),
     }
 }

@@ -8,7 +8,11 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use common::{Specimen, TempFolder};
+use vfm_rust::constitutive::hardening::LinearHardening;
+use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
 use vfm_rust::fast::{Elasticity, LinearHardeningParams};
+use vfm_rust::reference::cost_func::compute_residuals;
 use vfm_rust::strain::bending::Bending;
 use vfm_rust::strain::load_steps::select;
 use vfm_rust::{Coords, Force, GradientSeries, TimeSeries};
@@ -925,4 +929,117 @@ fn check_steps_says_when_there_are_too_few_to_halve() {
         assert!(out.status.success(), "{out:?}");
         assert!(text.contains(expected), "{text}");
     }
+}
+
+/// Yield stress and r of the row of the table which starts with `first`.
+fn behaviour(text: &str, first: &str) -> Vec<f64> {
+    let table = text.lines().skip_while(|l| !l.starts_with("tension, by"));
+    let row = table.skip(2).find(|l| l.starts_with(first)).unwrap();
+    let words = row.split_whitespace().skip(1);
+    words.map(|w| w.parse().unwrap()).collect()
+}
+
+/// A folder of the made-up specimen at three angles, small strain, with forces of the
+/// scalar reference: the fit gives back its yield stresses and r-values.
+fn fit_gives_back(
+    criterion: &str,
+    stress: impl Fn(&TimeSeries, f64) -> TimeSeries,
+    expected: impl Fn(f64) -> [f64; 2],
+) {
+    let folder = TempFolder::new(&format!("cli_{criterion}"));
+    let specimen = Specimen::new(1, 30);
+    let zero = Force::new(specimen.ntime());
+    let field = [specimen.uniform_field()];
+    fs::write(
+        folder.0.join("dataset.toml"),
+        "youngs_modulus = 200000\npoisson_ratio = 0.3\n",
+    )
+    .unwrap();
+    fs::create_dir_all(folder.0.join("notes")).unwrap();
+    for angle in [0.0, 45.0, 90.0] {
+        let stress = stress(&specimen.increments(false), angle);
+        let work = compute_residuals(&stress, &field, &specimen.coords.area, &zero);
+        let test = folder.0.join(format!("angle_{angle}"));
+        specimen.write(&test, &Force::from_vec(work), false, None);
+        let entry = format!("material_angle = {angle}\n");
+        fs::write(test.join("dataset.toml"), entry).unwrap();
+    }
+    let text = output(&[folder.0.to_str().unwrap(), "--yield", criterion]);
+    assert!(text.contains("skipped, no data: notes"), "{text}");
+    assert!(text.contains("3 mechanical tests, fitted together"));
+    for angle in [0.0, 45.0, 90.0] {
+        let found = behaviour(&text, &format!("{angle} "));
+        let [stress, r] = expected(angle);
+        assert!(
+            (found[0] / stress - 1.0).abs() < 2e-3 && (found[2] - r).abs() < 0.02,
+            "{angle}: {stress}, {r}: {text}"
+        );
+    }
+}
+
+fn hardening() -> Box<LinearHardening> {
+    Box::new(LinearHardening {
+        yield_stress_0: 180.0,
+        hardening_modulus: 1500.0,
+    })
+}
+
+#[test]
+fn hill48_is_fitted_to_a_folder_of_folders() {
+    let others = YieldStresses {
+        s22: 160.0,
+        s33: 210.0,
+        s12: 95.0,
+    };
+    let model = |angle| HillPlasticity::new(E, NU, hardening(), others, angle).unwrap();
+    let criterion = model(0.0).coefficients();
+    fit_gives_back(
+        "hill48",
+        |increments, angle| model(angle).calc_stress_from_increments(increments).0,
+        |angle| {
+            [
+                180.0 * criterion.yield_stress_ratio(angle),
+                criterion.lankford(angle),
+            ]
+        },
+    );
+}
+
+#[test]
+fn yld2000_is_fitted_to_a_folder_of_folders() {
+    let alphas = [1.071, 1.000, 0.774, 0.899, 0.923, 0.880, 0.975, 1.010];
+    let criterion = Yld2000::new(alphas, 6.0).unwrap().normalised();
+    fit_gives_back(
+        "yld2000",
+        |increments, angle| {
+            let model = Yld2000Plasticity::new(E, NU, hardening(), criterion, angle).unwrap();
+            model.calc_stress_from_increments(increments).0
+        },
+        |angle| {
+            [
+                180.0 * criterion.yield_stress_ratio(angle),
+                criterion.lankford(angle),
+            ]
+        },
+    );
+}
+
+#[test]
+fn an_anisotropic_material_needs_the_angle_of_the_rolling_direction() {
+    let folder = Folder::new("no_angle");
+    let mut args = vec![folder.path(), "--yield", "hill48"];
+    args.extend(MATERIAL);
+    let out = run(&args);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("material_angle"),
+        "{stderr}"
+    );
+    args.extend(["--material-angle", "60", "--start", "210,1600,200,200,120"]);
+    let text = output(&args);
+    assert!(
+        text.contains("pulled at 30 degrees to the rolling"),
+        "{text}"
+    );
+    assert!(text.contains("NOTE: one mechanical test with the uniform"));
 }

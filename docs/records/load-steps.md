@@ -1,6 +1,6 @@
 ## How many load steps are enough
 
-2026-12-24, issue 45, synthetic part. The solver takes the strain path as straight within a load step. How many steps does an identification need, which ones matter, and what tells that a test has too few? The real DC04 tests are not part of this.
+2026-12-24, issue 45, synthetic part. The solver takes the strain path as straight within a load step. How many steps does an identification need, which ones matter, and what tells that a test has too few? The real DC04 tests are in [the log of that study](../../studies/dc04/log.md#load-steps-of-the-real-tests).
 
 ### Protocol, committed before the first fit
 
@@ -193,7 +193,7 @@ The first number of each heading is for Hill48, the second for `demo`. For compa
 ### Limits
 
 - Synthetic tests with monotonic loading. Paths which turn more, or unload, need more steps.
-- Left out: the real DC04 tests, `yld2000_dn` with noise, incremental fields for several tests together. The finer noisy sets have noise without images.
+- Left out here: the real DC04 tests (done since, see above), `yld2000_dn` with noise, incremental fields for several tests together. The finer noisy sets have noise without images.
 - All references have a finite number of steps, 50 for `yld2000_dn` and `hill-axes`, whose step errors are therefore a little too small.
 - `hill45` with incremental fields: with 8 early steps some starts led to parameters where the stress update does not converge. Such starts are left out.
 - Runs on a Ryzen 9 7950X shared with other work, at most 6 threads. No timings were taken; the rule costs two more fits with half the steps, from the parameters found.

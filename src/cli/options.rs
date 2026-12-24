@@ -1,21 +1,21 @@
 //! What the command line can say, and the parsing of it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use vfm_rust::fast::{
-    Elasticity, LinearHardeningParams, LudwikParams, SensitivityKind, SensitivityOptions,
-    SwiftParams, Unloading, UpdateRule, VoceParams,
-};
-use vfm_rust::io::datasets::{Dataset, Datasets, DisplacementDataset, Entry, Formulation, Truth};
+use vfm_rust::fast::{SensitivityKind, SensitivityOptions, Unloading, UpdateRule};
+use vfm_rust::io::datasets::Formulation;
 use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{Smoothing, Spacing, Trim};
+use vfm_rust::strain::displacement::Trim;
 use vfm_rust::strain::modes::Modes;
 
-use super::laws::check_points;
+use super::materials::{CriterionName, with_material};
+use super::points::{Check, Written};
+use super::sources::{DataArgs, MethodName, Selection};
 
 pub(super) const USAGE: &str = "\
 Identify Y0 and H of a von Mises material with linear hardening, or the parameters
-of Ludwik, Swift or Voce hardening.
+of Ludwik, Swift or Voce hardening. With --yield, those of Hill48 or Yld2000-2D as
+well, from one mechanical test or several together.
 
 Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
 
@@ -30,6 +30,28 @@ A FOLDER with strain/ instead of Ux/ and Uy/ holds prepared strain: X.csv, Y.csv
 area.csv (with the thickness in it), FGlob.csv, strain/{c11,c22,c12}/<step>.csv and,
 for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
 
+Several mechanical tests are fitted together if FOLDER has no data itself but holds
+folders which have, whatever their names:
+
+  sheet/dataset.toml      youngs_modulus = 200000, poisson_ratio = 0.3, thickness = 1.5
+  sheet/pull_30/          data, and dataset.toml with material_angle = 60
+  sheet/pull_60/          data, and dataset.toml with material_angle = 30
+
+What the dataset.toml of a folder leaves out is taken from that of the folder above.
+Options win over both, and are for all mechanical tests. Folders without data are
+skipped and named.
+
+  --yield Y       yield criterion: mises; hill48; or yld2000, Yld2000-2D, whose law is
+                  the flow curve along the rolling direction. The last two need the
+                  angle of the rolling direction, and fit from several starting points
+                  [default: mises]
+  --exponent A    of yld2000: 6 or 8 [default: 6]
+  --material-angle DEG
+                  from the horizontal axis x to the rolling direction, positive towards
+                  y; 90 minus the angle between the pull, along y, and the rolling
+                  direction. For one mechanical test; for several, write
+                  material_angle in the dataset.toml of each
+                  [default: that of dataset.toml; without any, an error]
   --hardening LAW linear, Y = Y0 + H p; ludwik, Y = Y0 + K p^n; swift,
                   Y = K (e0 + p)^n; or voce, Y = Yinf - (Yinf - Y0) exp(-C p), with
                   p the equivalent plastic strain. C has no unit. If the dataset was
@@ -46,6 +68,11 @@ for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
                   marked [default: none for linear; 10,10,0.05 and 2000,10000,1 for
                   ludwik; 10,1e-6,0.01 and 10000,1,1 for swift; 10,10,0.01 and
                   2000,10000,1000 for voce]
+                  In --start, --lower and --upper, hill48 has s22,s33,s12 after the
+                  parameters of the law, and yld2000 a2,a3,a4,a5,a6,a7,a8 [defaults:
+                  6 starts, those of the law with an isotropic and with another shape;
+                  bounds of the law, for linear 10,0 and 2000,20000, then 10,10,5 and
+                  2000,2000,1200 for hill48, 0.3 and 3 for yld2000]
   --formulation F small (strain) or large (deformation gradient)
                   [default: large for displacements and datasets with F,
                   else small]
@@ -63,15 +90,19 @@ for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
   --poisson-ratio NU
                   between -1 and 0.5 [default: that of the dataset]
   --threads N     worker threads [default: all logical cores]
-  --repeats N     runs behind each min and median time [default: 20]
+  --repeats N     runs behind each min and median time [default: 20; 1 with hill48,
+                  yld2000 or several mechanical tests]
   --write DIR     write CSV files: fits.csv with every fit and, for the first which
                   converged, stress (material frame for large deformation), the
                   virtual work of every load step (work_*.csv), and what was
-                  identified from, which makes DIR a FOLDER with prepared strain
-  --scalar        also run the slow scalar reference
-  --check-steps   tell whether the test has enough load steps: after the fits, leave
+                  identified from, which makes DIR a FOLDER with prepared strain,
+                  without a dataset.toml. For hill48 and yld2000 it is the best fit
+                  which converged. Several mechanical tests get a folder each
+  --scalar        also run the slow scalar reference; one mechanical test, mises only
+  --check-steps   tell whether there are enough load steps: after the fits, leave
                   out every second step, once for each half, fit again and report how
-                  far the flow curve moves. Two more fits; not valid for incremental
+                  far the flow curve moves, for hill48 and yld2000 in tension at any
+                  angle, and r. Two more fits; not valid for incremental
                   fields
   --help          show this text
 
@@ -122,11 +153,6 @@ Sensitivity-based virtual fields only:
                   [default: selective:0.1,3.1]
 ";
 
-/// Default widths of the two methods, in grid points.
-const LINEAR_SIGMA: f64 = 2.65;
-
-const GAUSSIAN_SIGMA: f64 = 2.0;
-
 /// The choice of `--hardening`.
 #[derive(Clone, Copy, Default)]
 pub(super) enum LawName {
@@ -137,99 +163,9 @@ pub(super) enum LawName {
     Voce,
 }
 
-/// What to identify from, with everything needed to read it.
-pub(super) enum Source {
-    /// Strain or deformation gradient and areas, prepared earlier.
-    Prepared(Dataset<Truth>),
-    /// The same in a folder given on the command line.
-    PreparedFolder(Box<Folder>),
-    Displacements(Box<Raw>),
-}
-
-/// Prepared strain in a folder given on the command line.
-pub(super) struct Folder {
-    pub(super) path: String,
-    pub(super) description: Option<String>,
-    elasticity: Elasticity,
-    truth: Option<Truth>,
-}
-
-pub(super) struct Raw {
-    /// Of the dataset; the path as given for a folder.
-    name: String,
-    pub(super) description: Option<String>,
-    /// `None` for a folder given on the command line.
-    pub(super) dataset: Option<DisplacementDataset<Truth>>,
-    pub(super) folder: PathBuf,
-    elasticity: Elasticity,
-    truth: Option<Truth>,
-    pub(super) thickness: f64,
-    pub(super) method: Method,
-    /// `None` if not asked for.
-    pub(super) modes: Option<Modes>,
-    pub(super) trim: Option<Trim>,
-    /// Rows removed at each loaded end of what `trim` keeps.
-    pub(super) ends: usize,
-    pub(super) unloaded: Option<PathBuf>,
-    pub(super) bending: Bending,
-}
-
-/// From displacements to the deformation gradient.
-#[derive(Clone, Copy)]
-pub(super) enum Method {
-    Gaussian {
-        smoothing: Option<Smoothing>,
-        spacing: Spacing,
-    },
-    Linear {
-        sigma: f64,
-    },
-    Quadratic {
-        sigma: f64,
-    },
-    ByEdge {
-        sigma: f64,
-    },
-}
-
-/// The choice of `--method`.
-#[derive(Clone, Copy, PartialEq)]
-enum MethodName {
-    Gaussian,
-    Linear,
-    Quadratic,
-    ByEdge,
-}
-
-impl Source {
-    pub(super) fn name(&self) -> &str {
-        match self {
-            Self::Prepared(d) => &d.name,
-            Self::PreparedFolder(folder) => &folder.path,
-            Self::Displacements(raw) => &raw.name,
-        }
-    }
-
-    pub(super) fn elasticity(&self) -> Elasticity {
-        match self {
-            Self::Prepared(d) => d.elasticity,
-            Self::PreparedFolder(folder) => folder.elasticity,
-            Self::Displacements(raw) => raw.elasticity,
-        }
-    }
-
-    pub(super) fn truth(&self) -> Option<Truth> {
-        match self {
-            Self::Prepared(d) => Some(d.truth),
-            Self::PreparedFolder(folder) => folder.truth,
-            Self::Displacements(raw) => raw.truth,
-        }
-    }
-}
-
 pub(super) struct Options {
-    pub(super) source: Source,
-    /// `None` for the default of the source.
+    pub(super) data: Selection,
+    /// `None` for the default of the data.
     pub(super) formulation: Option<Formulation>,
     /// `None` for the uniform virtual field.
     pub(super) kind: Option<SensitivityKind>,
@@ -237,202 +173,16 @@ pub(super) struct Options {
     pub(super) sensitivity: SensitivityOptions,
     pub(super) update: UpdateRule,
     pub(super) unloading: Unloading,
+    pub(super) criterion: CriterionName,
     pub(super) law: LawName,
-    /// As written, because what they mean depends on the law. None for its defaults.
-    pub(super) starts: Vec<String>,
-    pub(super) lower: Option<String>,
-    pub(super) upper: Option<String>,
+    pub(super) points: Written,
     /// 0 lets rayon choose.
     pub(super) threads: usize,
-    pub(super) repeats: usize,
+    /// `None` for the default, which depends on the fit.
+    pub(super) repeats: Option<usize>,
     pub(super) scalar: bool,
     pub(super) check_steps: bool,
     pub(super) write: Option<PathBuf>,
-}
-
-/// What the command line says about the data, before it is put together.
-#[derive(Default)]
-struct DataArgs {
-    name: Option<String>,
-    youngs_modulus: Option<f64>,
-    poisson_ratio: Option<f64>,
-    thickness: Option<f64>,
-    /// The outer `None`, here and below, is for an option which was not given.
-    sigma: Option<Option<f64>>,
-    matlab_window: Option<bool>,
-    method: Option<MethodName>,
-    modes: Option<Modes>,
-    unloaded: Option<PathBuf>,
-    bending: Option<Bending>,
-    trim: Option<Option<Trim>>,
-    ends: Option<usize>,
-}
-
-impl DataArgs {
-    /// An error if an option was given which only displacements have.
-    fn no_displacement_options(&self, name: &str) -> Result<(), String> {
-        let displacement_options = [
-            ("--thickness", self.thickness.is_some()),
-            ("--smoothing", self.sigma.is_some()),
-            ("--window", self.matlab_window.is_some()),
-            ("--method", self.method.is_some()),
-            ("--modes", self.modes.is_some()),
-            ("--unloaded", self.unloaded.is_some()),
-            ("--bending", self.bending.is_some()),
-            ("--trim", self.trim.is_some()),
-            ("--ends", self.ends.is_some()),
-        ];
-        if let Some((option, _)) = displacement_options.iter().find(|(_, given)| *given) {
-            return Err(format!("{option} is for displacements, not '{name}'"));
-        }
-        Ok(())
-    }
-
-    fn source(self) -> Result<Source, String> {
-        let known = datasets()?;
-        let name = match self.name.as_deref() {
-            Some(name) => name,
-            None => {
-                &known
-                    .prepared
-                    .first()
-                    .ok_or("which dataset or folder?")?
-                    .name
-            }
-        };
-        let prepared = known.prepared.iter().find(|d| d.name == name);
-        if let Some(mut dataset) = prepared.cloned() {
-            self.no_displacement_options(name)?;
-            let elasticity = &mut dataset.elasticity;
-            elasticity.youngs_modulus = self.youngs_modulus.unwrap_or(elasticity.youngs_modulus);
-            elasticity.poisson_ratio = self.poisson_ratio.unwrap_or(elasticity.poisson_ratio);
-            return Ok(Source::Prepared(dataset));
-        }
-
-        let dataset = known.displacements.iter().find(|d| d.name == name).cloned();
-        let path = Path::new(name);
-        if dataset.is_none() && !path.is_dir() {
-            return Err(format!(
-                "unknown dataset or folder '{name}'\n{}",
-                dataset_list(&known)
-            ));
-        }
-        let prepared = dataset.is_none() && path.join("strain").is_dir();
-        let file = match dataset {
-            Some(_) => None,
-            None => Entry::of_folder(path, !prepared).map_err(|e| e.to_string())?,
-        };
-        let required = |given: Option<f64>, configured: Option<f64>, option: &str| {
-            given
-                .or(configured)
-                .ok_or(format!("a folder needs {option}"))
-        };
-        let configured = (dataset.as_ref().map(|d| d.elasticity))
-            .or_else(|| file.as_ref().map(|f| f.elasticity));
-        let elasticity = Elasticity {
-            youngs_modulus: required(
-                self.youngs_modulus,
-                configured.map(|e| e.youngs_modulus),
-                "--youngs-modulus",
-            )?,
-            poisson_ratio: required(
-                self.poisson_ratio,
-                configured.map(|e| e.poisson_ratio),
-                "--poisson-ratio",
-            )?,
-        };
-        if prepared {
-            self.no_displacement_options(name)?;
-            return Ok(Source::PreparedFolder(Box::new(Folder {
-                path: name.to_string(),
-                description: file.as_ref().and_then(|f| f.description.clone()),
-                elasticity,
-                truth: file.and_then(|f| f.truth),
-            })));
-        }
-        let configured = (dataset.as_ref().map(|d| d.thickness))
-            .or_else(|| file.as_ref().and_then(|f| f.thickness));
-        let thickness = required(self.thickness, configured, "--thickness")?;
-        let method = self.method()?;
-        Ok(Source::Displacements(Box::new(Raw {
-            name: name.to_string(),
-            description: (dataset.as_ref().map(|d| d.description.clone()))
-                .or_else(|| file.as_ref().and_then(|f| f.description.clone())),
-            folder: (dataset.as_ref()).map_or_else(|| PathBuf::from(name), |d| d.path()),
-            elasticity,
-            truth: (dataset.as_ref().map(|d| d.truth))
-                .or_else(|| file.as_ref().and_then(|f| f.truth)),
-            thickness,
-            method,
-            modes: self.modes,
-            trim: self.trim.unwrap_or_else(|| {
-                (dataset.as_ref().and_then(|d| d.trim.clone()))
-                    .or_else(|| file.and_then(|f| f.trim))
-            }),
-            ends: self.ends.unwrap_or(0),
-            dataset,
-            unloaded: self.unloaded,
-            bending: self.bending.unwrap_or_default(),
-        })))
-    }
-
-    fn method(&self) -> Result<Method, String> {
-        // Without --method, the options which only the Gaussian has choose it.
-        let gaussian = self.matlab_window.is_some() || self.sigma == Some(None);
-        let name = self.method.unwrap_or(if gaussian {
-            MethodName::Gaussian
-        } else {
-            MethodName::Linear
-        });
-        if name != MethodName::Gaussian {
-            if self.matlab_window.is_some() {
-                return Err("--window is for --method gaussian".to_string());
-            }
-            let sigma = self.sigma.unwrap_or(Some(LINEAR_SIGMA));
-            let sigma =
-                sigma.ok_or("--method linear, quadratic or by-edge needs a --smoothing width")?;
-            return Ok(match name {
-                MethodName::Quadratic => Method::Quadratic { sigma },
-                MethodName::ByEdge => Method::ByEdge { sigma },
-                _ => Method::Linear { sigma },
-            });
-        }
-        let sigma = self.sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
-        let matlab = self.matlab_window.unwrap_or(false);
-        if matlab && sigma.is_none() {
-            return Err("--window needs smoothing".to_string());
-        }
-        Ok(Method::Gaussian {
-            smoothing: sigma.map(if matlab {
-                Smoothing::matlab
-            } else {
-                Smoothing::centred
-            }),
-            spacing: if matlab {
-                Spacing::Mean
-            } else {
-                Spacing::PerAxis
-            },
-        })
-    }
-}
-
-/// Those of `datasets.toml`; none if there is no such file, as folders need none.
-pub(super) fn datasets() -> Result<Datasets, String> {
-    if !Datasets::repository_file().exists() {
-        return Ok(Datasets::default());
-    }
-    Datasets::of_repository().map_err(|e| e.to_string())
-}
-
-pub(super) fn dataset_list(known: &Datasets) -> String {
-    let line = |name: &str, description: &str| format!("  {name:<22}  {description}\n");
-    let prepared = known.prepared.iter();
-    let prepared: String = prepared.map(|d| line(&d.name, &d.description)).collect();
-    let raw = known.displacements.iter();
-    let raw: String = raw.map(|d| line(&d.name, &d.description)).collect();
-    let default = known.prepared.first().map_or("none", |d| &d.name);
-    format!("Datasets (default {default}):\n{prepared}Raw displacements:\n{raw}")
 }
 
 /// `None` if help was requested.
@@ -448,8 +198,9 @@ pub(super) fn parse_args(
     // A setting of the sensitivity-based fields which was given.
     let mut sensitivity_setting = None;
     let mut law = LawName::default();
-    let (mut starts, mut lower, mut upper) = (Vec::new(), None, None);
-    let (mut threads, mut repeats, mut scalar) = (0, 20, false);
+    let (mut criterion, mut exponent) = (CriterionName::default(), None);
+    let mut points = Written::default();
+    let (mut threads, mut repeats, mut scalar) = (0, None, false);
     let mut write = None;
     let mut check_steps = false;
     while let Some(arg) = args.next() {
@@ -459,11 +210,12 @@ pub(super) fn parse_args(
             "--scalar" => scalar = true,
             "--check-steps" => check_steps = true,
             "--threads" => threads = parse_count(&value()?)?,
-            "--repeats" => repeats = parse_count(&value()?)?,
+            "--repeats" => repeats = Some(parse_count(&value()?)?),
             "--formulation" => formulation = Some(parse_formulation(&value()?)?),
             "--youngs-modulus" => data.youngs_modulus = Some(parse_modulus(&value()?)?),
             "--poisson-ratio" => data.poisson_ratio = Some(parse_poisson(&value()?)?),
             "--thickness" => data.thickness = Some(parse_thickness(&value()?)?),
+            "--material-angle" => data.material_angle = Some(parse_angle(&value()?)?),
             "--smoothing" => data.sigma = Some(parse_sigma(&value()?)?),
             "--window" => data.matlab_window = Some(parse_window(&value()?)?),
             "--method" => data.method = Some(parse_method(&value()?)?),
@@ -479,14 +231,19 @@ pub(super) fn parse_args(
             "--update" => update = parse_update(&value()?)?,
             "--unloading" => unloading = parse_unloading(&value()?)?,
             "--hardening" => law = parse_law(&value()?)?,
-            "--start" => starts.push(value()?),
-            "--lower" => lower = Some(value()?),
-            "--upper" => upper = Some(value()?),
+            "--yield" => criterion = parse_criterion(&value()?)?,
+            "--exponent" => exponent = Some(parse_exponent(&value()?)?),
+            "--start" => points.starts.push(value()?),
+            "--lower" => points.lower = Some(value()?),
+            "--upper" => points.upper = Some(value()?),
             "--write" => write = Some(value()?.into()),
             name if name.starts_with('-') => return Err(format!("unknown option {name}")),
             name => {
                 if let Some(first) = data.name.replace(name.to_string()) {
-                    return Err(format!("one dataset or folder, not '{first}' and '{name}'"));
+                    return Err(format!(
+                        "one dataset or folder, not '{first}' and '{name}'; to fit several \
+                         mechanical tests together, give the folder which holds their folders"
+                    ));
                 }
             }
         }
@@ -497,24 +254,37 @@ pub(super) fn parse_args(
     if let (Some(setting), None) = (&sensitivity_setting, kind) {
         return Err(format!("{setting} needs --fields total or incremental"));
     }
-    // The fit parses them again, for its own law.
-    match law {
-        LawName::Linear => check_points::<LinearHardeningParams>(&starts, &lower, &upper)?,
-        LawName::Ludwik => check_points::<LudwikParams>(&starts, &lower, &upper)?,
-        LawName::Swift => check_points::<SwiftParams>(&starts, &lower, &upper)?,
-        LawName::Voce => check_points::<VoceParams>(&starts, &lower, &upper)?,
+    if let Some(exponent) = exponent {
+        if !matches!(criterion, CriterionName::Yld2000 { .. }) {
+            return Err("--exponent is for --yield yld2000".to_string());
+        }
+        criterion = CriterionName::Yld2000 { exponent };
+    }
+    let anisotropic = criterion != CriterionName::VonMises;
+    if data.material_angle.is_some() && !anisotropic {
+        return Err(
+            "--material-angle is for --yield hill48 or yld2000: von Mises has no axes".to_string(),
+        );
+    }
+    if scalar && anisotropic {
+        return Err("--scalar is for --yield mises only".to_string());
+    }
+    // The fit parses them again, for its own material.
+    with_material(criterion, law, Check(&points))?;
+    let data = data.selection(anisotropic)?;
+    if scalar && data.tests.len() > 1 {
+        return Err("--scalar is for one mechanical test".to_string());
     }
     Ok(Some(Options {
-        source: data.source()?,
+        data,
         formulation,
         kind,
         sensitivity,
         update,
         unloading,
+        criterion,
         law,
-        starts,
-        lower,
-        upper,
+        points,
         threads,
         repeats,
         scalar,
@@ -688,6 +458,36 @@ fn parse_count(text: &str) -> Result<usize, String> {
 fn parse_ends(text: &str) -> Result<usize, String> {
     let wrong = |_| format!("--ends needs a number of rows, 0 or more, not '{text}'");
     text.parse().map_err(wrong)
+}
+
+fn parse_criterion(text: &str) -> Result<CriterionName, String> {
+    match text {
+        "mises" => Ok(CriterionName::VonMises),
+        "hill48" => Ok(CriterionName::Hill48),
+        "yld2000" => Ok(CriterionName::Yld2000 { exponent: 6 }),
+        _ => Err(format!(
+            "unknown yield criterion '{text}': use mises, hill48 or yld2000"
+        )),
+    }
+}
+
+fn parse_exponent(text: &str) -> Result<usize, String> {
+    match text {
+        "6" => Ok(6),
+        "8" => Ok(8),
+        _ => Err(format!(
+            "the exponent of Yld2000-2D is 6 or 8, not '{text}'"
+        )),
+    }
+}
+
+fn parse_angle(text: &str) -> Result<f64, String> {
+    match parse_number(text)? {
+        angle if angle.abs() <= 180.0 => Ok(angle),
+        _ => Err(format!(
+            "the material angle must be between -180 and 180 degrees, not {text}"
+        )),
+    }
 }
 
 fn parse_law(text: &str) -> Result<LawName, String> {

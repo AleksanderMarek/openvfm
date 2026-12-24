@@ -10,6 +10,8 @@ pub const FEWEST_STEPS: usize = 10;
 /// Change of the flow curve, in %, above which the result depends on the load steps.
 /// Guidance, found on synthetic tests with uniform and total fields.
 pub const LARGEST_CHANGE: f64 = 0.35;
+/// The same for the change of an r-value.
+pub const LARGEST_CHANGE_OF_R: f64 = 0.035;
 /// Plastic strain from which flow curves are compared.
 pub const CURVES_FROM: f64 = 0.001;
 

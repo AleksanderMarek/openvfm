@@ -25,6 +25,8 @@ const KEYS: [&str; 9] = [
     "trim",
     "origin",
 ];
+/// Only in a `dataset.toml`.
+const ANGLE_KEY: &str = "material_angle";
 /// Those which only raw displacements have.
 const DISPLACEMENT_KEYS: [&str; 3] = ["thickness", "trim", "origin"];
 
@@ -68,7 +70,13 @@ impl Datasets {
             let description = section.required("description", Section::text)?;
             let dir = root.join(section.required("dir", Section::text)?);
             let displacements = section.required("data", Section::data)?;
-            let entry = section.entry(displacements)?;
+            let entry = section.entry(Some(displacements))?;
+            let elasticity = Elasticity {
+                youngs_modulus: (entry.youngs_modulus)
+                    .ok_or_else(|| section.missing("youngs_modulus"))?,
+                poisson_ratio: (entry.poisson_ratio)
+                    .ok_or_else(|| section.missing("poisson_ratio"))?,
+            };
             let truth = entry.truth.ok_or_else(|| section.missing("truth"))?;
             if displacements {
                 let origin = section.text("origin")?;
@@ -78,7 +86,7 @@ impl Datasets {
                     dir,
                     origin: origin.unwrap_or_else(|| "not found".to_string()),
                     thickness: (entry.thickness).ok_or_else(|| section.missing("thickness"))?,
-                    elasticity: entry.elasticity,
+                    elasticity,
                     truth,
                     trim: entry.trim,
                 });
@@ -87,7 +95,7 @@ impl Datasets {
                     name: name.clone(),
                     description,
                     dir,
-                    elasticity: entry.elasticity,
+                    elasticity,
                     truth,
                 });
             }
@@ -96,13 +104,19 @@ impl Datasets {
     }
 }
 
-/// What an entry says about the data, apart from where they are.
-#[derive(Clone, Debug)]
+/// What a `dataset.toml` says about the data of its folder. Everything can be left out:
+/// the folder above or the user may give it.
+#[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub description: Option<String>,
-    pub elasticity: Elasticity,
-    /// In mm. `Some` for displacements, and only for them.
+    /// In MPa.
+    pub youngs_modulus: Option<f64>,
+    pub poisson_ratio: Option<f64>,
+    /// In mm. Only displacements need it.
     pub thickness: Option<f64>,
+    /// From x to the rolling direction, positive towards y, in degrees; see
+    /// [`Problem::with_material_angle`](crate::fast::Problem::with_material_angle).
+    pub material_angle: Option<f64>,
     /// `None` for the whole grid.
     pub trim: Option<Trim>,
     /// `None` if the parameters are not known.
@@ -113,6 +127,39 @@ impl Entry {
     /// The `dataset.toml` of `folder`, if it has one. `displacements` says whether the
     /// folder holds raw displacements or prepared strain.
     pub fn of_folder(folder: &Path, displacements: bool) -> Result<Option<Self>, LoadError> {
+        Self::read(folder, |section| {
+            if section.data("data")?.is_some_and(|d| d != displacements) {
+                let found = if displacements {
+                    "displacements"
+                } else {
+                    "strain"
+                };
+                return Err(
+                    section.wrong("data", &format!("differs from the folder, with {found}"))
+                );
+            }
+            section.entry(Some(displacements))
+        })
+    }
+
+    /// The `dataset.toml` of a folder which holds folders with data, if it has one: what
+    /// it says is for all of them.
+    pub fn of_folder_above(folder: &Path) -> Result<Option<Self>, LoadError> {
+        Self::read(folder, |section| {
+            for key in ["data", "trim"] {
+                if section.table.contains_key(key) {
+                    let what = "belongs to the dataset.toml of one mechanical test, not above it";
+                    return Err(section.wrong(key, what));
+                }
+            }
+            section.entry(None)
+        })
+    }
+
+    fn read(
+        folder: &Path,
+        entry: impl Fn(&Section) -> Result<Self, LoadError>,
+    ) -> Result<Option<Self>, LoadError> {
         let file = folder.join(FOLDER_FILE);
         if !file.exists() {
             return Ok(None);
@@ -123,22 +170,27 @@ impl Entry {
             name: None,
             table: &table,
         };
-        section.only(&KEYS)?;
+        section.only(&[&KEYS[..], &[ANGLE_KEY]].concat())?;
         if let Some(key) = ["dir", "origin"].iter().find(|k| table.contains_key(**k)) {
             return Err(section.wrong(
                 key,
                 "belongs to datasets.toml: here the folder is the dataset",
             ));
         }
-        if section.data("data")?.is_some_and(|d| d != displacements) {
-            let found = if displacements {
-                "displacements"
-            } else {
-                "strain"
-            };
-            return Err(section.wrong("data", &format!("differs from the folder, with {found}")));
+        entry(&section).map(Some)
+    }
+
+    /// With what is missing here taken from the folder above. A description and a trim
+    /// are of one mechanical test and stay as they are.
+    pub fn or_above(self, above: &Self) -> Self {
+        Self {
+            youngs_modulus: self.youngs_modulus.or(above.youngs_modulus),
+            poisson_ratio: self.poisson_ratio.or(above.poisson_ratio),
+            thickness: self.thickness.or(above.thickness),
+            material_angle: self.material_angle.or(above.material_angle),
+            truth: self.truth.or(above.truth),
+            ..self
         }
-        section.entry(displacements).map(Some)
     }
 }
 
@@ -223,8 +275,9 @@ impl Section<'_> {
         }
     }
 
-    fn entry(&self, displacements: bool) -> Result<Entry, LoadError> {
-        if !displacements {
+    /// `displacements` is `None` where it is not known, above the folders with data.
+    fn entry(&self, displacements: Option<bool>) -> Result<Entry, LoadError> {
+        if displacements == Some(false) {
             let given = DISPLACEMENT_KEYS
                 .iter()
                 .find(|k| self.table.contains_key(**k));
@@ -232,22 +285,9 @@ impl Section<'_> {
                 return Err(self.wrong(key, "is for displacements, not prepared strain"));
             }
         }
-        let youngs_modulus = self.required("youngs_modulus", Self::number)?;
-        if youngs_modulus <= 0.0 {
-            return Err(self.wrong("youngs_modulus", "must be positive"));
-        }
-        let poisson_ratio = self.required("poisson_ratio", Self::number)?;
-        if !(poisson_ratio > -1.0 && poisson_ratio < 0.5) {
-            return Err(self.wrong("poisson_ratio", "must be between -1 and 0.5"));
-        }
-        let thickness = if displacements {
-            let thickness = self.required("thickness", Self::number)?;
-            if thickness <= 0.0 {
-                return Err(self.wrong("thickness", "must be positive"));
-            }
-            Some(thickness)
-        } else {
-            None
+        let checked = |key: &str, valid: fn(f64) -> bool, rule: &str| match self.number(key)? {
+            Some(value) if !valid(value) => Err(self.wrong(key, rule)),
+            value => Ok(value),
         };
         let trim = self.text("trim")?.map(|text| {
             Trim::parse(&text)
@@ -255,11 +295,18 @@ impl Section<'_> {
         });
         Ok(Entry {
             description: self.text("description")?,
-            elasticity: Elasticity {
-                youngs_modulus,
-                poisson_ratio,
-            },
-            thickness,
+            youngs_modulus: checked("youngs_modulus", |e| e > 0.0, "must be positive")?,
+            poisson_ratio: checked(
+                "poisson_ratio",
+                |nu| nu > -1.0 && nu < 0.5,
+                "must be between -1 and 0.5",
+            )?,
+            thickness: checked("thickness", |t| t > 0.0, "must be positive")?,
+            material_angle: checked(
+                ANGLE_KEY,
+                |angle| angle.abs() <= 180.0,
+                "must be between -180 and 180 degrees",
+            )?,
             trim: trim.transpose()?,
             truth: self.truth()?,
         })

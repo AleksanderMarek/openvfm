@@ -3,12 +3,15 @@
 
 mod common;
 
+use std::fs;
+
 use common::{TempFolder, specimen};
 use vfm_rust::fast::{
     FastVonMises, Fit, LinearHardeningParams, LmOptions, LudwikParams, Problem, StressHistory,
 };
 use vfm_rust::io::datasets::{
-    Dataset, Datasets, Entry, FOLDER_FILE, Measurements, Truth, stress_errors,
+    Dataset, Datasets, Entry, FOLDER_FILE, Found, Layout, Measurements, Truth, find_tests,
+    stress_errors,
 };
 use vfm_rust::io::loaders::LoadError;
 use vfm_rust::strain::displacement::Trim;
@@ -143,7 +146,7 @@ origin = "make it so"
 
 fn read(folder: &TempFolder, text: &str) -> Result<Datasets, LoadError> {
     let file = folder.0.join("datasets.toml");
-    std::fs::write(&file, text).unwrap();
+    fs::write(&file, text).unwrap();
     Datasets::from_file(&file)
 }
 
@@ -152,7 +155,7 @@ fn of_folder(
     text: &str,
     displacements: bool,
 ) -> Result<Option<Entry>, LoadError> {
-    std::fs::write(folder.0.join(FOLDER_FILE), text).unwrap();
+    fs::write(folder.0.join(FOLDER_FILE), text).unwrap();
     Entry::of_folder(&folder.0, displacements)
 }
 
@@ -307,7 +310,7 @@ fn a_folder_can_describe_its_data() {
     assert!(Entry::of_folder(&folder.0, true).unwrap().is_none());
     let least = "youngs_modulus = 200000\npoisson_ratio = 0.3\n";
     let entry = of_folder(&folder, least, false).unwrap().unwrap();
-    assert_eq!(entry.elasticity.youngs_modulus, 200_000.0);
+    assert_eq!(entry.youngs_modulus, Some(200_000.0));
     assert!(entry.truth.is_none() && entry.thickness.is_none() && entry.description.is_none());
     let text = format!("data = \"displacements\"\n{least}thickness = 1.5\ntrim = \"0:2,1:3\"\n");
     let entry = of_folder(&folder, &text, true).unwrap().unwrap();
@@ -325,8 +328,11 @@ fn a_folder_can_describe_its_data() {
             "{error}"
         );
     };
-    fails(least, true, "missing key 'thickness'");
-    fails("poisson_ratio = 0.3", false, "missing key 'youngs_modulus'");
+    fails(
+        "material_angle = 300",
+        true,
+        "key 'material_angle' must be between",
+    );
     fails(&format!("{least}E = 1"), false, "unknown key 'E'");
     fails(
         &format!("{least}dir = \"x\""),
@@ -343,6 +349,48 @@ fn a_folder_can_describe_its_data() {
         true,
         "key 'data' differs from the folder",
     );
+}
+
+#[test]
+fn folders_with_data_are_found_and_take_what_is_missing_from_above() {
+    let folder = TempFolder::new("folder_of_folders");
+    let nothing = find_tests(&folder.0).err().unwrap().to_string();
+    assert!(nothing.contains("strain/") && nothing.contains("Ux/"));
+    for sub in ["b/strain", "a/Ux", "notes"] {
+        fs::create_dir_all(folder.0.join(sub)).unwrap();
+    }
+    let Found::Several { tests, skipped } = find_tests(&folder.0).unwrap() else {
+        panic!("the folder itself has no data");
+    };
+    let [a, b, notes] = ["a", "b", "notes"].map(|name| folder.0.join(name));
+    assert_eq!(
+        tests,
+        [
+            (a.clone(), Layout::Displacements),
+            (b.clone(), Layout::Prepared)
+        ]
+    );
+    assert_eq!(skipped, [notes]);
+    let one = find_tests(&b).unwrap();
+    assert!(matches!(one, Found::One(Layout::Prepared)));
+
+    let above = "youngs_modulus = 200000\npoisson_ratio = 0.3\nthickness = 1.5\n";
+    fs::write(folder.0.join(FOLDER_FILE), above).unwrap();
+    let own = "youngs_modulus = 210000\nmaterial_angle = -30\n";
+    fs::write(a.join(FOLDER_FILE), own).unwrap();
+    let above = Entry::of_folder_above(&folder.0).unwrap().unwrap();
+    let own = Entry::of_folder(&a, true).unwrap().unwrap();
+    let both = own.or_above(&above);
+    assert_eq!(both.youngs_modulus, Some(210_000.0));
+    assert_eq!(both.poisson_ratio, Some(0.3));
+    assert_eq!(
+        (both.thickness, both.material_angle),
+        (Some(1.5), Some(-30.0))
+    );
+
+    fs::write(folder.0.join(FOLDER_FILE), "trim = \"0:2,1:3\"").unwrap();
+    let error = Entry::of_folder_above(&folder.0).err().unwrap().to_string();
+    assert!(error.contains("key 'trim' belongs to"), "{error}");
 }
 
 #[test]

@@ -5,10 +5,12 @@
 //! and [`Entry`]; the keys are described at the top of `datasets.toml`.
 
 mod config;
+mod folders;
 
 use std::path::{Path, PathBuf};
 
 pub use config::{Datasets, Entry, FOLDER_FILE};
+pub use folders::{Found, Layout, find_tests};
 
 use crate::fast::{Elasticity, FastError, LinearHardeningParams, LudwikParams};
 use crate::io::loaders::LoadError;
