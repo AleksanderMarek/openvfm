@@ -29,8 +29,8 @@ pub fn create_uniform_c22_virtual_field(
     };
 
     // Set c22 component to 1.0 / H for all time steps
-    for time_step in 0..ntime {
-        for v in vf.strain.time_steps[time_step].c22.iter_mut() {
+    for step in &mut vf.strain.time_steps {
+        for v in step.c22.iter_mut() {
             *v = 1.0 / height;
         }
     }
