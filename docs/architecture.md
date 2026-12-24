@@ -35,6 +35,8 @@ The fast path is tested against the reference. It also borrows from `reference/k
 | Fit | `identify_tests` in `fast/identify.rs`, or `identify_tests_with_sensitivity` in `fast/sensitivity.rs`; both end in `levenberg_marquardt` in `fast/identify.rs` | parameters |
 | Output | `cli/print.rs`; `--write` in `cli/write.rs` | |
 
+The package for Python is in `python/` at the root, a crate of its own over the same library: `deformation.rs` does the work of `read`, `problem.rs` of `prepare`, `fit.rs` of the fits, and `with_model!` in `material.rs` picks the types of criterion and law at run time.
+
 The command line is in `cli/` and belongs to the program, not the library. The fits, the load step check (`strain/load_steps.rs`) and `--scalar` are in `cli/fit.rs`. The hardening laws with their starting points and bounds are in `cli/laws.rs`. The full-field maps come from `examples/view.rs` and `io/report.rs`.
 
 ## When sensitivity-based fields are updated
