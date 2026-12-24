@@ -9,7 +9,7 @@
 //! - `TimeSeries`: Collection of Tensor2D across time steps
 //! - `GradientSeries`: non-symmetric tensor fields (deformation gradient, virtual gradients)
 //! - `Coords`: 2D grid coordinates (X, Y)
-//! - `F`: Force/load data (Vec<f64>)
+//! - `F`: Force/load data (`Vec<f64>`)
 
 pub mod coords;
 pub mod forces;

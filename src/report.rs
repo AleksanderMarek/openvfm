@@ -72,7 +72,7 @@ pub struct Report {
     pub fields: Option<SensitivityKind>,
     pub perturbation: f64,
     pub fit: Fit,
-    /// Fastest of [`RUNS`] identifications.
+    /// Fastest of `RUNS` identifications.
     pub fit_ms: f64,
     pub shape: (usize, usize),
     /// Row-major grid index of each valid point, in increasing order.

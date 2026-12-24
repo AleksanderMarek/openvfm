@@ -1,0 +1,169 @@
+# Checks of every push and pull request, one job each. CalculiX and DIC are in manual.yml.
+# No data are in git, so the checks of published numbers are reported as skipped.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer run cancels the older one of the same branch; on master every run is finished.
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/master' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.100.1
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: cargo fmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --component rustfmt
+      - run: cargo fmt --check
+
+  clippy:
+    name: cargo clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --component clippy
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-clippy-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  test:
+    name: cargo test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-test-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+      - run: lscpu | grep 'Model name'
+      - run: cargo test --locked --release --no-run
+      # The whole suite once with each kernel which the processor of this runner has.
+      # VFM_BACKEND replaces the detection in all code which picks a kernel.
+      - name: cargo test with each kernel
+        run: |
+          status=0
+          for backend in avx512 avx2 portable; do
+            if [ "$backend" = avx512 ] && ! grep -qw avx512f /proc/cpuinfo; then
+              echo "::notice::SKIPPED kernel AVX-512: the processor of this runner does not have it"
+              continue
+            fi
+            echo "::notice::Tests run with the $backend kernel"
+            export VFM_BACKEND="$backend"
+            cargo test --locked --release --lib the_kernel_is_reported -- --nocapture || status=1
+            cargo test --locked --release --no-fail-fast || status=1
+          done
+          exit $status
+
+  msrv:
+    name: cargo check with Rust 1.89
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # rust-version of Cargo.toml
+      RUST: 1.89.0
+      RUSTUP_TOOLCHAIN: 1.89.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-msrv-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo check --locked --all-targets
+
+  doc:
+    name: cargo doc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-doc-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo doc --locked --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  fe:
+    name: scripts/fe tests without CalculiX
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Graphics libraries which gmsh links to, see README.md.
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1 libglu1-mesa \
+              libgomp1 libfontconfig1 libx11-6 libxext6 libxrender1 libxfixes3 \
+              libxcursor1 libxft2 libxinerama1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: scripts/fe/uv.lock
+          cache-suffix: fe
+      # The tests of the UMATs need a Fortran compiler but no CalculiX. -rs lists what is
+      # skipped, with counts and reasons.
+      - run: |
+          FC=$(command -v gfortran-13)
+          export FC
+          uv run --locked --project scripts/fe --with pytest==9.2.0 pytest -rs scripts/fe
+
+  ruff:
+    name: ruff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      - run: uvx ruff@0.17.8 check

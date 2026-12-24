@@ -211,4 +211,26 @@ VFM_REQUIRE_DATA=1 cargo test --release
 
 `tests/displacement.rs` has not been moved yet: 7 of its tests fail without `full_data` and `full_data_displacement`.
 
+## CI
+
+GitHub Actions runs these on every push and pull request, one job each ([`ci.yml`](.github/workflows/ci.yml)). Run them from the root before pushing:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --release --no-fail-fast
+cargo +1.89 check --all-targets                      # the oldest Rust which is supported
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
+uvx ruff@0.17.8 check
+```
+
+CI uses Rust 1.100.1 and no data, so the checks of published numbers are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512. To do the same:
+
+```sh
+VFM_BACKEND=portable cargo test --release            # or avx2, avx512
+```
+
+The tests which run CalculiX, and those of `scripts/dic`, run only by hand: "CalculiX and DIC tests" under Actions, "Run workflow" ([`manual.yml`](.github/workflows/manual.yml)). CI sets no limits on speed.
+
 Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).
