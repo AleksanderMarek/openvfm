@@ -1,6 +1,6 @@
 # Test data from CalculiX
 
-Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear or Ludwik hardening, or, from Python, a Fortran UMAT. Every script explains its options with `--help`.
+Specimen geometry and material in, a dataset folder out: displacements on a DIC grid and the force, optionally with exact strain, deformation gradient and stress. The material is von Mises with linear or Ludwik hardening, Hill48 by a Fortran UMAT, or, from Python, another UMAT. Every script explains its options with `--help`.
 
 ```sh
 export CCX=<path to ccx>    # see Installing CalculiX below
@@ -18,6 +18,7 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 - `noise.py`: noise of DIC on exact displacements, with the correlation of overlapping subsets.
 - `compare_abaqus.py`: runs an Abaqus mesh in CalculiX and compares displacements and force at every load step.
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
+- `hill_dn.sh`, `section_force.py`, `umat.py`: see [Hill48](#hill48).
 - `test_fe.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
 
 ## Ludwik hardening
@@ -62,6 +63,26 @@ export CCX=<build folder>/ccx
 - CalculiX expands plane elements to solids, so the UMAT gets all six components (`ndi` 3, `nshr` 3). One written for plane stress or shells in Abaqus does not fit without change.
 - CalculiX 2.23 gives such a UMAT a wrong stress at the start of each increment, because `umat_abaqusnl.f` never sets the stretch `u0`. The script corrects it. Without that, only UMATs which compute stress from total strain work.
 - `umat_j2.f`, on one distorted element up to 5% strain and back, differs from the `*PLASTIC` of CalculiX by 0.05% in force and 0.12 MPa in stress. The cause is not known.
+
+## Hill48
+
+`umat_hill.f` is Hill48 with Ludwik hardening, in the parameters of `src/constitutive/hill_plasticity.rs`. It needs its own CalculiX (`JOBS` sets the threads of the first build), which runs `*PLASTIC` as well:
+
+```sh
+JOBS=8 scripts/fe/build_ccx.sh $HOME/.local/share/vfm-fe/envs/fe scripts/fe/umat_hill.f $HOME/.local/share/vfm-fe/umat_hill
+export CCX=$HOME/.local/share/vfm-fe/umat_hill/ccx
+scripts/fe/hill_dn.sh data/hill_dn <work folder>    # five angles of pull at once
+cargo run --release --example hill_fe -- check
+cargo run --release --example hill_fe -- fit
+```
+
+- One test: `specimen.py --hardening ludwik --hill S22,S33,S12 --angle DEGREES`. The angle runs from x to the rolling direction, positive towards y, so it is 90 minus the angle of the pull. Rows run along +Y, so nothing is mirrored.
+- **Shear yield stresses through the thickness** (s13, s23) are isotropic, Y0 / sqrt(3), unless given in Python (`Hill`). Plane stress does not determine them.
+- The material axes turn with the material: CalculiX gives an `ABAQUSNL` material ln U and takes Cauchy stress in the frame turned by R, components 11, 22, 33, 12, 13, 23 with engineering shear. An element which stretches and shears while it turns by 60 degrees agrees with the stress update alone within 0.001 MPa.
+- `solve` stops if CalculiX lacks the UMAT.
+- `umat.py` calls a UMAT from Python without CalculiX, also in plane stress. It needs the gfortran of the environment, or another one in `FC`.
+- `section_force.py` integrates the stress over sections and compares with the reaction.
+- The tests need `CCX_HILL` set to this CalculiX, else those which run it are skipped.
 
 ## Choices which matter
 

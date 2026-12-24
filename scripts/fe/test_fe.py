@@ -14,16 +14,20 @@ import pytest
 from fe import (
     CORNERS,
     MIDDLES,
+    Hill,
     Located,
     Ludwik,
     Material,
     Mesh,
+    read_results,
     shape_functions,
     solve,
+    write_input,
 )
 from mesh import Cut, Sheet, mesh
 from noise import subset_weights
 from specimen import SHAPES, grid, grid_of, material_of, width_at
+from umat import Umat, compiler
 
 needs_ccx = pytest.mark.skipif(
     not (os.environ.get("CCX") or shutil.which("ccx")),
@@ -325,3 +329,177 @@ def test_the_law_is_recorded(tmp_path, law):
                 },
             }[law]
         )
+
+
+# The published fit of DN-45-3, reference/papers/README.md.
+DC04 = dict(e=2e5, nu=0.3, y0=174.3, k=504.4, n=0.51, s22=176.7, s33=190.5, s12=106.3)
+ISOTROPIC = DC04 | dict(s22=174.3, s33=174.3, s12=174.3 / 3**0.5)
+STRONG = DC04 | dict(s22=140.0, s33=230.0, s12=80.0)
+PULLS = [0, 30, 45, 60, 90]
+
+needs_fortran = pytest.mark.skipif(
+    not Path(compiler()).exists(), reason="no Fortran compiler, set FC"
+)
+needs_hill = pytest.mark.skipif(
+    not os.environ.get("CCX_HILL"), reason="CCX_HILL is not a CalculiX with umat_hill.f"
+)
+
+
+@pytest.fixture(scope="module")
+def hill_umat(tmp_path_factory):
+    source = Path(__file__).parent / "umat_hill.f"
+    return Umat(source, tmp_path_factory.mktemp("umat"))
+
+
+@needs_fortran
+@pytest.mark.parametrize("pull", PULLS)
+@pytest.mark.parametrize("material", [DC04, STRONG], ids=["dc04", "strong"])
+def test_tangent_of_the_hill_umat(hill_umat, pull, material):
+    """All six components, against central differences, from states on a random path."""
+    constants = Hill(**material, angle=90 - pull, s13=90.0, s23=120.0).constants()
+    random = np.random.default_rng(pull)
+    stress, state, worst, plastic = np.zeros(6), np.zeros(1), 0.0, 0
+    for _ in range(40):
+        increment = 1.5e-3 * random.normal(size=6)
+        _, after, tangent = hill_umat.update(constants, stress, state, increment)
+        difference = np.empty((6, 6))
+        for j in range(6):
+            step = np.zeros(6)
+            step[j] = 1e-8
+            ahead, behind = (
+                hill_umat.update(constants, stress, state, increment + s)[0]
+                for s in (step, -step)
+            )
+            difference[:, j] = (ahead - behind) / 2e-8
+        assert np.allclose(tangent, tangent.T, atol=1e-6 * abs(tangent).max())
+        worst = max(worst, abs(tangent - difference).max() / abs(difference).max())
+        plastic += after[0] > state[0]
+        stress, state, _ = hill_umat.update(constants, stress, state, increment)
+    print(f"largest error of the tangent: {worst:.1e}, {plastic} plastic steps")
+    assert plastic > 20 and worst < 1e-6
+
+
+@needs_fortran
+@pytest.mark.parametrize("pull", PULLS)
+def test_yield_and_strain_ratio_of_the_hill_umat(hill_umat, pull):
+    """Tension along y until p = 0.02: the closed form of Hill48 for the angle."""
+    material = Hill(**DC04, angle=90 - pull)
+    a = np.radians(pull)
+    c, s = np.cos(a) ** 2, np.sin(a) ** 2
+    r22, r12 = (material.y0 / material.s22) ** 2, (material.y0 / material.s12) ** 2
+    two_h = 1 + r22 - (material.y0 / material.s33) ** 2
+    ratio = (c**2 + r22 * s**2 - two_h * c * s + r12 * c * s) ** -0.5
+    constants = material.constants()
+    stress, state = np.zeros(6), np.zeros(1)
+    # Stress controlled: solve for the strain which gives tension along y.
+    for p in np.linspace(0, 0.02, 21):
+        target = np.zeros(6)
+        target[1] = ratio * (material.y0 + material.k * p**material.n) + 1e-3
+        strain = np.zeros(6)
+        for _ in range(200):
+            new, after, d = hill_umat.update(constants, stress, state, strain)
+            if abs(new - target).max() < 1e-8:
+                break
+            strain += np.linalg.solve(d, target - new)
+        else:
+            pytest.fail("tension not reached")
+        elastic = np.array([-0.3, 1, -0.3, 0, 0, 0]) * (target[1] - stress[1]) / 2e5
+        flow, (stress, state) = strain - elastic, (new, after)
+    assert np.isclose(state[0], 0.02, rtol=1e-3)
+    # Width over thickness, against the r-value of Hill48.
+    g, h = 1 - two_h / 2, two_h / 2
+    f, n = r22 - h, r12 / 2
+    expected = (h + (2 * n - f - g - 4 * h) * c * s) / (f * s + g * c)
+    assert np.isclose(flow[0] / flow[2], expected, rtol=1e-6)
+
+
+@needs_hill
+def test_isotropic_hill_is_von_mises(tmp_path, monkeypatch):
+    """Against *PLASTIC of the packaged algorithm, on a notched specimen."""
+    monkeypatch.setenv("CCX", os.environ["CCX_HILL"])
+    model = mesh(Sheet(12, 20, [Cut(-6, 1, 3, 3), Cut(6, -1, 2, 2)]), 1.2, 0.6)
+    pull = 0.4 * (np.arange(1, 21) / 20) ** 1.5
+    options = dict(stress=True, substeps=4, threads=2)
+    ludwik = Ludwik(**{k: ISOTROPIC[k] for k in ("e", "nu", "y0", "k", "n")})
+    hill = Hill(**ISOTROPIC, angle=37)
+    a, b = (
+        solve(model, "CPS8R", 1.5, m, pull, tmp_path / name, **options)
+        for name, m in (("plastic", ludwik), ("umat", hill))
+    )
+    force = abs(b.force / a.force - 1).max()
+    stress = b.stress - a.stress
+    rms, largest = np.sqrt((stress**2).mean()), abs(stress).max()
+    print(f"force {force:.2%}, stress {rms:.3f} RMS, {largest:.2f} MPa at most")
+    assert force < 1e-3 and rms < 0.3 and largest < 5
+
+
+def prescribed(folder, nodal, material, model, ccx):
+    """CalculiX with all in-plane displacements given, (steps, nodes, 2). Results."""
+    folder.mkdir(parents=True, exist_ok=True)
+    write_input(
+        folder / "job.inp", model, "CPS8R", 0.01, material, nodal[:, 0, 0], True
+    )
+    text = (folder / "job.inp").read_text()
+    head, rest = text.split("*AMPLITUDE, NAME=PULL\n")
+    points, rest = rest[rest.index("*TIME POINTS") :].split("*STEP")
+    amplitudes, fixed = "", ""
+    for i, k in np.ndindex(len(model.nodes), 2):
+        amplitudes += f"*AMPLITUDE, NAME=A{i}X{k}\n0., 0.\n"
+        amplitudes += "".join(
+            f"{t + 1}., {u:.12g}\n" for t, u in enumerate(nodal[:, i, k])
+        )
+        fixed += f"*BOUNDARY, AMPLITUDE=A{i}X{k}\n{i + 1}, {k + 1}, {k + 1}, 1.\n"
+    step = f", NLGEOM, INC=100000\n*STATIC\n1., {len(nodal)}., 1e-6, 1.\n{fixed}"
+    output = rest[rest.index("*NODE PRINT") :]
+    (folder / "job.inp").write_text(
+        head + amplitudes + points + "*STEP" + step + output
+    )
+    with open(folder / "ccx.log", "w") as log:
+        subprocess.run([ccx, "-i", "job"], cwd=folder, stdout=log, check=True)
+    assert Hill.SIGN in (folder / "ccx.log").read_text()
+    return read_results(folder, model, 0.01, len(nodal))
+
+
+@needs_hill
+@needs_fortran
+@pytest.mark.parametrize("pull", PULLS)
+def test_material_axes_turn_with_the_material(tmp_path, hill_umat, pull):
+    """One element stretched and sheared while it turns by 60 degrees, without symmetry.
+    The stress is that of the plane stress update of ln U in fixed axes, turned by R."""
+    material = Hill(**DC04, angle=90 - pull)
+    model, steps = square().quadratic(), 240
+    f = np.empty((steps, 2, 2))
+    for t in range(steps):
+        a = np.radians(60) * (t + 1) / steps
+        turn = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+        u = np.array([[-0.02, 0.03], [0.03, 0.06]]) * ((t + 1) / steps) ** 1.5
+        values, vectors = np.linalg.eigh(u)
+        f[t] = turn @ vectors @ np.diag(np.exp(values)) @ vectors.T
+    nodal = np.einsum("tij,nj->tni", f - np.eye(2), model.nodes)
+    # One increment per load step: in between, nodes would leave the arc of the turn.
+    results = prescribed(tmp_path, nodal, material, model, os.environ["CCX_HILL"])
+    stress, state, old = np.zeros(3), np.zeros(1), np.zeros((2, 2))
+    errors = []
+    for t in range(steps):
+        values, vectors = np.linalg.eigh(f[t].T @ f[t])
+        log_u = vectors @ np.diag(0.5 * np.log(values)) @ vectors.T
+        r = f[t] @ vectors @ np.diag(values**-0.5) @ vectors.T
+        d = log_u - old
+        increment = [d[0, 0], d[1, 1], 2 * d[0, 1]]
+        constants = material.constants()
+        stress, state, _ = hill_umat.plane_stress(constants, stress, state, increment)
+        old = log_u
+        s = r @ np.array([[stress[0], stress[2]], [stress[2], stress[1]]]) @ r.T
+        errors.append(results.stress[t, 0] - [s[0, 0], s[1, 1], s[0, 1]])
+    worst = abs(np.array(errors)).max()
+    print(f"turned by 60 degrees: {worst:.3f} MPa of {abs(results.stress).max():.0f}")
+    assert worst < 0.01
+
+
+@needs_ccx
+def test_a_missing_umat_is_reported(tmp_path):
+    if os.environ.get("CCX") == os.environ.get("CCX_HILL"):
+        pytest.skip("CCX has the UMAT")
+    with pytest.raises(SystemExit, match="umat_hill|failed"):
+        material = Hill(**DC04, angle=45)
+        solve(square().quadratic(), "CPS8R", 1.5, material, [0.001], tmp_path)

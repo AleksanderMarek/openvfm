@@ -120,6 +120,49 @@ class UserMaterial:
 
 
 @dataclass
+class Hill:
+    """Hill48 with Ludwik hardening, by `umat_hill.f`: CCX must be built with it. Yield
+    stresses in MPa as in `src/constitutive/hill_plasticity.rs`: y0 + k ep^n is the flow
+    curve along the rolling direction. `angle` runs from x to the rolling direction,
+    positive towards y, in degrees, so the pull along y is at 90 - angle from rolling."""
+
+    e: float
+    nu: float
+    y0: float
+    k: float
+    n: float
+    s22: float
+    s33: float
+    s12: float
+    angle: float
+    # Shear through the thickness. Plane stress does not depend on them; the solids of
+    # CalculiX see a little. By default isotropic, y0 / sqrt(3).
+    s13: float | None = None
+    s23: float | None = None
+
+    name: ClassVar[str] = "ABAQUSNL_HILL"
+    # What the UMAT writes to the log.
+    SIGN: ClassVar[str] = "vfm umat_hill"
+
+    def __post_init__(self):
+        self.s13 = self.s13 or self.y0 / np.sqrt(3)
+        self.s23 = self.s23 or self.y0 / np.sqrt(3)
+        Ludwik(self.e, self.nu, self.y0, self.k, self.n)
+        if min(self.s22, self.s33, self.s12, self.s13, self.s23) <= 0:
+            raise ValueError("yield stresses must be positive")
+        a, b, c = 1 / self.y0, 1 / self.s22, 1 / self.s33
+        if not abs(a - b) < c < a + b:
+            raise ValueError("the yield surface is not closed, see hill_plasticity.rs")
+
+    def constants(self) -> list[float]:
+        yields = [self.s22, self.s33, self.s12, self.s13, self.s23]
+        return [self.e, self.nu, self.y0, self.k, self.n, *yields, self.angle]
+
+    def cards(self) -> str:
+        return UserMaterial(self.name, self.constants(), 1).cards()
+
+
+@dataclass
 class Mesh:
     nodes: np.ndarray  # (n, 2), mm
     elements: np.ndarray  # (m, 4 or 8), from 0, corners first
@@ -190,7 +233,7 @@ def write_input(
     mesh: Mesh,
     element: str,
     thickness: float,
-    material: Material | Ludwik | UserMaterial,
+    material: Material | Ludwik | Hill | UserMaterial,
     displacements: np.ndarray,
     stress: bool = False,
     substeps: int = 1,
@@ -255,7 +298,7 @@ def solve(
     mesh: Mesh,
     element: str,
     thickness: float,
-    material: Material | Ludwik | UserMaterial,
+    material: Material | Ludwik | Hill | UserMaterial,
     displacements,
     folder: Path,
     stress: bool = False,
@@ -302,6 +345,10 @@ def solve(
     text = (folder / "ccx.log").read_text()
     if code or "*ERROR" in text or "Job finished" not in text:
         raise SystemExit(f"CalculiX failed, see {folder / 'ccx.log'}")
+    if getattr(material, "SIGN", "") not in text:
+        raise SystemExit(
+            f"{find_ccx()} has no umat_hill.f, see Fortran UMATs in scripts/fe/README.md"
+        )
     results = read_results(folder, mesh, thickness, len(displacements))
     if not keep:
         job.with_suffix(".dat").unlink()
