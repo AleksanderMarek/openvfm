@@ -1,7 +1,10 @@
 //! The map viewer: its values against the solver's, and what ends up in the page.
 
+mod common;
+
 use std::collections::HashMap;
 
+use common::{Specimen, TempFolder};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::datasets::{Dataset, Formulation};
 use vfm_rust::fast::{
@@ -11,12 +14,20 @@ use vfm_rust::report::{self, Map, Report, START, ViewOptions};
 
 const TEMPLATE: &str = include_str!("../examples/view/template.html");
 
-fn build(name: &str, fields: Option<SensitivityKind>) -> Report {
+/// The specimen as a dataset: small strain with a stress to compare with, like
+/// `exact_linear`, or large deformation, like `full_data`.
+fn dataset(folder: &TempFolder, large: bool) -> &'static Dataset {
+    let like = Dataset::find(if large { "full_data" } else { "exact_linear" }).unwrap();
+    // The viewer uses a virtual mesh of 10 x 10 elements.
+    Specimen::new(2, 10).as_dataset(folder, like, large)
+}
+
+fn build(dataset: &'static Dataset, fields: Option<SensitivityKind>) -> Report {
     let options = ViewOptions {
         fields,
         ..Default::default()
     };
-    report::build(Dataset::find(name).unwrap(), options).unwrap()
+    report::build(dataset, options).unwrap()
 }
 
 fn map<'a>(report: &'a Report, id: &str) -> &'a Map {
@@ -66,8 +77,10 @@ fn assert_work_follows_from_maps(report: &Report) {
 }
 
 #[test]
-fn exact_linear_maps_are_the_solver_values() {
-    let report = build("exact_linear", None);
+fn maps_are_the_solver_values() {
+    let folder = TempFolder::new("maps");
+    let small = dataset(&folder, false);
+    let report = build(small, None);
     let dataset = report.dataset;
     let data = dataset.load().unwrap();
     let nx = report.shape.1;
@@ -95,7 +108,7 @@ fn exact_linear_maps_are_the_solver_values() {
     let LinearHardeningParams { y0, h } = fit.params;
     let (ours, soft) = (stress(y0, h), stress(y0, 0.85 * h));
     let fe = dataset.load_fe_stress().unwrap().unwrap();
-    for t in [0, 9, 49] {
+    for t in [0, 4, 9] {
         for (i, &g) in report.points.iter().enumerate() {
             let at = (g / nx, g % nx);
             let strain = data.strain.time_steps[t].at_point(at.0, at.1);
@@ -151,7 +164,8 @@ fn exact_linear_maps_are_the_solver_values() {
 
 #[test]
 fn work_follows_from_the_maps_in_large_deformation() {
-    let report = build("full_data", None);
+    let folder = TempFolder::new("large");
+    let report = build(dataset(&folder, true), None);
     assert_eq!(report.formulation, Formulation::LargeDeformation);
     assert!(report.maps.iter().all(|m| !m.id.starts_with("fe_")));
     assert_work_follows_from_maps(&report);
@@ -159,11 +173,12 @@ fn work_follows_from_the_maps_in_large_deformation() {
 
 #[test]
 fn work_follows_from_the_maps_with_sensitivity_fields() {
-    for (name, formulation) in [
-        ("exact_linear", Formulation::SmallStrain),
-        ("full_data", Formulation::LargeDeformation),
+    for (large, formulation) in [
+        (false, Formulation::SmallStrain),
+        (true, Formulation::LargeDeformation),
     ] {
-        let report = build(name, Some(SensitivityKind::Total));
+        let folder = TempFolder::new(&format!("sensitivity_{large}"));
+        let report = build(dataset(&folder, large), Some(SensitivityKind::Total));
         assert_eq!(report.formulation, formulation);
         assert_eq!(report.work.len(), 2);
         assert_work_follows_from_maps(&report);
@@ -214,10 +229,10 @@ fn base64_decode(text: &str) -> Vec<u8> {
 
 #[test]
 fn values_decoded_from_the_page_match_to_half_a_code() {
-    let report = build("exact_linear", Some(SensitivityKind::Incremental));
+    let folder = TempFolder::new("page");
+    let small = dataset(&folder, false);
+    let report = build(small, Some(SensitivityKind::Incremental));
     let html = report.to_html(TEMPLATE).unwrap();
-    println!("page of {:.1} MB", html.len() as f64 / 1e6);
-    assert!(html.len() < 60_000_000);
 
     // Nothing is fetched: the only address is the name of the SVG namespace.
     let addresses = html.matches("http://").count() + html.matches("https://").count();

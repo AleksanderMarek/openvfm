@@ -1,9 +1,12 @@
-//! The fast kernel against the scalar reference, on real data.
+//! The fast kernel against the scalar reference. `tests/published` repeats the comparison
+//! on every point of `full_data`.
+
+mod common;
 
 use std::sync::OnceLock;
 
+use common::{Specimen, specimen};
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain,
     Problem, StressHistory,
@@ -23,15 +26,17 @@ struct Data {
 
 fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let data = Dataset::find("full_data").unwrap().load().unwrap();
-        Data {
-            increments: data.strain.compute_increments(),
-            field: data.uniform_field(),
-            coords: data.coords,
-            force: data.force,
-        }
-    })
+    DATA.get_or_init(|| data_on(specimen()))
+}
+
+fn data_on(specimen: &Specimen) -> Data {
+    let coords = &specimen.coords;
+    Data {
+        increments: specimen.increments(false),
+        field: specimen.uniform_field(),
+        coords: Coords::from_arrays(coords.x.clone(), coords.y.clone(), coords.area.clone()),
+        force: specimen.imperfect_force(Elasticity::new(E, NU), params(210.0, 1600.0), false),
+    }
 }
 
 fn params(y0: f64, h: f64) -> LinearHardeningParams {
@@ -68,7 +73,7 @@ fn stress_matches_scalar_reference() {
         let (expected, peeq) = reference.calc_stress_from_increments(&d.increments);
         // Both regimes must be present for the comparison to mean anything.
         let yielded = peeq.iter().filter(|&&p| p > 0.0).count();
-        assert!(yielded > 1000, "only {yielded} points yielded");
+        assert!(yielded > strain.len() / 3, "only {yielded} points yielded");
 
         for backend in [Backend::Avx512, Backend::Avx2, Backend::Portable] {
             if !backend.is_available() {
@@ -103,19 +108,22 @@ fn stress_matches_scalar_reference() {
                  at or above {:.2e} MPa ({} states)",
                 max_err[0], count[0], max_err[1], count[1]
             );
-            assert!(count[0] > 1000 && count[1] > 1000);
+            let states = strain.len() * strain.ntime();
+            assert!(count.iter().all(|&count| count > states / 4));
             assert!(max_err[0] < 1e-3 && max_err[1] < 1e-3);
         }
     }
 }
 
-/// A partly filled last block (70 points), and strain steps far larger than the
-/// measured ones, which are the hard case for the Newton solve.
+/// A partly filled last block (70 points), and strain steps far larger than those of a
+/// test, which are the hard case for the Newton solve.
 #[test]
 fn small_grids_and_large_steps_match_reference() {
-    let crop = ndarray::s![50..57, 60..70];
+    // Across the band, between the notches.
+    let crop = ndarray::s![20..27, 8..18];
+    let all = Specimen::new(2, 10).increments(false);
     for scale in [1.0, 30.0] {
-        let steps = data().increments.time_steps.iter().map(|s| {
+        let steps = all.time_steps.iter().map(|s| {
             let cut = |a: &ndarray::Array2<f64>| a.slice(crop).mapv(|v| v * scale);
             Tensor2D::from_components(cut(&s.c11), cut(&s.c22), cut(&s.c12))
         });
@@ -217,7 +225,9 @@ fn jacobian_matches_finite_differences() {
     };
     for (y0, h) in STARTS {
         let jacobian = problem.evaluate(params(y0, h)).unwrap().jacobian;
-        let (dy, dh) = (1e-4 * y0, 1e-4 * h);
+        // So small that no point starts to yield in between, which one would notice in a
+        // field of a few hundred.
+        let (dy, dh) = (1e-6 * y0, 1e-6 * h);
         let pairs = [
             (work(y0 + dy, h), work(y0 - dy, h), dy),
             (work(y0, h + dh), work(y0, h - dh), dh),
@@ -230,23 +240,8 @@ fn jacobian_matches_finite_differences() {
                 worst = worst.max((row[j] - fd).abs() / scale);
             }
             println!("({y0}, {h}) parameter {j}: max error / max |J| = {worst:.2e}");
-            assert!(worst < 1e-3);
+            assert!(worst < 1e-4);
         }
-    }
-}
-
-#[test]
-fn identifies_parameters_from_measured_force() {
-    let problem = problem();
-    for (y0, h) in STARTS {
-        let fit = problem
-            .identify(params(y0, h), &LmOptions::default())
-            .unwrap();
-        println!("from ({y0}, {h}): {fit:?}");
-        assert!(fit.converged);
-        assert!((fit.params.y0 - 211.4414).abs() < 0.01);
-        assert!((fit.params.h - 1244.034).abs() < 0.5);
-        assert!((fit.ssr - 13480.1).abs() < 0.1);
     }
 }
 
@@ -278,7 +273,18 @@ fn recovers_parameters_from_synthetic_force() {
 
 #[test]
 fn result_does_not_depend_on_thread_count() {
-    let problem = problem();
+    // Several tasks of 512 points for every thread.
+    let d = data_on(&Specimen::new(3, 10));
+    let points = PackedStrain::from_increments(&d.increments).unwrap().len();
+    assert!(points > 4 * 512);
+    let problem = Problem::new(
+        Elasticity::new(E, NU),
+        &d.increments,
+        std::slice::from_ref(&d.field),
+        &d.coords.area,
+        &d.force,
+    )
+    .unwrap();
     let run = |threads| {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)

@@ -1,14 +1,11 @@
-//! Identification from the displacements of `scripts/dic`, and the measure of plastic
-//! strain in the noise studies.
+//! The measure of plastic strain in the noise studies. The displacements of `scripts/dic`
+//! are checked in `tests/published`.
 
-use std::path::Path;
+use vfm_rust::TimeSeries;
+use vfm_rust::fast::{Elasticity, LinearHardeningParams, PackedStrain};
 
-use vfm_rust::displacement::{
-    Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
-};
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, PackedStrain, Problem};
-use vfm_rust::{Force, TimeSeries, VirtualGradient};
-
+// Only one of its functions is used here.
+#[allow(dead_code)]
 #[path = "../examples/study/mod.rs"]
 mod study;
 
@@ -39,48 +36,5 @@ fn plastic_strain_is_read_off_the_stress() {
     for (mean, (_, plastic)) in mean.into_iter().zip(states) {
         // Strain increments are stored as f32.
         assert!((mean - plastic).abs() < 1e-7, "{mean} instead of {plastic}");
-    }
-}
-
-/// `docs/records/displacements-from-images.md` tabulates the results. The folders are made by
-/// `scripts/dic/correlate.py`, so without them there is nothing to check.
-#[test]
-fn image_displacements_give_the_documented_parameters() {
-    for (name, y0, h) in [
-        ("image_clean", 210.68, 1522.0),
-        ("image_noise1pc", 211.36, 1515.9),
-    ] {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("data")
-            .join(name);
-        if !folder.is_dir() {
-            eprintln!("skipped: no data/{name}");
-            continue;
-        }
-        let options = GradientOptions {
-            smoothing: Some(Smoothing::matlab(2.0)),
-            spacing: Spacing::Mean,
-            trim: Some(Trim {
-                rows: 1..108,
-                cols: 1..206,
-            }),
-            ..Default::default()
-        };
-        let measured = Displacements::from_folder(&folder).unwrap();
-        let fields = specimen_fields(&measured, 1.5, &options).unwrap();
-        let (coords, deformation) = (fields.coords, fields.deformation);
-        let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
-        let field = VirtualGradient::uniform_tension(
-            deformation.shape,
-            deformation.ntime(),
-            coords.calc_roi_height(),
-        );
-        let mut problem =
-            Problem::large_deformation(ELASTICITY, &deformation, &[field], &coords.area, &force)
-                .unwrap();
-        let fit = study::fit(&mut problem, &coords, None).unwrap().unwrap();
-        println!("{name}: Y0 {:.3}, H {:.2}", fit.params.y0, fit.params.h);
-        assert!((fit.params.y0 - y0).abs() < 0.05);
-        assert!((fit.params.h - h).abs() < 1.0);
     }
 }

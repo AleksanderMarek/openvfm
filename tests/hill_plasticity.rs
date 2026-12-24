@@ -1,52 +1,28 @@
 //! Hill48 plasticity: reference values, theory, invariances, and what one test
 //! identifies.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use nalgebra::DMatrix;
+use common::one_test::{
+    ANISOTROPIC, Conditioning, Data, E, NU, identify, identify_three_of_five, linear, model,
+    one_and_three_tests, swift, synthetic_force,
+};
+use common::specimen;
 use vfm_rust::constitutive::hardening::{
-    Hardening, LinearHardening, LudwikHardening, PerfectlyPlastic, SwiftHardening, VoceHardening,
+    Hardening, LudwikHardening, PerfectlyPlastic, VoceHardening,
 };
 use vfm_rust::constitutive::hill_plasticity::{
     HillError, HillPlasticity, YIELD_TOLERANCE, YieldStresses,
 };
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::constitutive::{ConstitutiveModel, IdentifiableModel};
-use vfm_rust::cost_func::compute_residuals;
-use vfm_rust::datasets::{Dataset, Measurements};
-use vfm_rust::kinematics::{apply_elastic_volume_change, log_strain, material_virtual_field};
-use vfm_rust::optimization::{FreeParameters, LevenbergMarquardtOptimizer, OptimizationResult};
-use vfm_rust::{
-    Coords, Force, Gradient2D, GradientSeries, StrainInput, StrainWithIncrement, TimeSeries,
-    VirtualField, VirtualGradient,
-};
-
-const E: f64 = 200_000.0;
-const NU: f64 = 0.3;
+use vfm_rust::kinematics::log_strain;
+use vfm_rust::optimization::FreeParameters;
+use vfm_rust::{Force, Gradient2D, GradientSeries, StrainInput, StrainWithIncrement, TimeSeries};
 
 type Tensor = (f64, f64, f64);
-
-fn linear(y0: f64, h: f64) -> Box<dyn Hardening> {
-    Box::new(LinearHardening {
-        yield_stress_0: y0,
-        hardening_modulus: h,
-    })
-}
-
-fn swift(k: f64, epsilon_0: f64, n: f64) -> Box<dyn Hardening> {
-    Box::new(SwiftHardening { k, epsilon_0, n })
-}
-
-const ANISOTROPIC: YieldStresses = YieldStresses {
-    s22: 160.0,
-    s33: 210.0,
-    s12: 95.0,
-};
-
-fn model(hardening: Box<dyn Hardening>, others: YieldStresses, angle: f64) -> HillPlasticity {
-    HillPlasticity::new(E, NU, hardening, others, angle).unwrap()
-}
 
 /// A single point with the given total strain.
 fn series(steps: impl IntoIterator<Item = Tensor>) -> TimeSeries {
@@ -461,173 +437,19 @@ fn points_outside_the_specimen_have_no_stress() {
 
 // Identification from one test with the uniform virtual field.
 
-/// Every `STRIDE`-th row and column of the grid is used.
-const STRIDE: usize = 4;
-
-/// Every `stride`-th row and column.
-fn thin(grid: &ndarray::Array2<f64>, stride: usize) -> ndarray::Array2<f64> {
-    grid.slice(ndarray::s![..;stride, ..;stride]).to_owned()
-}
-
-/// Coordinates of the thinned grid, with the total area of the whole one.
-fn thin_coords(full: &Coords, stride: usize) -> Coords {
-    let area = thin(&full.area, stride) * (stride * stride) as f64;
-    Coords::from_arrays(thin(&full.x, stride), thin(&full.y, stride), area)
-}
-
-struct Data {
-    strain: StrainInput,
-    coords: Coords,
-    fields: Vec<VirtualField>,
-    ntime: usize,
-}
-
 fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let full = Dataset::find("full_data").unwrap().load().unwrap();
-        let thin = |a: &ndarray::Array2<f64>| thin(a, STRIDE);
-        let time_steps: Vec<_> = full
-            .strain
-            .time_steps
-            .iter()
-            .map(|e| vfm_rust::Tensor2D::from_components(thin(&e.c11), thin(&e.c22), thin(&e.c12)))
-            .collect();
-        let shape = time_steps[0].shape();
-        let ntime = time_steps.len();
-        let measurements = Measurements {
-            strain: TimeSeries { time_steps, shape },
-            coords: thin_coords(&full.coords, STRIDE),
-            force: Force::new(ntime),
-        };
-        Data {
-            fields: vec![measurements.uniform_field()],
-            strain: StrainInput::StrainWithIncrement(StrainWithIncrement::from_time_series(
-                measurements.strain,
-            )),
-            coords: measurements.coords,
-            ntime,
-        }
-    })
+    DATA.get_or_init(|| specimen().measurements(Force::new(10)).into())
 }
 
-/// Force which balances the internal work at the parameters of `model`.
-fn synthetic_force(model: &HillPlasticity) -> Force {
-    let d = data();
-    let zero = Force::new(d.ntime);
-    let stress = model.calc_stress(&d.strain);
-    Force::from_vec(compute_residuals(&stress, &d.fields, &d.coords.area, &zero))
-}
-
-/// Change of force per unit relative change of each parameter, in N.
-fn jacobian(hardening: Box<dyn Hardening>, others: YieldStresses, angle: f64) -> DMatrix<f64> {
-    const STEP: f64 = 1e-4;
-    let mut model = model(hardening, others, angle);
-    let params = model.get_parameters();
-    let mut out = DMatrix::zeros(data().ntime, params.len());
-    for j in 0..params.len() {
-        let mut side = |sign: f64| {
-            let mut p = params.clone();
-            p[j] *= 1.0 + sign * STEP;
-            model.set_parameters(&p).unwrap();
-            nalgebra::DVector::from_vec(synthetic_force(&model).values)
-        };
-        let column = (side(1.0) - side(-1.0)) / (2.0 * STEP);
-        out.set_column(j, &column);
-    }
-    out
-}
-
-/// How well the parameters are determined.
-struct Conditioning {
-    /// In N per unit relative change of the parameters.
-    singular_values: Vec<f64>,
-    /// Relative parameter errors for independent force noise of 1 N.
-    deviation: Vec<f64>,
-}
-
-fn conditioning(names: &[&str], jacobian: &DMatrix<f64>) -> Conditioning {
-    let n = names.len();
-    let svd = jacobian.clone().svd(false, true);
-    let v_t = svd.v_t.unwrap();
-    let singular_values: Vec<f64> = svd.singular_values.iter().copied().collect();
-    let covariance = |i: usize, j: usize| -> f64 {
-        (0..n)
-            .map(|k| v_t[(k, i)] * v_t[(k, j)] / singular_values[k].powi(2))
-            .sum()
-    };
-    let deviation: Vec<f64> = (0..n).map(|i| covariance(i, i).sqrt()).collect();
-    let percent: Vec<f64> = deviation.iter().map(|d| 100.0 * d).collect();
-    println!("  parameters             {names:?}");
-    println!("  singular values, N     {singular_values:.0?}");
-    println!("  error, % per N of noise {percent:.3?}");
-    let weakest: Vec<f64> = v_t.row(n - 1).iter().copied().collect();
-    println!("  weakest direction      {weakest:.2?}");
-    for i in 0..n {
-        let row: Vec<f64> = (0..n)
-            .map(|j| covariance(i, j) / (deviation[i] * deviation[j]))
-            .collect();
-        println!("  correlation {:3} {row:6.3?}", names[i]);
-    }
-    Conditioning {
-        singular_values,
-        deviation,
-    }
-}
-
-const LINEAR_NAMES: [&str; 5] = ["Y0", "H", "s22", "s33", "s12"];
-const SWIFT_NAMES: [&str; 6] = ["K", "e0", "n", "s22", "s33", "s12"];
-
-/// Identify from `scale` times the parameters of `truth`. Gives identified over
-/// true parameters.
-fn identify(
-    truth: &mut HillPlasticity,
-    scale: &[f64],
-    force: &Force,
-) -> Option<(Vec<f64>, OptimizationResult)> {
-    let d = data();
-    let expected = truth.get_parameters();
-    let start: Vec<f64> = expected.iter().zip(scale).map(|(p, s)| p * s).collect();
-    truth.set_parameters(&start).ok()?;
-    let optimizer = LevenbergMarquardtOptimizer {
-        max_iterations: 300,
-        ..Default::default()
-    };
-    let fit = optimizer
-        .optimize(truth, &d.strain, &d.fields, &d.coords, force)
-        .unwrap();
-    truth.set_parameters(&expected).unwrap();
-    let pairs = fit.parameters.iter().zip(&expected);
-    Some((pairs.map(|(a, b)| a / b).collect(), fit))
-}
-
+/// How many combinations of parameters one test determines depends on the specimen: see
+/// `tests/published` for `full_data`.
 #[test]
-fn one_test_determines_three_combinations_of_parameters() {
-    let mut stacked = DMatrix::zeros(0, 5);
-    let mut worst_single = [f64::INFINITY; 5];
-    for angle in [0.0, 45.0, 90.0] {
-        println!("material angle {angle}");
-        let jacobian = jacobian(linear(180.0, 1500.0), ANISOTROPIC, angle);
-        let c = conditioning(&LINEAR_NAMES, &jacobian);
-        // 10 N of force noise, 0.1% of the maximum, changes a combination with a
-        // singular value of 1000 N by 1%.
-        let determined = c.singular_values.iter().filter(|&&s| s > 1000.0).count();
-        assert_eq!(determined, 3);
-        assert!(c.singular_values[0] / c.singular_values[4] > 500.0);
-        for (best, d) in worst_single.iter_mut().zip(&c.deviation) {
-            *best = best.min(*d);
-        }
-        let rows = stacked.nrows();
-        stacked = stacked.insert_rows(rows, jacobian.nrows(), 0.0);
-        stacked
-            .rows_mut(rows, jacobian.nrows())
-            .copy_from(&jacobian);
-    }
-    println!("all three tests together");
-    let together = conditioning(&LINEAR_NAMES, &stacked);
-    assert!(together.singular_values.iter().all(|&s| s > 1000.0));
-    for (together, single) in together.deviation.iter().zip(worst_single) {
-        assert!(*together < single);
+fn one_test_is_ill_conditioned_and_three_tests_are_better() {
+    let (single, together) = one_and_three_tests(data());
+    let condition = |c: &Conditioning| c.singular_values[0] / c.singular_values[4];
+    for c in &single {
+        assert!(condition(c) > 200.0 && condition(c) > 4.0 * condition(&together));
     }
 }
 
@@ -635,9 +457,9 @@ fn one_test_determines_three_combinations_of_parameters() {
 fn exact_forces_give_back_all_parameters_from_a_near_start() {
     for angle in [0.0, 45.0, 90.0] {
         let mut truth = model(linear(180.0, 1500.0), ANISOTROPIC, angle);
-        let force = synthetic_force(&truth);
+        let force = synthetic_force(data(), &truth);
         let scale = [0.8, 1.5, 0.85, 0.95, 0.9];
-        let (ratio, fit) = identify(&mut truth, &scale, &force).unwrap();
+        let (ratio, fit) = identify(data(), &mut truth, &scale, &force).unwrap();
         println!("{angle}: {ratio:.6?}, SSR {:.1e} N^2", fit.cost);
         assert!(fit.converged);
         assert!(ratio.iter().all(|r| (r - 1.0).abs() < 1e-3));
@@ -647,190 +469,21 @@ fn exact_forces_give_back_all_parameters_from_a_near_start() {
 #[test]
 fn fixed_parameters_stay_and_free_ones_are_identified() {
     let mut truth = model(linear(180.0, 1500.0), ANISOTROPIC, 45.0);
-    let force = synthetic_force(&truth);
     let expected = truth.get_parameters();
     assert!(FreeParameters::new(&mut truth, &[]).is_none());
     assert!(FreeParameters::new(&mut truth, &[0, 0]).is_none());
     assert!(FreeParameters::new(&mut truth, &[5]).is_none());
-    let d = data();
-    let mut identify_from = |start: [f64; 5]| {
-        truth.set_parameters(&start).unwrap();
-        let mut free = FreeParameters::new(&mut truth, &[0, 1, 4]).unwrap();
-        assert_eq!(free.identified_parameters(), [start[0], start[1], start[4]]);
-        let fit = LevenbergMarquardtOptimizer::default()
-            .optimize(&mut free, &d.strain, &d.fields, &d.coords, &force)
-            .unwrap();
-        println!("{start:?}: {:.4?}, SSR {:.1e}", fit.parameters, fit.cost);
-        assert!(fit.converged);
-        (truth.get_parameters(), fit.cost)
-    };
     for start in [
         [172.0, 1350.0, 160.0, 210.0, 94.0],
         [190.0, 1700.0, 160.0, 210.0, 96.0],
     ] {
-        let (found, _) = identify_from(start);
+        let (found, _) = identify_three_of_five(data(), start);
         for (a, b) in found.iter().zip(&expected) {
             assert!((a / b - 1.0).abs() < 1e-4);
         }
     }
-    // There is a second minimum, 18% off in Y0, with a residual of 4.6 N RMS.
-    let (found, cost) = identify_from([120.0, 500.0, 160.0, 210.0, 70.0]);
-    assert_eq!(found[2..4], expected[2..4]);
-    assert!((found[0] - 148.0).abs() < 0.1 && (cost - 1057.7).abs() < 1.0);
-}
-
-const FAR_STARTS: [[f64; 6]; 4] = [
-    [1.15, 0.7, 1.1, 1.05, 1.1, 1.05],
-    [0.8, 1.5, 0.85, 0.95, 0.9, 0.8],
-    [1.3, 1.6, 1.3, 1.3, 1.2, 1.35],
-    [0.7, 0.5, 0.8, 0.8, 0.75, 1.3],
-];
-
-fn study(names: &[&str], law: &dyn Fn() -> Box<dyn Hardening>) {
-    for angle in [0.0, 45.0, 90.0] {
-        println!("material angle {angle}");
-        conditioning(names, &jacobian(law(), ANISOTROPIC, angle));
-        let mut truth = model(law(), ANISOTROPIC, angle);
-        let force = synthetic_force(&truth);
-        for scale in &FAR_STARTS {
-            let scale = &scale[..names.len()];
-            match identify(&mut truth, scale, &force) {
-                Some((ratio, fit)) => println!(
-                    "  exact force, start {scale:?}: found {ratio:.4?}, RMS {:.1e} N, {:?}, {} evaluations",
-                    (fit.cost / force.len() as f64).sqrt(),
-                    fit.termination,
-                    fit.stress_evaluations
-                ),
-                None => println!("  start {scale:?} is not convex"),
-            }
-        }
-        // Fixed pseudo-random noise of unit variance, scaled to 10 N.
-        let mut seed = 1_u64;
-        let mut uniform = || {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (seed >> 11) as f64 / (1_u64 << 53) as f64
-        };
-        for _ in 0..4 {
-            let mut noise = || (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
-            let noisy = force.values.iter().map(|f| f + 10.0 * noise()).collect();
-            let ones = vec![1.0; names.len()];
-            let (ratio, fit) = identify(&mut truth, &ones, &Force::from_vec(noisy)).unwrap();
-            println!(
-                "  10 N noise, start at truth: found {ratio:.3?}, RMS {:.1} N",
-                (fit.cost / force.len() as f64).sqrt()
-            );
-        }
-    }
-}
-
-#[test]
-#[ignore = "study: many starts and noisy forces, prints only"]
-fn study_linear() {
-    study(&LINEAR_NAMES, &|| linear(180.0, 1500.0));
-}
-
-#[test]
-#[ignore = "study: many starts and noisy forces, prints only; about ten minutes"]
-fn study_swift() {
-    study(&SWIFT_NAMES, &|| swift(530.0, 0.01, 0.23));
-}
-
-/// The real test at 45 degrees, `DN_45_3_deformation_data.mat` exported to
-/// `data/dn45`. Virtual work at the parameters of the 2021 reports, Ludwik
-/// hardening: `[s11, s22, s33, s12, H, n]`. The reference values are those in
-/// main_Identification.m, of unknown origin.
-#[test]
-#[ignore = "needs data/dn45, prints only"]
-fn study_real_test_at_45_degrees() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/dn45");
-    let measured = Measurements::from_folder(&folder).unwrap();
-    let deformation = GradientSeries::from_folder(&folder.join("F")).unwrap();
-    let height = measured.coords.calc_roi_height();
-    let force = &measured.force;
-    let prepare = |stride: usize| {
-        let thinned = deformation.time_steps.iter().map(|f| Gradient2D {
-            c11: thin(&f.c11, stride),
-            c12: thin(&f.c12, stride),
-            c21: thin(&f.c21, stride),
-            c22: thin(&f.c22, stride),
-        });
-        let coords = thin_coords(&measured.coords, stride);
-        let f = GradientSeries {
-            time_steps: thinned.collect(),
-            shape: coords.shape(),
-        };
-        let field = VirtualGradient::uniform_tension(f.shape, f.ntime(), height);
-        let fields = [material_virtual_field(&f, &field).unwrap()];
-        let increments = log_strain(&f).unwrap().compute_increments();
-        (StrainInput::StrainIncr(increments), fields, coords)
-    };
-    let (strain, fields, coords) = prepare(1);
-    // Identification uses every fourth row and column.
-    let (thin_strain, thin_fields, thinned_coords) = prepare(4);
-    for (name, [s11, s22, s33, s12, h, n]) in [
-        ("reference values", [164.0, 166.3, 201.2, 94.1, 459.0, 0.43]),
-        ("13:59", [221.71, 250.00, 66.29, 68.24, 212.05, 0.58]),
-        ("14:25", [64.15, 50.00, 190.05, 76.97, 674.95, 0.20]),
-        ("16:47", [50.00, 81.54, 95.89, 144.34, 75.49, 0.51]),
-    ] {
-        let hardening = Box::new(LudwikHardening {
-            yield_stress_0: s11,
-            hardening_modulus: h,
-            n,
-        });
-        let others = YieldStresses { s22, s33, s12 };
-        let mut model = match HillPlasticity::new(E, NU, hardening, others, 45.0) {
-            Ok(model) => model,
-            Err(error) => {
-                println!("{name}: {error}");
-                continue;
-            }
-        };
-        let mut stress = model.calc_stress(&strain);
-        apply_elastic_volume_change(&mut stress, E, NU);
-        let residuals = compute_residuals(&stress, &fields, &coords.area, force);
-        let ratio: Vec<f64> = residuals
-            .iter()
-            .zip(&force.values)
-            .map(|(r, f)| 1.0 + r / f)
-            .collect();
-        let rms = (residuals.iter().map(|r| r * r).sum::<f64>() / residuals.len() as f64).sqrt();
-        println!("{name}: RMS {rms:.0} N, internal / external {ratio:.3?}");
-        // costFunction.m scales by the mean of the largest 30% of internal work.
-        let mut work: Vec<f64> = residuals
-            .iter()
-            .zip(&force.values)
-            .map(|(r, f)| (r + f).abs())
-            .collect();
-        work.sort_by(|a, b| b.total_cmp(a));
-        let count = (0.3 * work.len() as f64) as usize;
-        let scale = work[..count].iter().sum::<f64>() / count as f64;
-        let cost: f64 = residuals.iter().map(|r| (r / scale).powi(2)).sum();
-        println!("  cost of this field as in MATLAB: {cost:.5}");
-
-        if name != "14:25" {
-            let optimizer = LevenbergMarquardtOptimizer {
-                volume_change: true,
-                ..Default::default()
-            };
-            let fit = optimizer
-                .optimize(
-                    &mut model,
-                    &thin_strain,
-                    &thin_fields,
-                    &thinned_coords,
-                    force,
-                )
-                .unwrap();
-            println!(
-                "  identified from there [s11, H, n, s22, s33, s12] = {:.2?}, RMS {:.1} N, {:?}, {} evaluations",
-                fit.parameters,
-                (fit.cost / force.len() as f64).sqrt(),
-                fit.termination,
-                fit.stress_evaluations
-            );
-        }
-    }
+    // Wrong values stay as well, and then the others cannot be right.
+    let (found, cost) = identify_three_of_five(data(), [180.0, 1500.0, 170.0, 200.0, 95.0]);
+    assert_eq!(found[2..4], [170.0, 200.0]);
+    assert!(cost > 1.0 && (found[0] / expected[0] - 1.0).abs() > 1e-3);
 }

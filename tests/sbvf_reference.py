@@ -4,10 +4,16 @@ Written from reference/matlab (generateVirtualMesh.m, computeStressSensitivity.m
 sensitivityVFs.m, costFunction.m), to check the Rust code. It keeps the MATLAB
 operations: dense strain-displacement matrix, pinv, point-in-element search.
 
-    uv run --with numpy python tests/sbvf_reference.py data/exact_linear \
-        tests/fixtures/sbvf_exact_linear.csv small
+    uv run --with numpy python tests/sbvf_reference.py small_field \
+        tests/fixtures/sbvf_small_strain.csv small
+    uv run --with numpy python tests/sbvf_reference.py small_field \
+        tests/fixtures/sbvf_large_deformation.csv large
     uv run --with numpy python tests/sbvf_reference.py data/full_data \
         tests/fixtures/sbvf_full_data_large.csv large
+
+`small_field` is the specimen of small_field.py, which needs no data; small strain is
+ln V of its deformation gradient. The last command is for the comparison on the whole
+dataset in tests/published.
 
 With large deformation it departs from MATLAB on purpose, as the Rust code does: the
 material frame turns with R of each step, J is exp((1 - 2 nu) / E tr(stress)), and P
@@ -18,12 +24,15 @@ Rows of the output:
     nodal,<kind>,<parameter>,<step>,<u1x>,<u1y>,<u2x>,...   (MATLAB node numbers)
     work,<kind>,<parameter>,<alpha>,<internal work at each step>
     edge,<kind>,<parameter>,<mean loaded-edge displacement at each step>
+    field,<row>,<column>,<step>,<F11>,<F12>,<F21>,<F22>             (small_field only)
 """
 
 import sys
 from pathlib import Path
 
 import numpy as np
+
+import small_field
 
 E, NU = 205000.0, 0.3
 PARAMS = np.array([210.0, 1600.0])
@@ -106,13 +115,40 @@ def seed(corners, n):
     return nodes
 
 
-def main(folder, output, large):
+def load(folder, large):
+    """X, Y, area and force, and F or strain as (component, step, row, column)."""
     read = lambda name: np.genfromtxt(folder / name, delimiter=",")
     x, y, area, force = (read(f"{n}.csv") for n in ("X", "Y", "area", "FGlob"))
-    nt = len(force)
     names = [f"F/{c}" for c in ("c11", "c12", "c21", "c22")] if large else \
         [f"strain/{c}" for c in ("c11", "c22", "c12")]
-    grids = np.stack([[read(f"{name}/{t}.csv") for t in range(nt)] for name in names])
+    grids = [[read(f"{name}/{t}.csv") for t in range(len(force))] for name in names]
+    return x, y, area, force, np.stack(grids)
+
+
+def spatial_log_strain(grids):
+    """ln V = R ln U R^T as [11, 22, 12], from F, both (component, step, row, column)."""
+    f = np.moveaxis(grids, 0, -1).reshape(*grids.shape[1:], 2, 2)
+    out = np.full((3, *grids.shape[1:]), np.nan)
+    valid = np.isfinite(f).all((-1, -2))
+    r, log_u = polar(f[valid])
+    log_v = r @ log_u @ np.swapaxes(r, -1, -2)
+    out[:, valid] = log_v[:, [0, 1, 0], [0, 1, 1]].T
+    return out
+
+
+def main(source, output, large):
+    global ELEMENTS, STEPS
+    lines = []
+    if source == "small_field":
+        ELEMENTS, STEPS = small_field.ELEMENTS, small_field.NODAL_STEPS
+        x, y, area, grids = small_field.make()
+        lines += small_field.checked_rows(grids)
+        force = np.zeros(small_field.STEPS)
+        if not large:
+            grids = spatial_log_strain(grids)
+    else:
+        x, y, area, force, grids = load(Path(source), large)
+    nt = len(force)
     valid = np.isfinite(grids).all((0, 1))
     measured = np.moveaxis(grids[:, :, valid], (0, 1, 2), (1, 2, 0))
     n = measured.shape[0]
@@ -164,7 +200,8 @@ def main(folder, output, large):
     keep = sv > max(nc * n, len(active)) * np.finfo(float).eps * sv[0]
     b_inv = (vt[keep].T / sv[keep]) @ u_[:, keep].T
 
-    lines = [["singular", sv[0], sv[keep][-1], *(sv[~keep][:1] if (~keep).any() else [0.0]), keep.sum()]]
+    lines.append(["singular", sv[0], sv[keep][-1],
+                  *(sv[~keep][:1] if (~keep).any() else [0.0]), keep.sum()])
     reference = stress(*PARAMS)
     for i in range(2):
         varied = PARAMS.copy()
@@ -186,10 +223,9 @@ def main(folder, output, large):
             lines.append(["edge", kind, i, *edge])
             res = work - force * edge
             print(kind, i, "alpha", alpha, "scaled residual norm", np.linalg.norm(alpha * res))
-    print(lines[0])
     text = lambda v: f"{v:.9g}" if isinstance(v, float) else str(v)
     output.write_text("".join(",".join(map(text, line)) + "\n" for line in lines))
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]), {"small": False, "large": True}[sys.argv[3]])
+    main(sys.argv[1], Path(sys.argv[2]), {"small": False, "large": True}[sys.argv[3]])

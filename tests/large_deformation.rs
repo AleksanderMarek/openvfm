@@ -1,7 +1,11 @@
-//! Large deformation: identification from the deformation gradient.
+//! Large deformation: identification from the deformation gradient. The numbers of
+//! `full_data` are checked in `tests/published`.
+
+mod common;
 
 use std::sync::OnceLock;
 
+use common::{TempFolder, specimen};
 use vfm_rust::constitutive::ConstitutiveModel;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
 use vfm_rust::cost_func::compute_residuals;
@@ -46,14 +50,11 @@ struct Data {
 fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
     DATA.get_or_init(|| {
-        let dataset = Dataset::find("full_data").unwrap();
-        let measured = dataset.load().unwrap();
-        let deformation = dataset.load_deformation(&measured).unwrap();
-        let increments = log_strain(&deformation).unwrap().compute_increments();
+        let specimen = specimen();
         Data {
-            measured,
-            deformation,
-            increments,
+            measured: specimen.measurements(specimen.imperfect_force(ELASTICITY, TRUTH, true)),
+            deformation: specimen.deformation.clone(),
+            increments: specimen.increments(true),
         }
     })
 }
@@ -126,58 +127,36 @@ fn reference_work(p: LinearHardeningParams, fields: &[VirtualGradient], volume: 
 }
 
 #[test]
-fn hencky_strain_agrees_with_the_stored_one() {
-    // The file stores ln V = R ln U R^T; compare the invariants, which are equal.
+fn hencky_strain_is_the_logarithm_of_the_stretch() {
+    // By the inverse: exp(2 ln U) = F^T F and exp(2 ln V) = F F^T.
+    let exp_of_twice = |(a, b, c): (f64, f64, f64)| {
+        let m = 2.0 * Matrix::new(a, c, c, b);
+        let (mut sum, mut term) = (Matrix::identity(), Matrix::identity());
+        for n in 1..20 {
+            term = term * m / n as f64;
+            sum += term;
+        }
+        sum
+    };
     let d = data();
     let log_u = log_strain(&d.deformation).unwrap();
-    let mut worst = 0.0_f64;
-    for (u, v) in log_u.time_steps.iter().zip(&d.measured.strain.time_steps) {
+    let steps = log_u.time_steps.iter().zip(&d.measured.strain.time_steps);
+    let (mut worst, mut turned) = (0.0_f64, 0.0_f64);
+    for ((u, v), f) in steps.zip(&d.deformation.time_steps) {
         for (y, x) in log_u.iter_points().filter(|&(y, x)| !v.is_nan_at(y, x)) {
-            let invariants = |(a, b, c): (f64, f64, f64)| (a + b, (0.5 * (a - b)).hypot(c));
-            let (u, v) = (invariants(u.at_point(y, x)), invariants(v.at_point(y, x)));
-            worst = worst.max((u.0 - v.0).abs()).max((u.1 - v.1).abs());
+            let [f11, f12, f21, f22] = f.at_point(y, x);
+            let f = Matrix::new(f11, f12, f21, f22);
+            for (strain, square) in [
+                (u.at_point(y, x), f.transpose() * f),
+                (v.at_point(y, x), f * f.transpose()),
+            ] {
+                worst = worst.max((exp_of_twice(strain) - square).abs().max());
+            }
+            turned = turned.max((u.at_point(y, x).2 - v.at_point(y, x).2).abs());
         }
     }
-    println!("max difference of invariants: {worst:.1e}");
-    assert!(worst < 1e-12);
-}
-
-#[test]
-fn identifies_the_expected_parameters() {
-    // Expected values come from an independent Python implementation.
-    for (volume, y0, h, ssr) in [
-        (true, 210.601, 1524.92, 1.028e4),
-        (false, 210.730, 1526.59, 9725.0),
-    ] {
-        let problem = uniform_problem().with_volume_change(volume);
-        for start in STARTS {
-            let fit = problem
-                .identify(params(start.0, start.1), &LmOptions::default())
-                .unwrap();
-            println!("J {volume}, from {start:?}: {fit:?}");
-            assert!(fit.converged);
-            assert!((fit.params.y0 - y0).abs() < 0.05);
-            assert!((fit.params.h - h).abs() < 1.0);
-            assert!((fit.ssr / ssr - 1.0).abs() < 2e-3);
-        }
-    }
-}
-
-#[test]
-fn force_ratio_at_the_true_parameters() {
-    let residuals = uniform_problem().evaluate(TRUTH).unwrap().residuals;
-    for (t, expected) in [
-        (0, 1.01142),
-        (3, 0.99848),
-        (10, 0.99852),
-        (25, 1.00123),
-        (49, 1.00334),
-    ] {
-        let ratio = 1.0 + residuals[t] / data().measured.force.values[t];
-        println!("step {t}: {ratio:.5}");
-        // The CSV area is rounded to six decimals, about 1e-5 of its value.
-        assert!((ratio - expected).abs() < 2e-5);
-    }
+    println!("max difference: {worst:.1e}; between ln U and ln V {turned:.1e}");
+    assert!(worst < 1e-12 && turned > 1e-3);
 }
 
 #[test]
@@ -483,7 +462,8 @@ fn small_displacement_gradients_give_the_small_strain_result() {
         let pairs = large.residuals.iter().zip(&small.residuals);
         pairs.map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt() / norm
     };
-    let errors = [1.0, 1e-1, 1e-2, 1e-3].map(difference);
+    // The whole field turns by up to 8 degrees, where terms of second order count.
+    let errors = [1e-1, 1e-2, 1e-3, 1e-4].map(difference);
     println!("relative differences {errors:?}");
     for pair in errors.windows(2) {
         assert!((0.08..0.12).contains(&(pair[1] / pair[0])));
@@ -502,15 +482,29 @@ fn rejects_bad_input() {
 
 #[test]
 fn default_formulation_follows_the_data() {
+    let d = data();
     for (name, expected) in [
-        ("exact_linear", Formulation::SmallStrain),
-        ("full_data", Formulation::LargeDeformation),
+        ("without_f", Formulation::SmallStrain),
+        ("with_f", Formulation::LargeDeformation),
     ] {
-        let dataset = Dataset::find(name).unwrap();
+        let folder = TempFolder::new(name);
+        let large = expected == Formulation::LargeDeformation;
+        let like = Dataset::find("full_data").unwrap();
+        let dataset = specimen().as_dataset(&folder, like, large);
         assert_eq!(dataset.default_formulation(), expected);
+        let measured = dataset.load().unwrap();
+        let force = specimen().force(like.elasticity, like.truth, large);
+        assert_eq!(measured.force.values, force.values);
+        let deformation = dataset.load_deformation(&measured);
+        assert_eq!(deformation.is_ok(), large);
+        if let Ok(f) = deformation {
+            for (a, b) in f.time_steps.iter().zip(&d.deformation.time_steps) {
+                for (y, x) in specimen().points() {
+                    assert_eq!(a.at_point(y, x), b.at_point(y, x));
+                }
+            }
+        }
     }
-    let exact = Dataset::find("exact_linear").unwrap();
-    assert!(exact.load_deformation(&exact.load().unwrap()).is_err());
 }
 
 #[test]

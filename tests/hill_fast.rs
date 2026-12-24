@@ -1,21 +1,23 @@
 //! Hill48 in the fast path: against the scalar reference, von Mises, and differences.
+//! `tests/published` repeats the comparison on every point of `full_data`.
+
+mod common;
 
 use std::sync::OnceLock;
 
-use ndarray::{Array2, s};
+use common::Specimen;
+use common::sbvf::Reference;
 use vfm_rust::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
 use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
-use vfm_rust::datasets::Dataset;
 use vfm_rust::fast::{
     Backend, Bounds, Elasticity, FastError, FastHill, FastModel, FastVonMises, HardeningParameters,
     HillParams, LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
-    SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, SwiftParams, UpdateRule,
-    YieldStresses, identify_tests, identify_tests_with_sensitivity,
+    SensitivityFields, SensitivityKind, StressHistory, SwiftParams, UpdateRule, YieldStresses,
+    identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::kinematics::log_strain;
-use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
+use vfm_rust::{Force, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
@@ -94,60 +96,36 @@ fn reference<L: Scalar>(params: &HillParams<L>, angle: f64) -> HillPlasticity {
 }
 
 struct Data {
-    strain: TimeSeries,
-    deformation: GradientSeries,
-    coords: Coords,
+    specimen: Specimen,
     force: Force,
     uniform: VirtualGradient,
 }
 
-/// `full_data`, every `stride`-th row and column.
-fn load(stride: usize) -> Data {
-    let dataset = Dataset::find("full_data").unwrap();
-    let data = dataset.load().unwrap();
-    let deformation = dataset.load_deformation(&data).unwrap();
-    let thin = |a: &Array2<f64>| a.slice(s![..;stride, ..;stride]).to_owned();
-    let strain: Vec<_> = (data.strain.time_steps.iter())
-        .map(|e| Tensor2D::from_components(thin(&e.c11), thin(&e.c22), thin(&e.c12)))
-        .collect();
-    let f: Vec<_> = (deformation.time_steps.iter())
-        .map(|f| Gradient2D {
-            c11: thin(&f.c11),
-            c12: thin(&f.c12),
-            c21: thin(&f.c21),
-            c22: thin(&f.c22),
-        })
-        .collect();
-    let shape = strain[0].shape();
-    let area = thin(&data.coords.area) * (stride * stride) as f64;
+fn data_on(specimen: Specimen) -> Data {
+    let truth = LinearHardeningParams {
+        y0: 210.0,
+        h: 1600.0,
+    };
     Data {
-        uniform: VirtualGradient::uniform_tension(shape, f.len(), data.coords.calc_roi_height()),
-        coords: Coords::from_arrays(thin(&data.coords.x), thin(&data.coords.y), area),
-        strain: TimeSeries {
-            time_steps: strain,
-            shape,
-        },
-        deformation: GradientSeries {
-            time_steps: f,
-            shape,
-        },
-        force: data.force,
+        force: specimen.force(ELASTICITY, truth, false),
+        uniform: specimen.uniform_gradient(),
+        specimen,
     }
 }
 
-fn thinned() -> &'static Data {
+fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
-    DATA.get_or_init(|| load(3))
+    DATA.get_or_init(|| data_on(Specimen::new(1, 10)))
 }
 
 impl Data {
     fn problem(&self, angle: f64, large: bool) -> Problem {
         let fields = std::slice::from_ref(&self.uniform);
-        let (area, force) = (&self.coords.area, &self.force);
+        let (area, force) = (&self.specimen.coords.area, &self.force);
         if large {
-            Problem::large_deformation(ELASTICITY, &self.deformation, fields, area, force)
+            Problem::large_deformation(ELASTICITY, &self.specimen.deformation, fields, area, force)
         } else {
-            Problem::small_strain(ELASTICITY, &self.strain, fields, area, force)
+            Problem::small_strain(ELASTICITY, &self.specimen.strain, fields, area, force)
         }
         .unwrap()
         .with_material_angle(angle)
@@ -232,11 +210,8 @@ fn compare<L: Scalar>(
 /// Largest differences by law, over all formulations, angles and ratios given.
 fn compare_all(data: &Data, ratios: &[(f64, f64, f64)]) -> [Worst; 3] {
     let mut worst = [Worst::default(); 3];
-    let large = log_strain(&data.deformation).unwrap().compute_increments();
-    for (name, increments) in [
-        ("small", data.strain.compute_increments()),
-        ("large", large),
-    ] {
+    for (name, large) in [("small", false), ("large", true)] {
+        let increments = data.specimen.increments(large);
         for angle in ANGLES {
             let packed = PackedStrain::from_increments(&increments)
                 .unwrap()
@@ -261,15 +236,7 @@ fn compare_all(data: &Data, ratios: &[(f64, f64, f64)]) -> [Worst; 3] {
 
 #[test]
 fn stress_and_plastic_strain_match_the_scalar_reference() {
-    for worst in compare_all(thinned(), &RATIOS[..2]) {
-        assert!(worst.stress < 1e-4 && worst.peeq < 1e-8, "{worst:?}");
-    }
-}
-
-#[test]
-#[ignore = "the same on every point and with a third set of ratios, one minute"]
-fn stress_matches_the_scalar_reference_on_the_whole_dataset() {
-    for worst in compare_all(&load(1), &RATIOS) {
+    for worst in compare_all(data(), &RATIOS) {
         assert!(worst.stress < 1e-4 && worst.peeq < 1e-8, "{worst:?}");
     }
 }
@@ -350,7 +317,7 @@ fn isotropic_parameters_reproduce_von_mises() {
         yield_stresses: YieldStresses::isotropic(y0),
     };
     for (angle, large) in [(0.0, false), (0.0, true), (35.0, true)] {
-        let problem = thinned().problem(angle, large);
+        let problem = data().problem(angle, large);
         let strain = problem.strain();
         let mises = FastVonMises::new(ELASTICITY, LINEAR).unwrap();
         let hill = FastHill::new(ELASTICITY, isotropic).unwrap();
@@ -416,7 +383,7 @@ fn check_jacobian<L: HardeningParameters>(problem: &Problem, params: HillParams<
 #[test]
 fn jacobian_matches_central_differences() {
     for (angle, large) in [(0.0, false), (30.0, true), (45.0, false), (90.0, true)] {
-        let problem = thinned().problem(angle, large);
+        let problem = data().problem(angle, large);
         println!("{angle} {large}");
         check_jacobian(&problem, hill(LINEAR, RATIOS[0]));
         check_jacobian(&problem, hill(SWIFT, RATIOS[1]));
@@ -426,21 +393,24 @@ fn jacobian_matches_central_differences() {
 
 #[test]
 fn work_is_that_of_the_scalar_stress() {
-    let data = thinned();
+    let data = data();
     let params = hill(SWIFT, RATIOS[0]);
     for angle in [0.0, 30.0] {
         let (stress, _) = reference(&params, angle)
-            .calc_stress_from_increments(&data.strain.compute_increments());
+            .calc_stress_from_increments(&data.specimen.strain.compute_increments());
         let mut problem = data.problem(angle, false);
-        let mut fields =
-            SensitivityFields::for_model(&problem, &data.coords, SensitivityOptions::default())
-                .unwrap();
+        let mut fields = SensitivityFields::for_model(
+            &problem,
+            &data.specimen.coords,
+            common::sensitivity(SensitivityKind::Total),
+        )
+        .unwrap();
         problem
             .update_sensitivity_fields(&mut fields, params)
             .unwrap();
         // Internal work of the scalar stress, on the grid.
         let grids: Vec<_> = (0..6)
-            .map(|i| fields.to_gradient(i, &data.coords))
+            .map(|i| fields.to_gradient(i, &data.specimen.coords))
             .collect();
         let zero = Force::from_vec(vec![0.0; data.force.len()]);
         let mut plain = data.problem(angle, false);
@@ -458,7 +428,7 @@ fn work_is_that_of_the_scalar_stress() {
                 .enumerate()
             {
                 let density = &s.c11 * &g.c11 + &s.c22 * &g.c22 + &s.c12 * &(&g.c12 + &g.c21);
-                let expected: f64 = (density * &data.coords.area)
+                let expected: f64 = (density * &data.specimen.coords.area)
                     .iter()
                     .filter(|v| v.is_finite())
                     .sum();
@@ -474,9 +444,9 @@ fn work_is_that_of_the_scalar_stress() {
         let fields_slice = std::slice::from_ref(&data.uniform);
         let mut balanced = Problem::small_strain(
             ELASTICITY,
-            &data.strain,
+            &data.specimen.strain,
             fields_slice,
-            &data.coords.area,
+            &data.specimen.coords.area,
             &zero,
         )
         .unwrap()
@@ -494,7 +464,7 @@ fn work_is_that_of_the_scalar_stress() {
         }
         assert!(
             balanced
-                .set_balanced_stress(&TimeSeries::new(2, 2, 50))
+                .set_balanced_stress(&TimeSeries::new(2, 2, 10))
                 .is_err()
         );
     }
@@ -502,15 +472,20 @@ fn work_is_that_of_the_scalar_stress() {
 
 #[test]
 fn results_do_not_depend_on_threads_or_the_order_of_turns() {
-    let data = thinned();
+    // Several tasks of 512 points for every thread.
+    let data = data_on(Specimen::new(3, 10));
+    assert!(data.problem(30.0, true).strain().len() > 4 * 512);
     let params = hill(LUDWIK, RATIOS[0]);
     let run = |threads: usize| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build();
         pool.unwrap().install(|| {
             let mut problem = data.problem(30.0, true);
-            let mut fields =
-                SensitivityFields::for_model(&problem, &data.coords, SensitivityOptions::default())
-                    .unwrap();
+            let mut fields = SensitivityFields::for_model(
+                &problem,
+                &data.specimen.coords,
+                common::sensitivity(SensitivityKind::Total),
+            )
+            .unwrap();
             let uniform = problem.evaluate(params).unwrap();
             problem
                 .update_sensitivity_fields(&mut fields, params)
@@ -545,14 +520,14 @@ fn results_do_not_depend_on_threads_or_the_order_of_turns() {
 }
 
 fn balanced_tests(params: &HillParams<LinearHardeningParams>, angles: &[f64]) -> Vec<Problem> {
-    let data = thinned();
-    let increments = data.strain.compute_increments();
+    let data = data();
+    let increments = data.specimen.strain.compute_increments();
     let zero = Force::from_vec(vec![0.0; data.force.len()]);
     (angles.iter())
         .map(|&angle| {
             let (stress, _) = reference(params, angle).calc_stress_from_increments(&increments);
             let fields = std::slice::from_ref(&data.uniform);
-            let (strain, area) = (&data.strain, &data.coords.area);
+            let (strain, area) = (&data.specimen.strain, &data.specimen.coords.area);
             let mut problem = Problem::small_strain(ELASTICITY, strain, fields, area, &zero)
                 .unwrap()
                 .with_material_angle(angle)
@@ -598,12 +573,10 @@ fn three_tests_together_give_back_all_parameters() {
         let mut tests: Vec<_> = balanced_tests(&truth, &[0.0, 45.0, 90.0])
             .into_iter()
             .map(|problem| {
-                let options = SensitivityOptions {
-                    kind,
-                    ..Default::default()
-                };
+                let options = common::sensitivity(kind);
                 let fields =
-                    SensitivityFields::for_model(&problem, &thinned().coords, options).unwrap();
+                    SensitivityFields::for_model(&problem, &data().specimen.coords, options)
+                        .unwrap();
                 (problem, fields)
             })
             .collect();
@@ -678,71 +651,21 @@ fn rejects_parameters_without_meaning() {
             Err(FastError::InvalidHardening(_))
         ));
     }
-    let problem = thinned().problem(0.0, false);
+    let problem = data().problem(0.0, false);
     assert!(problem.with_material_angle(f64::NAN).is_err());
 }
 
-/// Fields for all five parameters, against tests/hill_sbvf_reference.py: whole dataset,
-/// large deformation, rolling direction at 30 degrees.
+/// Fields for all five parameters, in large deformation and with the rolling direction at
+/// 30 degrees.
 #[test]
 fn sensitivity_fields_match_the_python_version() {
-    let data = load(1);
+    let data = data();
+    let reference = Reference::parse(include_str!("fixtures/sbvf_hill.csv"));
+    reference.assert_same_specimen(&data.specimen);
+    let mut problem = data.problem(30.0, true);
+    let coords = &data.specimen.coords;
     let params = linear_hill(TRUTH);
-    let reference: std::collections::HashMap<String, Vec<f64>> =
-        include_str!("fixtures/sbvf_hill_large.csv")
-            .lines()
-            .map(|line| {
-                let cells: Vec<&str> = line.split(',').collect();
-                let (keys, values) = cells.split_at(if cells[0] == "nodal" { 4 } else { 3 });
-                let values = values.iter().map(|v| v.parse().unwrap()).collect();
-                (keys.join(","), values)
-            })
-            .collect();
-    let largest = |values: &[f64]| values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    let model = FastHill::new(ELASTICITY, params)
-        .unwrap()
-        .with_volume_change(true);
-    let mut worst = [0.0_f64; 4];
-    for (kind, name) in [
-        (SensitivityKind::Total, "total"),
-        (SensitivityKind::Incremental, "incremental"),
-    ] {
-        let mut problem = data.problem(30.0, true);
-        let options = SensitivityOptions {
-            kind,
-            ..Default::default()
-        };
-        let mut fields = SensitivityFields::for_model(&problem, &data.coords, options).unwrap();
-        problem
-            .update_sensitivity_fields(&mut fields, params)
-            .unwrap();
-        let internal = model
-            .internal_work(problem.strain(), problem.fields())
-            .unwrap();
-        for i in 0..5 {
-            for step in [12, 49] {
-                let expected = &reference[&format!("nodal,{name},{i},{step}")];
-                let actual = fields.displacements(i, step);
-                assert_eq!(actual.len(), expected.len());
-                for (a, e) in actual.iter().zip(expected) {
-                    worst[0] = worst[0].max((a - e).abs() / largest(expected));
-                }
-            }
-            let work = &reference[&format!("work,{name},{i}")];
-            let edge = &reference[&format!("edge,{name},{i}")];
-            let scale = fields.scale(i);
-            worst[1] = worst[1].max((scale / work[0] - 1.0).abs());
-            for t in 0..50 {
-                let error = (internal[5 * t + i] / scale - work[1 + t]).abs();
-                worst[2] = worst[2].max(error / largest(&work[1..]));
-                let u = fields.mesh().edge_displacement(fields.displacements(i, t));
-                worst[3] = worst[3].max((u - edge[t]).abs() / largest(edge));
-            }
-        }
-    }
-    println!("relative errors: nodal, scale, work, edge {worst:?}");
-    assert!(
-        worst[0] < 1e-4 && worst[1..].iter().all(|e| *e < 1e-5),
-        "{worst:?}"
-    );
+    let errors = reference.compare(&mut problem, coords, ELASTICITY, params, [3, 5], &[4, 9]);
+    assert!(errors.nodal < 1e-5);
+    assert!(errors.scale < 1e-6 && errors.work < 1e-6 && errors.edge < 1e-6);
 }

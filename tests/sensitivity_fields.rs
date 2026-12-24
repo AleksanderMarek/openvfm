@@ -1,11 +1,13 @@
-//! Sensitivity-based virtual fields: small strain on the exact FE dataset, and large
-//! deformation on the image dataset.
+//! Sensitivity-based virtual fields, for small strain and large deformation. The numbers
+//! of `exact_linear` and `full_data` are checked in `tests/published`.
 
-use std::collections::HashMap;
-use std::path::Path;
+mod common;
+
 use std::sync::OnceLock;
 
-use vfm_rust::datasets::{Dataset, Measurements};
+use common::sbvf::Reference;
+use common::specimen;
+use vfm_rust::datasets::Measurements;
 use vfm_rust::fast::{
     Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule,
@@ -29,36 +31,32 @@ const KINDS: [(SensitivityKind, &str); 2] = [
 ];
 const RULES: [UpdateRule; 2] = [UpdateRule::EveryIteration, UpdateRule::SELECTIVE];
 
-/// A dataset; large deformation if it has a deformation gradient.
+/// The specimen; large deformation if it has a deformation gradient.
 struct Case {
-    fixture: &'static str,
     data: Measurements,
     deformation: Option<GradientSeries>,
 }
 
 fn small() -> &'static Case {
     static CASE: OnceLock<Case> = OnceLock::new();
-    CASE.get_or_init(|| Case {
-        fixture: "sbvf_exact_linear.csv",
-        data: Dataset::find("exact_linear").unwrap().load().unwrap(),
-        deformation: None,
-    })
+    CASE.get_or_init(|| Case::new(false))
 }
 
 fn large() -> &'static Case {
     static CASE: OnceLock<Case> = OnceLock::new();
-    CASE.get_or_init(|| {
-        let dataset = Dataset::find("full_data").unwrap();
-        let data = dataset.load().unwrap();
-        Case {
-            fixture: "sbvf_full_data_large.csv",
-            deformation: Some(dataset.load_deformation(&data).unwrap()),
-            data,
-        }
-    })
+    CASE.get_or_init(|| Case::new(true))
 }
 
 impl Case {
+    /// With the force which balances the uniform field at the true parameters.
+    fn new(large: bool) -> Self {
+        let specimen = specimen();
+        Self {
+            data: specimen.measurements(specimen.force(ELASTICITY, TRUTH, large)),
+            deformation: large.then(|| specimen.deformation.clone()),
+        }
+    }
+
     fn problem_with(&self, fields: &[VirtualGradient], force: &Force) -> Problem {
         let Measurements { strain, coords, .. } = &self.data;
         match &self.deformation {
@@ -73,31 +71,10 @@ impl Case {
         let fields = SensitivityFields::new(&problem, &self.data.coords, options(kind)).unwrap();
         (problem, fields)
     }
-
-    /// Rows of the fixture by everything before the numbers.
-    fn reference(&self) -> HashMap<String, Vec<f64>> {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let text = std::fs::read_to_string(folder.join(self.fixture)).unwrap();
-        text.lines()
-            .map(|line| {
-                let keys = match line.split(',').next() {
-                    Some("nodal") => 4,
-                    Some("singular") => 1,
-                    _ => 3,
-                };
-                let cells: Vec<&str> = line.split(',').collect();
-                let values = cells[keys..].iter().map(|v| v.parse().unwrap()).collect();
-                (cells[..keys].join(","), values)
-            })
-            .collect()
-    }
 }
 
 fn options(kind: SensitivityKind) -> SensitivityOptions {
-    SensitivityOptions {
-        kind,
-        ..Default::default()
-    }
+    common::sensitivity(kind)
 }
 
 fn params(y0: f64, h: f64) -> LinearHardeningParams {
@@ -117,50 +94,17 @@ fn largest(values: &[f64]) -> f64 {
 
 #[test]
 fn fields_match_the_python_version() {
-    compare_with_python(small(), 2e-6);
-    // The outer columns of this grid are empty, and the two versions extrapolate their
-    // coordinates differently: the outer node lines are 8e-6 of an element apart.
-    compare_with_python(large(), 1e-5);
-}
-
-fn compare_with_python(case: &Case, nodal: f64) {
-    let reference = case.reference();
-    let model = FastVonMises::new(ELASTICITY, TRUTH)
-        .unwrap()
-        .with_volume_change(case.deformation.is_some());
-    for (kind, name) in KINDS {
-        let (mut problem, mut fields) = case.setup(kind);
-        assert_eq!(fields.mesh().rank() as f64, reference["singular"][3]);
-        problem
-            .update_sensitivity_fields(&mut fields, TRUTH)
-            .unwrap();
-        let internal = model
-            .internal_work(problem.strain(), problem.fields())
-            .unwrap();
-        for (i, scale) in fields.scales().into_iter().enumerate() {
-            for step in [3, 12, 49] {
-                let expected = &reference[&format!("nodal,{name},{i},{step}")];
-                let actual = fields.displacements(i, step);
-                assert_eq!(actual.len(), expected.len());
-                for (a, e) in actual.iter().zip(expected) {
-                    close(*a, *e, nodal * largest(expected), "nodal displacement");
-                }
-            }
-            let work = &reference[&format!("work,{name},{i}")];
-            let edge = &reference[&format!("edge,{name},{i}")];
-            close(scale / work[0], 1.0, 1e-6, "scale");
-            for t in 0..50 {
-                let (expected, u) = (work[1 + t], fields.displacements(i, t));
-                close(
-                    internal[2 * t + i] / scale,
-                    expected,
-                    1e-6 * largest(&work[1..]),
-                    "internal work",
-                );
-                let displacement = fields.mesh().edge_displacement(u);
-                close(displacement, edge[t], 1e-6 * largest(edge), "edge");
-            }
-        }
+    for (case, text) in [
+        (small(), include_str!("fixtures/sbvf_small_strain.csv")),
+        (large(), include_str!("fixtures/sbvf_large_deformation.csv")),
+    ] {
+        let reference = Reference::parse(text);
+        reference.assert_same_specimen(specimen());
+        let mut problem = case.problem_with(&[case.data.uniform_gradient()], &case.data.force);
+        let coords = &case.data.coords;
+        let errors = reference.compare(&mut problem, coords, ELASTICITY, TRUTH, [3, 5], &[1, 4, 9]);
+        assert!(errors.nodal < 2e-6 && errors.scale < 1e-6);
+        assert!(errors.work < 1e-6 && errors.edge < 1e-6);
     }
 }
 
@@ -182,7 +126,7 @@ fn compare_with_grids(case: &Case) {
         plain.evaluate(TRUTH).unwrap(),
     );
     // Residuals are small differences of works of order 1 once scaled.
-    for (n, scale) in fields.scales().into_iter().cycle().take(100).enumerate() {
+    for (n, scale) in fields.scales().into_iter().cycle().take(20).enumerate() {
         close(a.residuals[n], scale * b.residuals[n], 1e-7, "residual");
         for (a, b) in a.jacobian[n].iter().zip(b.jacobian[n]) {
             close(*a, scale * b, 1e-9, "derivative");
@@ -216,8 +160,13 @@ fn check_jacobian(case: &Case) {
     }
 }
 
+/// With the external work of the stress at `TRUTH`, so that every field balances there.
 fn identify(case: &Case, kind: SensitivityKind, start: (f64, f64), rule: UpdateRule) -> Fit {
-    let (mut problem, mut fields) = case.setup(kind);
+    let zero = Force::new(case.data.force.len());
+    let mut problem = case.problem_with(&[case.data.uniform_gradient()], &zero);
+    let stress = specimen().stress(ELASTICITY, TRUTH, case.deformation.is_some());
+    problem.set_balanced_stress(&stress).unwrap();
+    let mut fields = SensitivityFields::new(&problem, &case.data.coords, options(kind)).unwrap();
     let start = params(start.0, start.1);
     problem
         .identify_with_sensitivity(&mut fields, start, &LmOptions::default(), rule)
@@ -226,8 +175,9 @@ fn identify(case: &Case, kind: SensitivityKind, start: (f64, f64), rule: UpdateR
 
 /// Parameters which every start and rule must give for one kind of field.
 fn found_by_all(case: &Case, kind: SensitivityKind) -> LinearHardeningParams {
+    // None is the truth itself, where the first fields are the last ones.
     let starts = [
-        (210.0, 1600.0),
+        (230.0, 1300.0),
         (120.0, 500.0),
         (350.0, 4000.0),
         (150.0, 3000.0),
@@ -250,24 +200,12 @@ fn found_by_all(case: &Case, kind: SensitivityKind) -> LinearHardeningParams {
 
 #[test]
 fn every_start_and_rule_gives_the_same_parameters() {
-    for (kind, name) in KINDS {
-        let found = found_by_all(small(), kind);
-        close(found.y0, TRUTH.y0, 0.1, name);
-        close(found.h, TRUTH.h, 8.0, name);
-    }
-}
-
-#[test]
-fn large_deformation_gives_the_expected_parameters() {
-    // From an independent Python identification. The 2020 MATLAB reports have
-    // 209.90, 1547.32 and 208.49, 1605.34.
-    for ((kind, name), (y0, h)) in KINDS
-        .into_iter()
-        .zip([(209.888, 1547.76), (208.453, 1607.11)])
-    {
-        let found = found_by_all(large(), kind);
-        close(found.y0, y0, 0.01, name);
-        close(found.h, h, 0.1, name);
+    for case in [small(), large()] {
+        for (kind, name) in KINDS {
+            let found = found_by_all(case, kind);
+            close(found.y0, TRUTH.y0, 1e-3, name);
+            close(found.h, TRUTH.h, 2e-2, name);
+        }
     }
 }
 
@@ -314,8 +252,8 @@ fn turning_deformation_and_fields_together_leaves_the_work_unchanged() {
     };
     let expected = work(&new(f, &grids));
 
-    // Up to 98 degrees, a different angle at each load step.
-    let angle = |t: usize| 2.0 * (t as f64).to_radians();
+    // Up to 99 degrees, a different angle at each load step.
+    let angle = |t: usize| 11.0 * (t as f64).to_radians();
     let turned_grids = grids.clone().map(|field| VirtualGradient {
         gradient: turned(&field.gradient, angle),
         displacement: field.displacement,
@@ -327,7 +265,7 @@ fn turning_deformation_and_fields_together_leaves_the_work_unchanged() {
     for ((a, e), step) in turned_work.iter().zip(&expected).zip(0..) {
         close(*a, *e, 1e-6 * size, &format!("work {step}"));
     }
-    assert!((wrong[98] - expected[98]).abs() > 0.1 * size);
+    assert!((wrong[18] - expected[18]).abs() > 0.1 * size);
 
     // Half a turn keeps the boundary conditions, so the whole chain must follow it:
     // stress and sensitivity change sign, and the fields with them.
@@ -342,8 +280,8 @@ fn turning_deformation_and_fields_together_leaves_the_work_unchanged() {
         .unwrap();
     for field in 0..2 {
         let (a, b) = (
-            turned_fields.displacements(field, 49),
-            fields.displacements(field, 49),
+            turned_fields.displacements(field, 9),
+            fields.displacements(field, 9),
         );
         for (a, e) in a.iter().zip(b) {
             close(-a, *e, 1e-6 * largest(b), "nodal displacement");
@@ -506,7 +444,7 @@ fn work_tends_to_that_of_small_strain_near_the_undeformed_state() {
 fn unusable_settings_are_errors() {
     let (mut problem, mut fields) = small().setup(SensitivityKind::Total);
     let new = |change: fn(&mut SensitivityOptions)| {
-        let mut options = SensitivityOptions::default();
+        let mut options = options(SensitivityKind::Total);
         change(&mut options);
         SensitivityFields::new(&problem, &small().data.coords, options).err()
     };
