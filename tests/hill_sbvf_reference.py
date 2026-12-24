@@ -4,15 +4,16 @@ Large deformation, linear hardening, rolling direction at 30 degrees. The kinema
 the mesh lines and the first Piola-Kirchhoff stress come from sbvf_reference.py, which
 was written from the MATLAB code. New here: the Hill48 stress, by bisection on the
 plastic multiplier in tensor components, and the projection as a sparse least-squares
-problem on shape functions.
+problem on shape functions. On the specimen of small_field.py.
 
-    uv run --with numpy --with scipy python tests/hill_sbvf_reference.py data/full_data \
-        tests/fixtures/sbvf_hill_large.csv
+    uv run --with numpy --with scipy python tests/hill_sbvf_reference.py \
+        tests/fixtures/sbvf_hill.csv
 
 Rows of the output:
     nodal,<kind>,<parameter>,<step>,<u1x>,<u1y>,<u2x>,...   (MATLAB node numbers)
     work,<kind>,<parameter>,<alpha>,<internal work at each step>
     edge,<kind>,<parameter>,<mean loaded-edge displacement at each step>
+    field,<row>,<column>,<step>,<F11>,<F12>,<F21>,<F22>
 """
 
 import sys
@@ -22,15 +23,16 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 import sbvf_reference as shared
+import small_field
 
 E, NU = 200000.0, 0.3
 shared.E, shared.NU = E, NU
 ANGLE = np.radians(30.0)
 PARAMS = np.array([180.0, 1500.0, 160.0, 210.0, 95.0])  # Y0, H, s22, s33, s12
 DX = 0.15
-ELEMENTS = (10, 10)
+ELEMENTS = small_field.ELEMENTS
 SCALING_FRACTION = 0.3
-STEPS = (12, 49)
+STEPS = (4, 9)
 
 
 def hill(strain, y0, h, s22, s33, s12):
@@ -45,7 +47,10 @@ def hill(strain, y0, h, s22, s33, s12):
     r33 = 1 + r22 - (y0 / s33) ** 2
     m = np.array([[1, -r33 / 2, 0], [-r33 / 2, r22, 0], [0, 0, r12]])  # seq² = s' M s
     # (I + 2 l D M)^-1 from the eigenvectors of D M, which is not symmetric.
+    # Its eigenvalues are real, but newer versions of numpy give them as complex numbers.
     values, vectors = np.linalg.eig(2 * d @ m)
+    assert np.allclose(values.imag, 0) and np.allclose(vectors.imag, 0)
+    values, vectors = values.real, vectors.real
     inverse = np.linalg.inv(vectors)
     n, _, nt = strain.shape
     stress, p, old = np.zeros((n, 3)), np.zeros(n), np.zeros((n, 3))
@@ -73,12 +78,9 @@ def hill(strain, y0, h, s22, s33, s12):
     return out
 
 
-def main(folder, output):
-    read = lambda name: np.genfromtxt(folder / name, delimiter=",")
-    x, y, area, force = (read(f"{n}.csv") for n in ("X", "Y", "area", "FGlob"))
-    nt = len(force)
-    grids = np.stack([[read(f"F/{c}/{t}.csv") for t in range(nt)]
-                      for c in ("c11", "c12", "c21", "c22")])
+def main(output):
+    x, y, area, grids = small_field.make()
+    nt = grids.shape[1]
     valid = np.isfinite(grids).all((0, 1))
     f = np.moveaxis(grids[:, :, valid], (0, 1, 2), (2, 1, 0))
     n = f.shape[0]
@@ -126,7 +128,7 @@ def main(folder, output):
     reduced = b_glob @ c
     solve = np.linalg.pinv(reduced.T @ reduced, rcond=1e-11, hermitian=True)
 
-    lines = []
+    lines = small_field.checked_rows(grids)
     reference = stress(PARAMS)
     for i in range(len(PARAMS)):
         varied = PARAMS.copy()
@@ -150,4 +152,4 @@ def main(folder, output):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    main(Path(sys.argv[1]))
