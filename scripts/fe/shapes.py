@@ -219,6 +219,9 @@ def perforated_cross() -> Outline:
 # our 1.5 mm sheet: 1.2, 1.0 and 0.68 mm there. In plane stress a scaled shape has the
 # strains of the first at a pull scaled too, so it needs no FE run of its own.
 #
+# Pull: a largest strain of about 25%, near the uniform elongation of DC04, by short runs
+# on coarse meshes with von Mises. The force still rises there.
+#
 # Pitch: 9 pixels, with the region filling 90% of the longer or shorter side of 2448 x 2048
 # pixels, whichever is the tighter. The real DN-45-3 has about that (0.14 mm).
 def _shape(outline: Outline, roi: float, pull: float, **sizes) -> Shape:
@@ -230,10 +233,10 @@ def _shape(outline: Outline, roi: float, pull: float, **sizes) -> Shape:
 
 
 OUTLINES = {
-    "spline-notch": _shape(spline_notch(), 30, 2.0, size=0.6, size_at_cuts=0.15),
+    "spline-notch": _shape(spline_notch(), 30, 1.1, size=0.6, size_at_cuts=0.15),
     "d-specimen": _shape(d_specimen(), 100, 5.0, size=1.0, size_at_cuts=0.3),
     "hourglass": _shape(hourglass(), 30, 2.0, size=0.6, size_at_cuts=0.125),
-    "perforated-cross": _shape(perforated_cross(), 26, 1.0, size=0.5, size_at_cuts=0.1),
+    "perforated-cross": _shape(perforated_cross(), 26, 1.6, size=0.5, size_at_cuts=0.1),
 }
 for name, by in {
     "spline-notch": 1.25,

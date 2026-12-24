@@ -369,7 +369,7 @@ def overview(names: list[str], folder: Path) -> None:
 def states(folder: Path, results: Path, step: int) -> None:
     """Major strain, and triaxiality where the sheet has yielded, at one load step."""
     names = [n for n in WHOLE if (results / f"{n}_exact").exists()]
-    figure, axes = plt.subplots(2, len(names), figsize=(12.5, 6.6), dpi=100)
+    figure, axes = plt.subplots(2, len(names), figsize=(12.5, 6.6), dpi=80)
     sizes = matplotlib.colors.LinearSegmentedColormap.from_list(
         "sizes", ["#eaf4ff", "#b6d5f8", "#6aabf1", BLUE, "#1757ac", "#0a2c5c"]
     )
