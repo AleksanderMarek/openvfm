@@ -1648,13 +1648,19 @@ fn compare(routes: &[String]) -> Result<(), Failure> {
                         means.push(mean);
                     }
                 }
+                let unseen = if means.is_empty() {
+                    "-".into()
+                } else {
+                    let mean = means.iter().sum::<f64>() / means.len() as f64;
+                    format!("{}: **{mean:.2}**", angles.join(", "))
+                };
                 let strain = grid(0.002, 0.1);
                 let dogbones: Vec<_> = (DIRECTIONS.iter().zip(&reference.dogbone))
                     .map(|(a, t)| format!("{:.1}", differences(&m.tension(*a, &strain), t)[0]))
                     .collect();
                 let [y0, k, n, ..] = fit.params.values();
                 println!(
-                    "| {group} | {route} | {y0:.1}, {k:.0}, {n:.3} | {} | {} | {:.3e} | {}, {} | {} | {distance} | {}: **{:.2}** | {} |",
+                    "| {group} | {route} | {y0:.1}, {k:.0}, {n:.3} | {} | {} | {:.3e} | {}, {} | {} | {distance} | {unseen} | {} |",
                     DIRECTIONS
                         .map(|a| format!("{:.1}", m.tension(a, &[0.002])[0]))
                         .join(", "),
@@ -1665,8 +1671,6 @@ fn compare(routes: &[String]) -> Result<(), Failure> {
                     fit.converged,
                     fit.same,
                     if sound(fit)? { "yes" } else { "NO" },
-                    angles.join(", "),
-                    means.iter().sum::<f64>() / means.len() as f64,
                     dogbones.join(", "),
                 );
             }
