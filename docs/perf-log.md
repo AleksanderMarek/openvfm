@@ -1950,4 +1950,6 @@ cargo run --release --example dc04 -- truth sign     # 2.4 minutes
 | Uniform field, one angle | not determined | none |
 | Displacements through the local fits, total fields | stress 1 to 2% low, r 0.1 | 3%; 0.2 |
 
+Added after the results on exact F and exact displacements, before any image was made: stereo DIC with realistic noise (`--realistic`, `--noise 0.41 0.0385 SEED --vibration 0.02`), pulls at 30, 45 and 60 degrees, seeds 1 to 3, default local fit, total fields. Expected 1% in stress and 0.05 in r for one angle, less for all three; limit 3% and 0.2, as for displacements.
+
 DN-60 alone is expected to be as good as the others. If it fails here, the method is at fault; if not, the failure of the real DN-60 comes from the material or the test.

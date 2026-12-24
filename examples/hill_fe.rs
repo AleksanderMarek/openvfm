@@ -5,7 +5,7 @@
 //! "Hill48 in equilibrium" of `docs/perf-log.md`.
 //!
 //! ```text
-//! cargo run --release --example hill_fe -- check
+//! cargo run --release --example hill_fe -- check [PULL...]
 //! cargo run --release --example hill_fe -- fit [FIELDS] [ROUTE] [GROUP...]
 //! ```
 //!
@@ -202,13 +202,13 @@ fn limits(fields: &str, tests: usize, route: Route) -> [f64; 2] {
     }
 }
 
-fn check() -> Result<(), Failure> {
+fn check(pulls: &[String]) -> Result<(), Failure> {
     let truth = Hill::from_values(TRUTH);
     println!(
         "| Pull | Points | Force, N | Residual RMS, N | largest, N | mean, % of force | Stress error RMS, MPa | 99%, MPa |"
     );
     println!("|---|---|---|---|---|---|---|---|");
-    for pull in PULLS {
+    for pull in pulls {
         let test = Test::load(pull, Route::Exact)?;
         let problem = test.problem()?;
         let residuals = problem.evaluate(truth)?.residuals;
@@ -390,7 +390,8 @@ fn fit(fields: &str, route: Route, groups: &[String]) -> Result<(), Failure> {
 fn main() -> Result<(), Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("check") => check(),
+        Some("check") if args.len() > 1 => check(&args[1..]),
+        Some("check") => check(&PULLS.map(String::from)),
         Some("fit") => {
             let (mut fields, mut route, mut groups) = ("total", Route::Exact, Vec::new());
             for arg in &args[1..] {
