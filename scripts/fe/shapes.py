@@ -348,7 +348,7 @@ def picture(shape: Shape, view: View) -> Picture:
 VIEWS = {
     "spline-notch": View(6.3, 1.07),
     "d-specimen": View(45.7, 5.00),
-    "hourglass": View(12.0, 2.00),
+    "hourglass": View(12.0, 1.75),
     "perforated-cross": View(12.03, 1.47),
     "compliant": View(36.3, 3.26),
     "deep-notched-tall": View(11.0, 2.60),
@@ -368,7 +368,7 @@ def _kept(outline: Outline, roi: float, pull: float, **sizes) -> Shape:
 OUTLINES = {
     "spline-notch": _kept(spline_notch(), 30, 1.1, size=0.6, size_at_cuts=0.15),
     "d-specimen": _kept(d_specimen(), 100, 5.0, size=1.0, size_at_cuts=0.3),
-    "hourglass": _kept(hourglass(), 30, 2.0, size=0.6, size_at_cuts=0.125),
+    "hourglass": _kept(hourglass(), 30, 1.75, size=0.6, size_at_cuts=0.125),
     "perforated-cross": _planned(
         "perforated-cross", perforated_cross(), 1.6, size=0.5, size_at_cuts=0.1
     ),

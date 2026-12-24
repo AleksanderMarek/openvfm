@@ -1,6 +1,6 @@
 # Specimens for FE: outlines, regions, meshes
 
-2026-12-24, issue #46. The user approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). **The regions and fields of view of deep-notched, hourglass, perforated cross and compliant, and the compliant specimen itself, wait for approval.** Runs: [log.md](log.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
+2026-12-24, issue #46. The user approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). The user approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
 
 ![All shapes at one scale](figures/overview.png)
 
@@ -15,7 +15,7 @@
 | Elements (CPS8R) | 13016 | 6862 | 9452 | 13376 | 13128 | 5918 |
 | Element sides in 90° of the smallest radius | 13 | 13 | 13 | 8 | 13 | 58 |
 | Smallest scaled Jacobian | 0.39 | 0.47 | 0.61 | 0.55 | 0.37 | 0.50 |
-| Pull proposed, mm | 1.1 | 5.0 | 2.0 | 1.6 | 3.6 | 2.7 |
+| Pull, mm | 1.1 | 5.0 | 1.75 | 1.6 | 3.6 | 2.7 |
 
 ## Regions and fields of view
 
@@ -25,7 +25,7 @@
 | **New region, mm** | same | same | same | **30 x 28.7** | **65.7 x 84.0** | **45 x 27.9** |
 | Edge of interest, mm from the middle | 6.3 | 45.7 | 12.0 | 12.03 | 36.3 | 11.0 |
 | Region left after 8 rows are removed, mm from the middle | 14.0 | 46.7 | 13.7 | 13.2 | 39.1 | 12.5 |
-| Movement of the upper end at the last step, mm | 1.07 | 5.00 | 2.00 | 1.46 | 3.26 | 2.59 |
+| Movement of the upper end at the last step, mm | 1.07 | 5.00 | 1.75 | 1.46 | 3.26 | 2.59 |
 | **Field of view, mm** (across x along) | 27.3 x 32.6 | 93.3 x 111.5 | 43.5 x 36.4 | 33.5 x 40.0 | 81.2 x 97.1 | 50.0 x 41.9 |
 | µm per pixel, old | 13.3 | 45.6 | 17.8 | 14.4 | 35.6 | 15.6 |
 | **µm per pixel, new** | 13.3 | 45.6 | 17.8 | 16.3 | 39.7 | 20.4 |
@@ -51,13 +51,12 @@
 
 Measured in the figures against the width of 45 mm, within about 0.5 mm. **The new region is the correlated box of 2020, and taller than the regions which were identified from**: those end inside the notches. The picture of Fig. 13a is about 49 mm wide, 20 µm per pixel, as here; Table 9 of the paper prints 16 µm and 30 x 18 mm, but the points of DN-45-3 are 0.14 mm apart, which is 7 pixels of 20 µm. So **the zoom is that of the real tests**, and the larger pitch comes from 9 pixels between points instead of 7.
 
-## To decide or check
+## To check before a real specimen is cut
 
 1. **Do the outlines look right**, mainly the notch curve of the first and the holes of the last?
 2. **Thickness.** In our 1.5 mm sheet, radii of 0.4 to 1.4 mm are below the thickness, so plane stress is not credible there. Scaled variants restore the ratio of the source: `spline-notch-x1.25`, `hourglass-x1.5`, `perforated-cross-x2.2` (66 x 154 mm, as wide as a large grip). **They need no FE run of their own**: in plane stress a scaled shape has the same strains at a scaled pull. The size decides about real tests, DIC and edges only. Recommendation: run the original size, cut the scaled one.
 3. **The perforated cross** has the largest equibiaxial area, but the strain there is small and the bridges buckle in the source. Recommendation: run it last, or not at all.
 4. **Grips** are assumed where the source is silent, see below.
-5. **The regions and fields of view** of the four views below.
 
 ## Deep-notched
 
@@ -139,7 +138,7 @@ Von Mises with Ludwik hardening, coarse meshes (2200 to 5000 elements), 15 steps
 - **The biaxial states come at small strain**: in the hourglass 1.0% when the neck has 26% (2 mm), 1.5% at 3 mm and 39% (its source: 2% at 3.5 mm); in the cross 1.2% when the largest is 20% (1.6 mm).
 - **The spline notch wastes its region**: at 1 mm half of the points are below 0.25% strain. `--roi 16` would keep what deforms and allow a finer pitch.
 - **The D peaks near the upper and lower end of its region.** A test on 0.8 mm DP600 failed in the thin arm ([11] in `specimen-geometries.md`). We did not look into the difference.
-- **At the proposed pulls** the largest strain is 23% (D), 26% (hourglass) and 20% (cross), by longer runs on coarser meshes; the spline notch has 23% at 1.0 mm and was not run further. The force still rises in all of them. With Yld2000-2D at 45 degrees see [log.md](log.md): 22 to 30%, and the force still rises.
+- **At the pulls first proposed** (hourglass 2.0 mm) the largest strain is 23% (D), 26% (hourglass) and 20% (cross), by longer runs on coarser meshes; the spline notch has 23% at 1.0 mm and was not run further. The force still rises in all of them. With Yld2000-2D at 45 degrees see [log.md](log.md): 22 to 30%, and the force still rises.
 
 ## Not done
 

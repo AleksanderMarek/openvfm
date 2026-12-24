@@ -2,9 +2,67 @@
 
 Issue #54: does one test of another shape determine the yield surface of a DC04-like Yld2000-2D material better than one deep-notched test, or as well as three? The issue is the specification, except where the user decided otherwise since, see below. Shapes: [specimen-shapes.md](specimen-shapes.md). Measures: "Hill48 fitted to a Yld2000-2D material" in [`../anisotropy_fe/log.md`](../anisotropy_fe/log.md).
 
-## State, 2026-12-24: regions and drawings wait for approval
+## State, 2026-12-24: production
 
-**No production run and no fit was made.** What this section says replaces the regions, seeds, baselines and limits of the issue and of the older section below.
+**Resume here.** Regions, fields of view, `compliant` and the changes below are approved. FE goes to `data/shapes/<shape>` of the main checkout, with `studies/specimens/run_fe.sh`, which skips what is finished.
+
+| Step | State |
+|---|---|
+| Expectations | below, committed before the first fit; not to be changed |
+| FE at 45 degrees, all shapes | running |
+| FE at 30 and 60, then 0 and 90 | not started |
+| Checks on FE | not started |
+| `yld2000_fe`: removed rows, groups across folders, stress check | not started |
+| Noise, fits, half the element sizes | not started |
+
+### Decisions of the user, 2026-12-24
+
+- Regions, fields of view and `compliant` approved; 9 pixels between points for all. Pull of the hourglass 1.75 mm, not 2.0.
+- Stress check: 0.6 MPa RMS at **yielded integration points with less than 0.5 MPa through the thickness**. The value on the grid is reported only.
+- Deep-notched with the tall region only. A noise seed for every pull.
+- **No pass or fail limits on parameters from smoothed or noisy data.** Rules 1 to 6 of the issue are not verdicts. Errors and their scatter over seeds stand beside those of deep-notched, and the answer is in words, "these data cannot tell" included.
+
+### Expectations, written before the first fit
+
+Known when this was written: the sizing runs, the fits of `data/yld2000_dn` in the log of `anisotropy_fe` (low region, 1.5 mm of pull), and the failed trial with one seed on a von Mises hourglass. No fit of any of the present data.
+
+Measures: largest error of the stress in tension over all angles, 0.002 to 0.1 (%); largest error of r; error of the equibiaxial stress (%).
+
+| Checks on FE | Expected | Limit |
+|---|---|---|
+| Force through five sections against the reaction, all steps | 0.05 to 0.25% | 0.5% |
+| Uniform field at the truth, RMS residual over the largest force | 0.02 to 0.1% | 0.2% |
+| Stress at yielded integration points with less than 0.5 MPa through the thickness, RMS | 0.35 MPa | 0.6 MPa |
+| Stress on the grid, RMS | 0.5 MPa deep-notched, 2 to 5 MPa the others | none |
+| Force in the last step (3.1% more pull) | rises by 0.3 to 0.7% | rises |
+| Largest strain | 22 to 28% | 35% |
+| Half the element sizes: force; stress of the exact fit | 0.1%; changes by less than 0.1% | 0.3%; none |
+
+| Fits, expected sizes | Deep-notched | The others |
+|---|---|---|
+| Exact F, 45 alone | 0.5 to 1%; 0.03; 0.3% | all below 2% and 0.15; hourglass and perforated cross best in equibiaxial stress, below 0.2% |
+| Exact F, 30+45+60 | 0.2%; 0.02; 0.1% | the same within 0.2% |
+| Exact displacements, 45 alone | 1 to 3%; 0.1; 1% | 2 to 5%, as more of their points lie near edges with small radii; D the least |
+| Exact displacements, 30+45+60 | 0.3 to 0.5%; 0.05 to 0.1; 0.2% | 1 to 3%; 0.1 to 0.3; 1% |
+| Noisy, 45 alone | few or no starts converge, stress off by more than 5% | the same for at least four of the five |
+| Noisy, 30+45+60 | as exact displacements, scatter over seeds 0.1% and 0.02 | as exact displacements; bias larger than scatter |
+| Pairs at 45 with deep-notched, noisy, against deep-notched 45+90 | 45+90: 1%; 0.1; 0.5% | the hourglass gives a smaller equibiaxial error, no other shape clearly; stress and r no better than 45+90, which sees another angle |
+
+- **By shape.** Spline notch and D add mostly shear and tension, gain little, and lose at edges (spline notch) or by a pitch of 0.41 mm (D). The hourglass is the likeliest gain, in equibiaxial stress. The perforated cross has the largest biaxial area, but at 1% strain and with a third of its points at edges. `compliant` has many states from tension to shear and no biaxial tension; half of its points stay nearly elastic, so its one test may see many angles but with little signal.
+- **Removed rows** change deep-notched little (0.1% in stress); most the D, whose peak of strain is near the ends of the region.
+- **The answer we expect**: no single test of any shape replaces three deep-notched ones once there is noise, because one angle of pull leaves the other directions to the model. With exact F all shapes do it, so exact F does not tell them apart.
+
+### How to run
+
+```sh
+export CCX=$HOME/.local/share/vfm-fe/umat_yld2000/ccx
+JOBS=6 THREADS=2 studies/specimens/run_fe.sh data/shapes 45
+JOBS=14 THREADS=1 studies/specimens/run_fe.sh data/shapes 30 60 0 90
+```
+
+## Before the production runs, 2026-12-24: regions and drawings
+
+No production run and no fit was made then. What this section says replaces the regions, seeds, baselines and limits of the issue and of the older section below.
 
 ### Decisions of the user
 
