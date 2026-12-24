@@ -5,8 +5,9 @@ use std::sync::OnceLock;
 use ndarray::Array2;
 use vfm_rust::datasets::{Dataset, Measurements};
 use vfm_rust::displacement::{
-    DeformationField, DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, Trim,
-    cell_areas, deformation_gradient, specimen_fields,
+    Cut, DeformationField, DisplacementError, Displacements, GradientOptions, Outline, Smoothing,
+    Spacing, Trim, cell_areas, cell_areas_within, deformation_gradient, specimen_fields,
+    without_ends,
 };
 use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
 use vfm_rust::{Force, GradientSeries, VirtualGradient};
@@ -402,6 +403,95 @@ fn non_uniform_grid_gives_cells_between_the_midpoints() {
         assert!((area[[0, 3]] - 2.5 * heights[0] * THICKNESS).abs() < 1e-12);
         assert!(area[[0, 2]].is_nan());
     }
+}
+
+#[test]
+fn rows_at_the_loaded_ends_are_counted_from_the_measured_ones() {
+    let xs: Vec<f64> = (0..6).map(f64::from).collect();
+    let ys: Vec<f64> = (0..12).map(f64::from).collect();
+    // The first two rows are empty.
+    let (x, _) = grid(&xs, &ys, |r, c| r < 2 || (r, c) == (2, 0));
+    let trim = Trim {
+        rows: 0..11,
+        cols: 1..6,
+    };
+    assert_eq!(without_ends(&x, None, 0).unwrap().rows, 2..12);
+    assert_eq!(
+        without_ends(&x, None, 3).unwrap(),
+        Trim {
+            rows: 5..9,
+            cols: 0..6
+        }
+    );
+    assert_eq!(
+        without_ends(&x, Some(&trim), 3).unwrap(),
+        Trim {
+            rows: 5..8,
+            cols: 1..6
+        }
+    );
+    assert!(without_ends(&x, None, 4).is_ok());
+    assert!(without_ends(&x, None, 5).is_err());
+    assert!(without_ends(&x, None, usize::MAX / 2).is_err());
+}
+
+#[test]
+fn true_areas_add_up_to_the_sheet_less_its_cuts() {
+    let (pitch, n) = (0.2, 50);
+    // Cells fill a sheet of 10 x 10 mm; y falls along the rows.
+    let xs: Vec<f64> = (0..n).map(|i| pitch * (i as f64 + 0.5)).collect();
+    let ys: Vec<f64> = xs.iter().rev().copied().collect();
+    let whole = Outline {
+        sides: [0.0, 10.0],
+        cuts: Vec::new(),
+    };
+    let (x, y) = grid(&xs, &ys, |_, _| false);
+    let [cells, within] = [
+        cell_areas(&x, &y, THICKNESS, None).unwrap(),
+        cell_areas_within(&x, &y, THICKNESS, &whole).unwrap(),
+    ];
+    assert!(
+        cells
+            .iter()
+            .zip(&within)
+            .all(|(a, b)| (a - b).abs() < 1e-12)
+    );
+
+    // A round notch on the left and a tilted elliptical hole.
+    let outline = Outline {
+        cuts: vec![
+            Cut {
+                centre: [0.0, 6.0],
+                radii: [2.03, 2.03],
+                angle: 0.0,
+            },
+            Cut {
+                centre: [6.5, 3.5],
+                radii: [1.7, 0.9],
+                angle: 30.0,
+            },
+        ],
+        ..whole
+    };
+    // 0.5 mm along the long axis of the hole from its centre is inside, across is not.
+    let along = |angle: f64| {
+        let (sin, cos) = f64::to_radians(angle).sin_cos();
+        outline.contains(6.5 + 1.3 * cos, 3.5 + 1.3 * sin)
+    };
+    assert!(!along(30.0) && along(-30.0) && along(120.0));
+    let (x, y) = grid(&xs, &ys, |r, c| !outline.contains(xs[c], ys[r]));
+    let pi = std::f64::consts::PI;
+    let expected = THICKNESS * (100.0 - 0.5 * pi * 2.03 * 2.03 - pi * 1.7 * 0.9);
+    let sum = |areas: Array2<f64>| areas.iter().filter(|a| a.is_finite()).sum::<f64>();
+    let found = sum(cell_areas_within(&x, &y, THICKNESS, &outline).unwrap());
+    assert!((found / expected - 1.0).abs() < 2e-4, "{found} {expected}");
+    let cells = sum(cell_areas(&x, &y, THICKNESS, None).unwrap());
+    assert!((cells / expected - 1.0).abs() > 4e-4, "{cells} {expected}");
+
+    // Varying pitch.
+    let xs: Vec<f64> = xs.iter().map(|x| x * x).collect();
+    let (x, y) = grid(&xs, &ys, |_, _| false);
+    assert!(cell_areas_within(&x, &y, THICKNESS, &outline).is_err());
 }
 
 #[test]

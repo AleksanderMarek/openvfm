@@ -252,7 +252,7 @@ pub fn without_ends(
     let last = rows.clone().rfind(measured);
     let kept = first
         .zip(last)
-        .map(|(a, b)| a + count..(b + 1).saturating_sub(count));
+        .map(|(a, b)| a.saturating_add(count)..(b + 1).saturating_sub(count));
     match kept.filter(|kept| kept.len() > 1) {
         Some(rows) => Ok(Trim { rows, cols }),
         None => Err(DisplacementError::Options(

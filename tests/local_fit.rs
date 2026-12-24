@@ -5,10 +5,11 @@ use std::path::Path;
 use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
 use vfm_rust::bending::Bending;
-use vfm_rust::displacement::{DisplacementError, Displacements, Trim};
+use vfm_rust::displacement::{DisplacementError, Displacements, Trim, without_ends};
 use vfm_rust::fast::{Elasticity, Problem};
 use vfm_rust::local_fit::{
-    EDGE_WIDENING, FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges, fitted_gradient,
+    EDGE_WIDENING, EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields,
+    fitted_fields_at_edges, fitted_fields_by_edge, fitted_gradient, fitted_gradient_by_edge,
     suggested_width,
 };
 use vfm_rust::modes::{Modes, keep_modes};
@@ -294,6 +295,196 @@ fn fits_at_edges_are_quadratics_with_a_wider_window_at_the_outermost_points() {
             }
         }
     }
+}
+
+#[test]
+fn kinds_of_edges_follow_from_the_places_without_data() {
+    let shape = (60, 50);
+    // Round notches of 14 points on both sides around row 30, whose roots are straight in
+    // a small window, below an empty row and beside an empty column.
+    let hole = |r: usize, c: usize| {
+        let notch = |side: f64| (r as f64 - 30.0).hypot(c as f64 - side) < 14.0;
+        r == 0 || c == 0 || notch(1.0) || notch(49.0)
+    };
+    let of = |value: &dyn Fn(usize, usize) -> f64| {
+        Array2::from_shape_fn(
+            shape,
+            |(r, c)| if hole(r, c) { f64::NAN } else { value(r, c) },
+        )
+    };
+    let (x, y) = (of(&|_, c| 0.2 * c as f64), of(&|r, _| -0.2 * r as f64));
+    // Windows of 6 points on each side.
+    let kinds = edge_kinds(&x, &y, 2.0);
+    for (at, kind) in [
+        ((30, 25), EdgeKind::Inside),
+        ((30, 15), EdgeKind::Notch),
+        ((30, 21), EdgeKind::Inside),
+        ((30, 20), EdgeKind::Notch),
+        ((1, 25), EdgeKind::LoadedEnd),
+        ((6, 25), EdgeKind::LoadedEnd),
+        ((7, 25), EdgeKind::Inside),
+        ((59, 25), EdgeKind::LoadedEnd),
+        ((8, 1), EdgeKind::StraightSide),
+        ((1, 1), EdgeKind::StraightSide),
+        ((8, 49), EdgeKind::StraightSide),
+        ((14, 1), EdgeKind::Notch),
+    ] {
+        assert_eq!(kinds[at], Some(kind), "{at:?}");
+    }
+    assert_eq!(kinds[(30, 5)], None);
+    assert_eq!(kinds[(0, 25)], None);
+    // Without the rows beyond the notch, it meets the loaded end.
+    let cut = |of: &Array2<f64>| of.slice(ndarray::s![20.., ..]).to_owned();
+    let kinds = edge_kinds(&cut(&x), &cut(&y), 2.0);
+    assert_eq!(kinds[(0, 14)], Some(EdgeKind::NotchAtEnd));
+    assert_eq!(kinds[(0, 25)], Some(EdgeKind::LoadedEnd));
+}
+
+#[test]
+fn fits_by_edge_are_quadratics_at_notches_and_planes_elsewhere() {
+    let mut next = random(5);
+    let noise = Array2::from_shape_simple_fn(SHAPE, &mut next);
+    for spacing in [Spacing::Uniform, Spacing::Varying] {
+        let mut data = displacements(spacing, 3, |t, x, y| {
+            (0.01 * (x * y).sin() * t as f64, 0.02 * x.cos())
+        });
+        data.steps[1].0.scaled_add(1e-3, &noise);
+        data.steps[2].1.scaled_add(1e-3, &noise);
+        let sigma = 1.6;
+        let plane = fitted_gradient(&data, &options(1, sigma, 1.0)).unwrap().0;
+        let bending = Bending::default();
+        let quadratic = fitted_fields_at_edges(&data, 1.5, sigma, Modes::All, None, bending);
+        let quadratic = quadratic.unwrap().0;
+        let found = fitted_fields_by_edge(&data, 1.5, sigma, Modes::All, None, bending);
+        let found = found.unwrap().0;
+        assert_eq!(found.dropped, quadratic.dropped);
+        let kinds = edge_kinds(&data.x, &data.y, sigma);
+        let mut count = [0; 2];
+        for t in 0..3 {
+            let at = |series: &GradientSeries, (r, c)| series.time_steps[t].at_point(r, c);
+            for (place, kind) in kinds.indexed_iter() {
+                let found = at(&found.deformation, place);
+                match kind {
+                    None => assert!(found.iter().all(|f| f.is_nan())),
+                    Some(kind) if kind.is_notch() => {
+                        count[0] += 1;
+                        let expected = at(&quadratic.deformation, place);
+                        for (a, b) in found.into_iter().zip(expected) {
+                            assert!((a - b).abs() < 1e-12, "{place:?}: {a} {b}");
+                        }
+                    }
+                    Some(_) => {
+                        count[1] += 1;
+                        let expected = at(&plane.deformation, place);
+                        assert_eq!(found.map(f64::to_bits), expected.map(f64::to_bits));
+                    }
+                }
+            }
+        }
+        assert!(count.iter().all(|&n| n > 300), "{count:?}");
+
+        // Rows are removed after the fit.
+        let trim = without_ends(&data.x, None, 4).unwrap();
+        let part = fitted_gradient_by_edge(&data, sigma, Modes::All, Some(trim))
+            .unwrap()
+            .0;
+        assert_eq!(part.deformation.shape, (SHAPE.0 - 8, SHAPE.1));
+        for (a, b) in (part.deformation.time_steps.iter()).zip(&found.deformation.time_steps) {
+            let b = b.c22.slice(ndarray::s![4..SHAPE.0 - 4, ..]);
+            let same =
+                |(a, b): (&f64, &f64)| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan();
+            assert!(a.c22.iter().zip(b).all(same));
+        }
+    }
+}
+
+/// The command line: without the new options everything stays as it was.
+#[test]
+fn the_command_line_removes_rows_and_fits_by_edge_only_if_asked() {
+    let folder = std::env::temp_dir().join(format!("vfm_by_edge_{}", std::process::id()));
+    let write = |name: &str, grid: &Array2<f64>| {
+        let line = |row: ndarray::ArrayView1<f64>| {
+            let cells = row.iter().map(|v| {
+                if v.is_nan() {
+                    String::new()
+                } else {
+                    v.to_string()
+                }
+            });
+            cells.collect::<Vec<_>>().join(",")
+        };
+        let lines: Vec<_> = grid.rows().into_iter().map(line).collect();
+        std::fs::write(folder.join(name), lines.join("\n")).unwrap();
+    };
+    // Uniform tension along y, whose force is known in the elastic range.
+    let steps = 6;
+    let strain = |t: usize| 1.5e-4 * (t + 1) as f64;
+    let data = displacements(Spacing::Uniform, steps, |t, x, y| {
+        (
+            x * ((-0.3 * strain(t)).exp() - 1.0),
+            y * (strain(t).exp() - 1.0),
+        )
+    });
+    for name in ["Ux", "Uy"] {
+        std::fs::create_dir_all(folder.join(name)).unwrap();
+    }
+    write("X.csv", &data.x);
+    write("Y.csv", &data.y);
+    for (t, (ux, uy)) in data.steps.iter().enumerate() {
+        write(&format!("Ux/{t}.csv"), ux);
+        write(&format!("Uy/{t}.csv"), uy);
+    }
+    let force = Array2::from_shape_fn((steps, 1), |(t, _)| 200_000.0 * strain(t) * 7.8 * 1.5);
+    write("FGlob.csv", &force);
+    let run = |extra: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+            .arg(&folder)
+            .args([
+                "--thickness",
+                "1.5",
+                "--youngs-modulus",
+                "2e5",
+                "--poisson-ratio",
+                "0.3",
+            ])
+            .args(["--repeats", "1", "--threads", "2", "--start", "210,1600"])
+            .args(extra)
+            .output()
+            .unwrap();
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let height = |text: &str| {
+        let line = text
+            .lines()
+            .find(|l| l.contains("ROI height"))
+            .unwrap_or_default();
+        line.to_string()
+    };
+    let (default, _) = run(&[]);
+    assert!(
+        default.contains("smoothing: local linear fit, sigma 2.65; trim: none"),
+        "{default}"
+    );
+    assert!(!default.contains("removed at each loaded end"));
+    let (explicit, _) = run(&["--method", "linear", "--ends", "0"]);
+    assert_eq!(height(&default), height(&explicit));
+    assert!(height(&default).contains("5.10 mm"), "{default}");
+
+    let (by_edge, _) = run(&["--method", "by-edge", "--ends", "4"]);
+    assert!(
+        by_edge.contains("local fit by kind of edge, sigma 2.65"),
+        "{by_edge}"
+    );
+    assert!(by_edge.contains("4 rows removed at each loaded end"));
+    assert!(height(&by_edge).contains("3.90 mm"), "{by_edge}");
+    let (_, error) = run(&["--ends", "17"]);
+    assert!(error.contains("leaves fewer than two"), "{error}");
+    let (_, error) = run(&["--ends", "some"]);
+    assert!(error.contains("--ends needs a number of rows"), "{error}");
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Strain which rises towards the left side, as at a notch.
