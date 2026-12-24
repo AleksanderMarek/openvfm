@@ -154,6 +154,11 @@ class Outline:
         x = a[:, 0] + (y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0])
         return np.sort(x).reshape(-1, 2)
 
+    def span(self, roi: float) -> tuple[float, float]:
+        """Left and right end of the material in the region of height `roi`."""
+        rows = [self.intervals(y) for y in np.linspace(-0.5, 0.5, 2001) * roi]
+        return min(r[0, 0] for r in rows), max(r[-1, 1] for r in rows)
+
     def record(self) -> dict:
         """For JSON; `Outline.read` is the way back."""
 

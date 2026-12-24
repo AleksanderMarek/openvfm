@@ -25,7 +25,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from fe_displacements import MM_PER_PIXEL
-from images import MARGIN, STEP, from_calculix
+from images import add_frame_options, from_calculix, read_frame_options
 from look import add_options, read_options
 from render import Pattern, look_pattern
 from stereo import Marks, Rig, Target, calib, level, render, target_images, write_setup
@@ -81,11 +81,11 @@ def main() -> None:
         "--scale", type=float, default=MM_PER_PIXEL, help="mm per pixel, about"
     )
     parser.add_argument(
-        "--margin",
-        type=int,
-        default=MARGIN,
-        help="pixels around the grid; more than the specimen moves, or edge points "
-        "leave the images",
+        "--target",
+        type=float,
+        default=1.0,
+        help="size of the calibration plate, 1 for dots 1.6 mm apart, which suits 0.02 mm "
+        "per pixel",
     )
     parser.add_argument("--angle", type=float, default=20.0, help="between cameras")
     parser.add_argument("--thickness", type=float, default=1.5, help="mm")
@@ -103,12 +103,14 @@ def main() -> None:
         "--background", type=float, default=0.0, help="grey level around the specimen"
     )
     parser.add_argument("--threads", type=int, default=3)
+    add_frame_options(parser)
     add_options(parser)
     args = parser.parse_args()
     look = read_options(args)
     args.output.mkdir(parents=True, exist_ok=True)
 
-    model, force, _ = from_calculix(args.calculix, args.roi, args.scale, args.margin)
+    frame = read_frame_options(args)
+    model, force = from_calculix(args.calculix, args.roi, args.scale, frame)
     scale, mesh = model.mm_per_pixel, model.mesh
     height, width = model.shape
     centre = np.array([width - 1, height - 1]) / 2
@@ -125,11 +127,7 @@ def main() -> None:
         moved, force = moved[args.steps], force[args.steps]
 
     # The points of the 2D images, see images.py.
-    lines = [
-        np.arange(args.margin + STEP // 2, n - 1 - args.margin, STEP)
-        for n in (width, height)
-    ]
-    x, y = np.meshgrid(*(line.astype(float) for line in lines))
+    x, y = np.meshgrid(*model.lines)
     located = Located(mesh, np.stack([x.ravel(), y.ravel()], 1))
     valid = located.inside.reshape(x.shape)
     true = located.displacement(moved) * scale
@@ -166,7 +164,9 @@ def main() -> None:
     row = valid.sum(1).argmax()
     ends = np.flatnonzero(valid[row])[[0, -1]]
     marks = Marks.on(rig, np.c_[x[row, ends], y[row, ends]] * scale)
-    write_setup(args.output / "setup.json", rig, seed, marks)
+    write_setup(
+        args.output / "setup.json", rig, seed, marks, step=args.step, target=args.target
+    )
     calib.savetxt(rig.calibration(), args.output / "calibration_exact.csv")
 
     def store(images: np.ndarray, name: str, first: int) -> None:
@@ -177,7 +177,7 @@ def main() -> None:
 
     start = time.monotonic()
     plates = target_images(
-        rig, Target(), args.poses, args.seed, args.threads, look.blur
+        rig, Target.sized(args.target), args.poses, args.seed, args.threads, look.blur
     )
     store(look.lit(plates), "target", 0)
     print(f"target in {args.poses} poses, {time.monotonic() - start:.0f} s", flush=True)

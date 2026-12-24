@@ -41,7 +41,10 @@ class Job:
         """For images made by `images.py` from a CalculiX model."""
         setup = json.loads((folder / "setup.json").read_text())
         region = read_image(folder / "mask.png") > 0
-        return cls(setup["mm_per_pixel"], tuple(setup["seed"]), region=region)
+        step = setup.get("step", cls.step)
+        return cls(
+            setup["mm_per_pixel"], tuple(setup["seed"]), region=region, step=step
+        )
 
     @classmethod
     def read(cls, path: Path) -> "Job":

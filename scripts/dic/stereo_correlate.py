@@ -17,6 +17,7 @@ target. `--unloaded N FOLDER` measures N more pairs of the undeformed specimen.
 import argparse
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -55,7 +56,21 @@ def main() -> None:
     )
     parser.add_argument("--unloaded", nargs=2, metavar=("N", "FOLDER"))
     parser.add_argument("--keep-tilt", action="store_true")
+    parser.add_argument(
+        "--max-displacement",
+        type=int,
+        default=Job.max_displacement,
+        help="pixels; more than any point moves [default: %(default)s]",
+    )
     parser.add_argument("--threads", type=int, default=3)
+    parser.add_argument(
+        "--leave-out",
+        type=float,
+        metavar="STEPS",
+        help="leave out points of the grid farther than this from any which DIC found, "
+        "instead of an extrapolation by at most 1.5 steps and an error beyond; 1.25 for "
+        "narrow slots",
+    )
     args = parser.parse_args()
     if args.unloaded and args.noise is None:
         parser.error("without --noise, unloaded images equal the reference")
@@ -67,7 +82,8 @@ def main() -> None:
     force = (exact / "FGlob.csv").read_text()
     steps = len(force.split())
     setup = json.loads((args.images / "setup.json").read_text())
-    job = Job.rendered(args.images)
+    job = replace(Job.rendered(args.images), max_displacement=args.max_displacement)
+    target = Target.sized(setup.get("target", 1.0))
     marks = Marks(np.array(setup["marks_pixels"]), np.array(setup["marks_mm"]))
 
     def image(name: str, camera: int, number: int, kind: int) -> np.ndarray:
@@ -84,7 +100,7 @@ def main() -> None:
         poses = len(list(args.images.glob("target0_*.tiff")))
         plates = [[image("target", c, n, 1) for n in range(poses)] for c in (0, 1)]
         start = time.monotonic()
-        calibration, error, used = calibrate(np.array(plates), Target(), args.threads)
+        calibration, error, used = calibrate(np.array(plates), target, args.threads)
         print(
             f"calibration from {used} of {poses} poses, error {error:.4f} pixels RMS, "
             f"{time.monotonic() - start:.0f} s"
@@ -103,13 +119,18 @@ def main() -> None:
         job, calibration, images[:, 0], images[:, 1:], marks, args.threads
     )
     middle = time.monotonic()
-    measured = on_grid(found, x, y, job.step * job.mm_per_pixel)
+    pitch = job.step * job.mm_per_pixel
+    measured = on_grid(found, x, y, pitch, args.leave_out)
     end = time.monotonic()
     pairs = images.shape[1]
     print(
         f"{np.isfinite(x).sum()} points, {pairs} pairs, {(middle - start) / pairs:.2f} s "
         f"per pair to correlate, {end - middle:.0f} s to resample"
     )
+    lost = np.isfinite(x) & ~np.isfinite(measured).all((0, 1))
+    for r, c in np.argwhere(lost):
+        print(f"left out: row {r}, column {c}, x {x[r, c]:.3f}, y {y[r, c]:.3f} mm")
+    x, y = (np.where(lost, np.nan, v) for v in (x, y))
     print(f"distance of the marks, measured / true: {found.marks_apart:.6f}")
 
     def write(folder: Path, values: np.ndarray) -> None:

@@ -41,6 +41,18 @@ cargo run --release -- data/hole_notches_noise1 --unloaded data/hole_notches_noi
 - **Camera noise** is Gaussian with variance A + B x grey level, new in every pixel and image, from a seed. The values above are **assumed, not measured**: 10000 electrons at grey level 255 and 10 electrons of read noise, round numbers for an 8-bit machine vision camera. That is 1.0 grey levels at 40 and 2.3 at 200. Replace them once a camera has been measured.
 - What is left out: lens distortion, motion out of plane (stereo has it), reflections, noise fixed to the pixels, and without `--realistic` also uneven light and print.
 
+## Any outline, in the picture of a camera
+
+`images.py` and `stereo_images.py` take every model of `scripts/fe`, the outlines of `outline.py` with holes and slots included. The grid spans the widest row of the material in the region, as in `specimen.py`. By default the image is as large as the grid with a margin. To place it in the picture of a real camera instead, and to change the 8 pixels between points:
+
+```sh
+... stereo_images.py --calculix <folder> --roi 100 --output <images> --realistic \
+    --step 9 --scale 0.04556 --camera 2048 2448 --centre 4.7625 2.5 --target 2.28
+... stereo_correlate.py --images <images> --output <set> --max-displacement 140 --leave-out 1.25 ...
+```
+
+`--centre` is the point of the undeformed specimen in the middle of the picture, mm. `--scale` changes a little so that whole cells fill the width. With the same pitch and height the grid is that of `specimen.py`, so the exact fields there belong to the same points. `shapes.py` has `picture` for the specimens of `studies/specimens`, and `studies/specimens/gallery.py` uses all this.
+
 ## Realistic images
 
 ```sh
@@ -87,4 +99,6 @@ uv run --project scripts/dic scripts/dic/known_motions.py --output data/known_mo
 - **The axes tilt with the sheet**, unless `--keep-tilt` is given. On a tilted sheet the slope of the thinning surface looks like strain in a plane F: a tilt of 0.4 degrees moves H by 60 MPa with the uniform field, even with exact displacements. `exact/` keeps the tilt, `exact_level/` does not; identify from the latter.
 - **Keep the specimen in view**: the images have a margin of 40 pixels around the grid (`--margin`). If the moving end travels about as far, its points leave the images, and correlation fails there or the edge points are off by 0.1 pixels and more.
 - **Edges**: pyvale correlates the whole square subset, with the background in it; its option for partial subsets and the mask only select points. The nearest points to an edge are off by up to 0.07 pixels, so those with less than 0.6 of their subset on the specimen are left out and the grid is extrapolated there. A background as bright as the specimen (`--background 120`) lowers the errors at straight edges by about a third.
+- **Narrow slots**: `--leave-out 1.25` leaves out the points of the grid farther than 1.25 steps from any which DIC found. Without it they are extrapolated up to 1.5 steps, which at slot ends 5 points wide was wrong by 1 to 3 pixels.
+- **A large picture**: raise `--max-displacement` (100 pixels) above the largest movement. Where the scale is far from 0.02 mm per pixel, give `--target` scale / 0.02 to `stereo_images.py`: it sizes the calibration plate, whose dots pyvale finds only between 500 and 10000 pixels.
 - **Errors**: `known_motions.py` measures them, with the results in `docs/records/stereo-dic.md`. In the plane they are no larger than those of 2D DIC, and motion out of plane adds none. W scatters about 6 times as much as U and V.

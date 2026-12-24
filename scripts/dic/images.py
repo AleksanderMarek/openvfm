@@ -35,6 +35,7 @@ from render import Pattern, look_pattern, render
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "fe"))
 from fe import Located, Mesh, read_results, write_grid
+from outline import Outline
 
 STEP = 8  # pixels between points
 MARGIN = 40  # pixels around the region of interest
@@ -49,6 +50,52 @@ class Model:
     displacements: np.ndarray  # (steps, nodes, 2)
     shape: tuple[int, int]
     mm_per_pixel: float
+    # For CalculiX: the pixel at the origin of the specimen, and columns and rows of the grid.
+    origin: np.ndarray | None = None
+    lines: tuple[np.ndarray, np.ndarray] | None = None
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Where the grid lies in the image. Without `camera` the image is as large as the grid
+    with a `margin` around it. With `camera`, its (width, height) in pixels, `centre` is the
+    point of the undeformed specimen in the middle, x and y in mm, within half a pixel."""
+
+    step: int = STEP
+    margin: int = MARGIN
+    camera: tuple[int, int] | None = None
+    centre: tuple[float, float] = (0.0, 0.0)
+
+
+def add_frame_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--step", type=int, default=STEP, help="pixels between points")
+    parser.add_argument(
+        "--margin",
+        type=int,
+        default=MARGIN,
+        help="pixels around the grid; more than the specimen moves, or edge points "
+        "leave the images",
+    )
+    parser.add_argument(
+        "--camera",
+        type=int,
+        nargs=2,
+        metavar=("WIDTH", "HEIGHT"),
+        help="pixels of the image, instead of --margin",
+    )
+    parser.add_argument(
+        "--centre",
+        type=float,
+        nargs=2,
+        default=(0.0, 0.0),
+        metavar=("X", "Y"),
+        help="with --camera: point of the undeformed specimen in the middle, mm",
+    )
+
+
+def read_frame_options(args: argparse.Namespace) -> Frame:
+    camera = tuple(args.camera) if args.camera else None
+    return Frame(args.step, args.margin, camera, tuple(args.centre))
 
 
 def from_matchid(folder: Path, steps: int, shape: tuple[int, int]) -> Model:
@@ -74,27 +121,52 @@ def from_matchid(folder: Path, steps: int, shape: tuple[int, int]) -> Model:
     )
 
 
+def region_sides(sheet: dict, roi: float) -> tuple[float, float]:
+    """Left and right end of the grid, mm: a sheet with cuts has its full width, any other
+    outline that of its widest row in the region. `sheet` is from `model.json`."""
+    if "outline" in sheet:
+        return Outline.read(sheet["outline"]).span(roi)
+    return -sheet["width"] / 2, sheet["width"] / 2
+
+
+def place(
+    left: float, right: float, roi: float, scale: float, frame: Frame
+) -> tuple[float, np.ndarray, tuple[np.ndarray, np.ndarray], tuple[int, int]]:
+    """Scale, pixel of the origin, columns and rows of the grid, and shape of the image.
+    The scale changes a little, so that whole cells fill the width. The points lie at whole
+    pixels, which 2D DIC needs."""
+    step = frame.step
+    columns = round((right - left) / (step * scale))
+    scale = (right - left) / (step * columns)
+    rows = round(roi / (step * scale))
+    # From the origin of the specimen to the first point, pixels.
+    first = np.array([left / scale + step / 2, step / 2 * (1 - rows)])
+    if frame.camera:
+        middle = (np.array(frame.camera) - 1) / 2 - np.array(frame.centre) / scale
+        start = np.rint(middle + first)
+        shape = frame.camera[::-1]
+    else:
+        start = np.full(2, float(frame.margin + step // 2))
+        size = 2 * frame.margin + step * np.array([columns, rows])
+        shape = tuple(int(n) + 1 for n in size[::-1])
+    lines = tuple(s + step * np.arange(n) for s, n in zip(start, (columns, rows)))
+    return scale, start - first, lines, shape
+
+
 def from_calculix(
-    folder: Path, roi: float, scale: float, margin: int = MARGIN
-) -> tuple[Model, np.ndarray, float]:
-    """Also the forces, and the pixel row of y = 0. The scale changes a little, so that
-    the points fill the width of the sheet with whole cells."""
+    folder: Path, roi: float, scale: float, frame: Frame = Frame()
+) -> tuple[Model, np.ndarray]:
+    """Also the forces."""
     settings = json.loads((folder / "model.json").read_text())
     mesh = Mesh(**np.load(folder / "mesh.npz"))
     mesh.fixed = int(mesh.fixed)
     results = read_results(folder, mesh, settings["thickness"], len(settings["pull"]))
-    width = settings["sheet"]["width"]
-    scale = width / (STEP * round(width / (STEP * scale)))
-    half = np.array([width / 2, STEP / 2 * round(roi / (STEP * scale)) * scale])
-    centre = margin + half / scale
-    pixels = mesh.nodes / scale + centre
+    sides = region_sides(settings["sheet"], roi)
+    scale, origin, lines, shape = place(*sides, roi, scale, frame)
+    pixels = mesh.nodes / scale + origin
     mesh = Mesh(pixels, mesh.elements, mesh.bottom, mesh.top, mesh.fixed)
-    shape = tuple(int(np.ceil(2 * c)) + 1 for c in centre[::-1])
-    return (
-        Model(mesh, results.displacement / scale, shape, scale),
-        results.force,
-        centre[1],
-    )
+    model = Model(mesh, results.displacement / scale, shape, scale, origin, lines)
+    return model, results.force
 
 
 def main() -> None:
@@ -127,6 +199,7 @@ def main() -> None:
         "--background", type=float, default=0.0, help="grey level around the specimen"
     )
     parser.add_argument("--threads", type=int, default=4)
+    add_frame_options(parser)
     add_options(parser)
     args = parser.parse_args()
     look = read_options(args)
@@ -147,13 +220,9 @@ def main() -> None:
     else:
         if not args.roi:
             parser.error("--calculix needs --roi")
-        model, force, middle = from_calculix(args.calculix, args.roi, args.scale)
-        height, width = model.shape
-        # The first cell begins at the edge of the sheet and of the region of interest.
-        lines = [
-            np.arange(MARGIN + STEP // 2, n - 1 - MARGIN, STEP) for n in (width, height)
-        ]
-        x, y = np.meshgrid(*(line.astype(float) for line in lines))
+        frame = read_frame_options(args)
+        model, force = from_calculix(args.calculix, args.roi, args.scale, frame)
+        x, y = np.meshgrid(*model.lines)
 
     def draw(displacements: np.ndarray, pattern: Pattern, blur: float) -> np.ndarray:
         return render(
@@ -214,7 +283,8 @@ def main() -> None:
         setup = {
             "mm_per_pixel": model.mm_per_pixel,
             "seed": [int(x.flat[at]), int(y.flat[at])],
-            "row_of_y0": middle,
+            "row_of_y0": model.origin[1],
+            "step": args.step,
         }
         (args.output / "setup.json").write_text(json.dumps(setup, indent=1) + "\n")
 

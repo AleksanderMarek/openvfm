@@ -9,6 +9,7 @@ import pytest
 import known_displacements as known
 from camera import TYPICAL_NOISE, record
 from dic import Job
+from images import Frame, Outline, place, region_sides
 from render import Pattern, render, speckle_pattern
 
 SHAPE = 50, 80
@@ -96,3 +97,28 @@ def test_job_of_rendered_images(tmp_path):
     job = Job.rendered(tmp_path)
     assert np.array_equal(job.mask(region.shape), region)
     assert (job.mm_per_pixel, job.seed, job.subset, job.step) == (0.02, (30, 15), 21, 8)
+
+
+def test_grid_of_an_outline_beside_the_middle():
+    """An L with a hole, whose region is narrower than the sheet: 9 pixels between points,
+    in the picture of a camera which looks at a given point."""
+    corners = [(10, -30), (10, 10), (20, 10), (20, 30), (0, 30), (0, -30)]
+    hole = [(6, 5), (6, 7), (3, 7), (3, 5)]
+
+    def loop(points):
+        parts = [{"kind": "line", "end": p} for p in points]
+        return {"start": points[-1], "parts": parts}
+
+    record = {"outer": loop(corners), "holes": [loop(hole)]}
+    sides = region_sides({"width": 20.0, "outline": record}, 16.0)
+    assert sides == pytest.approx((0, 10))
+    assert Outline.read(record).intervals(6.0).ravel() == pytest.approx([0, 3, 6, 10])
+    frame = Frame(step=9, camera=(600, 700), centre=(5.0, 1.0))
+    scale, origin, (x, y), shape = place(*sides, 16.0, 0.0222, frame)
+    assert shape == (700, 600) and (len(x), len(y)) == (50, 80)
+    # Whole cells fill the region, and the points are at whole pixels.
+    assert (x - origin[0]) * scale == pytest.approx((np.arange(50) + 0.5) * 0.2)
+    assert (y - origin[1]) * scale == pytest.approx((np.arange(80) - 39.5) * 0.2)
+    assert np.array_equal(x, np.rint(x)) and np.array_equal(y, np.rint(y))
+    at_centre = origin + np.array([5.0, 1.0]) / scale
+    assert np.abs(at_centre - [299.5, 349.5]).max() <= 0.5

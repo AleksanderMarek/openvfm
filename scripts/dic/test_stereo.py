@@ -121,6 +121,9 @@ def test_interpolation_to_the_grid():
     assert np.nanmax(np.abs(error)) < 2e-3
     with pytest.raises(ValueError, match="not found"):
         on_grid(Found(points, moved, 1.0), x + 10, y, 1.0)
+    # Or no value for those alone, here right of the last column of points.
+    kept = on_grid(Found(points, moved, 1.0), x + 6.6, y, 1.0, leave_out=1.25)
+    assert np.isfinite(kept[0, 0, 1]).tolist() == (x[1] + 6.6 < 20).tolist()
 
 
 def test_level_removes_only_the_tilt():

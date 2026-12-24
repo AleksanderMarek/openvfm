@@ -9,7 +9,7 @@ cameras. Lengths are in mm.
 import contextlib
 import json
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
@@ -155,6 +155,13 @@ class Target:
     hole: float = 0.7
     hollow: tuple[tuple[int, int], ...] = ((2, 2), (2, 6), (9, 6))
 
+    @classmethod
+    def sized(cls, factor: float) -> "Target":
+        """The default plate, larger or smaller. At another scale the dots need it."""
+        plate = cls()
+        lengths = {n: factor * getattr(plate, n) for n in ("spacing", "dot", "hole")}
+        return replace(plate, **lengths)
+
     def pattern(
         self, mm_per_pixel: float, texels: int = 2
     ) -> tuple[Pattern, np.ndarray]:
@@ -196,8 +203,8 @@ def target_images(
     blur: float = 0.5,
 ) -> np.ndarray:
     """Images (cameras, poses, *shape) of the target, held by hand: turned by up to 25
-    degrees out of plane and 10 in it, and moved within the view and by up to 4 mm in
-    depth."""
+    degrees out of plane and 10 in it, and moved within the view and by up to 2.5 times
+    the spacing of the dots in depth."""
     pattern, corners = target.pattern(rig.mm_per_pixel)
     random = np.random.default_rng(seed)
     angles = random.uniform([-25, -25, -10], [25, 25, 10], (poses, 3))
@@ -205,7 +212,7 @@ def target_images(
         rig.mm_per_pixel / 2
     )
     room = np.maximum(room, 0) + 0.5 * target.spacing
-    moves = random.uniform(-1, 1, (poses, 3)) * [*room, 4.0]
+    moves = random.uniform(-1, 1, (poses, 3)) * [*room, 2.5 * target.spacing]
     flat = np.c_[corners * rig.mm_per_pixel, np.zeros(4)]
     placed = Rotation.from_euler("xyz", angles, degrees=True).as_matrix()
     placed = np.einsum("pij,nj->pni", placed, flat) + moves[:, None]
@@ -340,18 +347,29 @@ def specimen_axes(
     return first, axes, np.linalg.norm(second - first) / length
 
 
-def on_grid(found: Found, x: np.ndarray, y: np.ndarray, step: float) -> np.ndarray:
+def on_grid(
+    found: Found,
+    x: np.ndarray,
+    y: np.ndarray,
+    step: float,
+    leave_out: float | None = None,
+) -> np.ndarray:
     """Displacements (steps, 3, *x.shape) at the points of a grid, NaN where `x` is.
     pyvale's points are regular in the image and not on the specimen, so interpolate
     between the nearest 16 by cubic radial functions, which are exact for planes. `step`
-    is the pitch in mm. Points at edges are extrapolated, by at most `REACH` steps."""
+    is the pitch in mm. Points at edges are extrapolated, by at most `REACH` steps, and
+    farther ones are an error. With `leave_out`, those farther than so many steps have no
+    value instead: at the ends of narrow slots extrapolation can be wrong by pixels."""
     kept = np.isfinite(found.displacements).all((0, 2))
     points = found.points[kept, :2] / step
     wanted = np.isfinite(x)
     targets = np.c_[x[wanted], y[wanted]] / step
     distance, near = cKDTree(points).query(targets, k=NEIGHBOURS)
-    far = distance[:, 0] > REACH
-    if far.any():
+    far = distance[:, 0] > (leave_out or REACH)
+    if far.any() and leave_out:
+        wanted[wanted] = ~far
+        targets, distance, near = targets[~far], distance[~far], near[~far]
+    elif far.any():
         raise ValueError(f"{far.sum()} of {len(far)} grid points were not found")
     # One small system for each target gives the weights of its neighbours.
     away = points[near] - targets[:, None]
@@ -389,7 +407,9 @@ def level(x: np.ndarray, y: np.ndarray, displacements: np.ndarray) -> np.ndarray
     return out
 
 
-def write_setup(path: Path, rig: Rig, seed: tuple[int, int], marks: Marks) -> None:
+def write_setup(
+    path: Path, rig: Rig, seed: tuple[int, int], marks: Marks, **more: float
+) -> None:
     setup = {
         "mm_per_pixel": rig.mm_per_pixel,
         "seed": [int(v) for v in seed],
@@ -398,5 +418,6 @@ def write_setup(path: Path, rig: Rig, seed: tuple[int, int], marks: Marks) -> No
         "angle_degrees": rig.angle,
         "distance_mm": rig.distance,
         "focal_pixels": rig.focal,
+        **more,
     }
     path.write_text(json.dumps(setup, indent=1) + "\n")
