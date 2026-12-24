@@ -272,7 +272,12 @@ impl SimdTask for Project<'_> {
             for step in &steps {
                 inputs.push(&step[start..start + n]);
             }
-            for (modes, weights) in modes.chunks_exact_mut(TILE * BLOCK).zip(self.vectors) {
+            for (modes, weights) in modes
+                .as_chunks_mut::<{ TILE * BLOCK }>()
+                .0
+                .iter_mut()
+                .zip(self.vectors)
+            {
                 let (a, rest) = modes.split_at_mut(BLOCK);
                 let (b, rest) = rest.split_at_mut(BLOCK);
                 let (c, d) = rest.split_at_mut(BLOCK);
@@ -281,7 +286,7 @@ impl SimdTask for Project<'_> {
             drop(inputs);
 
             let mut inputs: Vec<&[f64]> = Vec::with_capacity(modes.len() / BLOCK);
-            for mode in modes.chunks_exact(BLOCK) {
+            for mode in modes.as_chunks::<BLOCK>().0 {
                 inputs.push(mode);
             }
             let mut weights = Vec::with_capacity(inputs.len());

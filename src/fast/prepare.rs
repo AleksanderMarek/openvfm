@@ -153,7 +153,7 @@ impl SimdTask for PackStrain<'_> {
 
 #[inline(always)]
 fn store<const N: usize>(block: &Block<N>, out: &mut [Stored]) {
-    for (out, values) in out.chunks_exact_mut(BLOCK).zip(block) {
+    for (out, values) in out.as_chunks_mut::<BLOCK>().0.iter_mut().zip(block) {
         for (o, v) in out.iter_mut().zip(values) {
             *o = *v as Stored;
         }
@@ -574,7 +574,12 @@ impl<F: FieldSource + ?Sized> PackWeights<'_, F> {
                     Some(BlockMap::new(stretch, area))
                 };
                 let out = &mut self.out[at * nfields * NC * BLOCK..][..nfields * NC * BLOCK];
-                for (field, out) in out.chunks_exact_mut(NC * BLOCK).enumerate() {
+                for (field, out) in out
+                    .as_chunks_mut::<{ NC * BLOCK }>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
                     let g = self.fields.gradient(field, t, self.first_block + b, points);
                     let mut w = match &map {
                         Some(map) => map.weights(&g),
@@ -635,7 +640,7 @@ impl BlockMap {
     #[inline(always)]
     pub(super) fn new(stretch: &[Stored], area: &[f64; BLOCK]) -> Self {
         let mut f = [[0.0; BLOCK]; NG];
-        for (f, stored) in f.iter_mut().zip(stretch.chunks_exact(BLOCK)) {
+        for (f, stored) in f.iter_mut().zip(stretch.as_chunks::<BLOCK>().0) {
             for (f, s) in f.iter_mut().zip(stored) {
                 *f = f64::from(*s);
             }

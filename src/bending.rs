@@ -150,11 +150,11 @@ const INDEPENDENT: f64 = 1e-6;
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     // Sums in lanes, which the compiler can turn into vectors.
     let (mut lanes, mut rest) = ([0.0; 8], 0.0);
-    let (a8, b8) = (a.chunks_exact(8), b.chunks_exact(8));
-    for (a, b) in a8.remainder().iter().zip(b8.remainder()) {
+    let ((a8, a_rest), (b8, b_rest)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (a, b) in a_rest.iter().zip(b_rest) {
         rest += a * b;
     }
-    for (a, b) in a8.zip(b8) {
+    for (a, b) in a8.iter().zip(b8) {
         for ((lane, a), b) in lanes.iter_mut().zip(a).zip(b) {
             *lane += a * b;
         }

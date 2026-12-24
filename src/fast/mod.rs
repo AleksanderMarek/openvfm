@@ -305,7 +305,7 @@ impl<M: Parameters> FastModel<M> {
         } else {
             self.accumulate::<false, false>(strain, fields)?
         };
-        Ok(sums.chunks_exact(Self::NSUM).map(|s| s[0]).collect())
+        Ok(sums.iter().step_by(Self::NSUM).copied().collect())
     }
 
     /// Internal virtual work and its derivatives with respect to each parameter, in
@@ -321,7 +321,7 @@ impl<M: Parameters> FastModel<M> {
             self.accumulate::<true, false>(strain, fields)?
         };
         Ok(sums
-            .chunks_exact(Self::NSUM)
+            .chunks(Self::NSUM)
             .map(|s| (s[0], self.params.reduce(&s[1..])))
             .unzip())
     }
