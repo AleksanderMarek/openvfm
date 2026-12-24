@@ -11,8 +11,8 @@
 //! cargo run --release --example load_steps -- rule
 //! ```
 //!
-//! - CASE is `demo`, `hill45`, `hill` (30, 45 and 60 degrees of pull together), `hole` or
-//!   `yld2000` (30, 45 and 60 together); for `noise`, `demo`, `demo-fine`, `hole-fine`,
+//! - CASE is `demo`, `hill45`, `hill` (30, 45 and 60 degrees of pull together), `hole`,
+//!   `yld2000` (30, 45 and 60 together), `double` or `hill-axes` (0, 45 and 90 together); for `noise`, `demo`, `demo-fine`, `hole-fine`,
 //!   `hill45`, `hill` or `yld2000`. FIELDS are `uniform`, `total` and `incremental`, all
 //!   three by default.
 //! - `steps` fits tests with fewer steps and splits their error; `parts` leaves steps out
@@ -60,6 +60,9 @@ const LIMIT: [f64; 2] = [0.5, 0.05];
 const MARGIN: f64 = 0.8;
 /// Plastic strain of half of the points where the parts of the history meet.
 const PART: f64 = 0.002;
+/// The second rule, see the log: fewest steps, and largest change of the result in % if
+/// every second one is left out.
+const RULE: [f64; 2] = [10.0, 0.35];
 
 // ----------------------------------------------------------------------- materials
 
@@ -401,7 +404,8 @@ fn identify<M: Law>(tests: &[Test], fields: Fields, starts: &[M]) -> Result<Fit<
     let mut fits = Vec::new();
     if fields == Fields::Uniform {
         for &start in starts {
-            fits.push(identify_tests(&problems, start, Some(&bounds), &LM)?);
+            // A start can lead where the stress update fails.
+            fits.extend(identify_tests(&problems, start, Some(&bounds), &LM));
         }
     } else {
         let mut with_fields = Vec::new();
@@ -410,13 +414,13 @@ fn identify<M: Law>(tests: &[Test], fields: Fields, starts: &[M]) -> Result<Fit<
             with_fields.push((problem, generator));
         }
         for &start in starts {
-            fits.push(identify_tests_with_sensitivity(
+            fits.extend(identify_tests_with_sensitivity(
                 &mut with_fields,
                 start,
                 Some(&bounds),
                 &LM,
                 UpdateRule::SELECTIVE,
-            )?);
+            ));
         }
     }
     fits.sort_by(|a, b| {
@@ -424,7 +428,9 @@ fn identify<M: Law>(tests: &[Test], fields: Fields, starts: &[M]) -> Result<Fit<
             .partial_cmp(&(!b.converged, b.ssr))
             .expect("finite")
     });
-    fits.into_iter().next().ok_or_else(|| "no starts".into())
+    fits.into_iter()
+        .next()
+        .ok_or_else(|| "every start failed".into())
 }
 
 /// `field` at the steps `steps` of `all`, and nothing at the others.
@@ -497,7 +503,9 @@ fn identify_full_path<M: Law>(
             };
             problem.set_virtual_fields(&list)?;
         }
-        let fit = identify_tests(&full, params, Some(&M::bounds()), &LM)?;
+        let Ok(fit) = identify_tests(&full, params, Some(&M::bounds()), &LM) else {
+            return Ok(None);
+        };
         let (old, new) = (params.values(), fit.params.values());
         let settled =
             (old.as_ref().iter().zip(new.as_ref())).all(|(a, b)| (a / b - 1.0).abs() < 1e-5);
@@ -717,11 +725,9 @@ fn measures<M: Law>(
         }
     }
     for steps in halves(tests[0].len()) {
-        let fit = identify(&all_kept(tests, &steps), fields, &[params])?;
-        let change = if fit.converged {
-            in_limits(fit.params.difference(&params, top)?) * LIMIT[0]
-        } else {
-            f64::INFINITY
+        let change = match identify(&all_kept(tests, &steps), fields, &[params]) {
+            Ok(fit) if fit.converged => in_limits(fit.params.difference(&params, top)?) * LIMIT[0],
+            _ => f64::INFINITY,
         };
         out[7] = out[7].max(change);
     }
@@ -745,6 +751,7 @@ fn data() -> PathBuf {
 
 const DEMO: LudwikParams = ludwik(174.0, 504.0, 0.51);
 const HOLE: LudwikParams = ludwik(300.0, 600.0, 0.2);
+const DOUBLE: LudwikParams = ludwik(250.0, 400.0, 0.35);
 
 fn hill_truth() -> Hill {
     Hill::from_values([174.3, 504.4, 0.51, 176.7, 190.5, 106.3])
@@ -964,7 +971,10 @@ fn parts<M: Law>(set: &str, tests: &[Test], truth: M, fields: Fields) -> Result<
     for (early, late) in list {
         let mut steps = thinned(0, cut, early);
         steps.extend(thinned(cut, n, late));
-        let fit = identify(&all_kept(tests, &steps), fields, &M::starts())?;
+        let Ok(fit) = identify(&all_kept(tests, &steps), fields, &M::starts()) else {
+            println!("| {early} | {late} | every start failed | | |");
+            continue;
+        };
         let middle = identify_full_path(tests, &steps, fields, fit.params)?;
         let split = |a: M, b: M| Ok::<_, Failure>(pair(a.difference(&b, top)?));
         let (path, residuals) = match middle {
@@ -1107,6 +1117,16 @@ fn case(task: Task, name: &str, fields: &[Fields]) -> Result<(), Failure> {
             HOLE,
             fields,
         ),
+        "double" => {
+            let tests = [Test::exact("load_steps/double_exact", 0.0)?];
+            run(task, name, &tests, DOUBLE, fields)
+        }
+        "hill-axes" => {
+            let tests = ([0, 45, 90].iter())
+                .map(|&p| Test::exact(&format!("hill_dn/{p}_exact"), angle(p)))
+                .collect::<Result<Vec<_>, _>>()?;
+            run(task, name, &tests, hill_truth(), fields)
+        }
         "hill45" | "hill" => {
             let tests = each(&|p| format!("load_steps/hill{p}_exact"))?;
             run(task, name, &tests, hill_truth(), fields)
@@ -1211,6 +1231,39 @@ fn rule() -> Result<(), Failure> {
             thresholds[m],
             text(judge(m, thresholds[m], &set)),
             results.join(" | ")
+        );
+    }
+    println!(
+        "\nSecond rule: warn below {} steps, or if the result changes by more than {}%. With at least {} steps:\n\n| Data | Missed | False alarms | Error / estimate: median, largest |\n|---|---|---|---|",
+        RULE[0], RULE[1], RULE[0]
+    );
+    for name in [
+        "demo-uniform",
+        "demo-total",
+        "hill45-total",
+        "hill-uniform",
+        "hill-total",
+        "hole-uniform",
+        "hole-total",
+        "yld2000-total",
+        "double-uniform",
+        "double-total",
+        "hill-axes-uniform",
+        "hill-axes-total",
+        "demo-incremental",
+        "hill45-incremental",
+        "hole-incremental",
+    ] {
+        let mut rows = read_rows(&[name])?;
+        rows.retain(|r| r.measures[0] >= RULE[0] && r.label != "all");
+        let [bad, missed, good, alarms] = judge(7, RULE[1], &rows);
+        let mut ratios: Vec<f64> = (rows.iter())
+            .map(|r| r.error * LIMIT[0] / r.measures[7])
+            .collect();
+        println!(
+            "| {name} | {missed} of {bad} | {alarms} of {good} | {:.2}, {:.2} |",
+            percentile(&mut ratios, 0.5),
+            percentile(&mut ratios, 1.0)
         );
     }
     println!("\nWith noise, all steps of the data; flagged by:\n");
