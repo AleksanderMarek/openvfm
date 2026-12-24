@@ -1,0 +1,13 @@
+[project]
+name = "vfm-stress-states"
+version = "0.1.0"
+description = "Where the points of a test lie on the yield surface, and the share of plastic work near each kind of stress"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "vfm-rust",
+]
+
+[tool.uv.sources]
+vfm-rust = { path = "../../python" }
