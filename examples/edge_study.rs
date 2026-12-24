@@ -1,10 +1,13 @@
 //! What the way from displacements to F loses near free edges, and what that does to
 //! the flow curve.
 //!
-//! `cargo run --release --example edge_study -- SPECIMEN [--method LIST]`
+//! `cargo run --release --example edge_study -- SPECIMEN [--method LIST] [--data DIR]
+//! [--group PULL+PULL...]... [--errors]`
 //!
 //! SPECIMEN is `demonstrator`, `hole` or `hole-ludwik`; `docs/perf-log.md`, "Free
-//! edges", says what they are and how they were judged. Folders are read from `data/`.
+//! edges", says what they are and how they were judged. `third` and the Hill48 specimens
+//! `dn` (deep-notched) and `third-hill`, fitted by pull or groups of pulls, belong to "Each
+//! kind of edge for what it is" there. Folders are read from DIR, `data/` by default.
 //!
 //! `--method LIST`  separated by commas, each one of
 //!     exact             F of the finite element model
@@ -18,28 +21,39 @@
 //!                       prototype: the width at every point is such that the sum of
 //!                       the weights is that of a complete window of SIGMA
 //!     x:METHOD          METHOD with exact F at points near free edges
+//!     by-edge           `--method by-edge` of the command line
+//!     k:NCSE            by kind of edge (`EdgeKind`): four letters for notches, notches
+//!                       at a loaded end, straight sides and loaded ends, each p (plane),
+//!                       q (as `edges:2.65`) or x (exact F); planes inside
 //!   with `+s` behind, no shear on the free edge; with `+mN`, the difference from the
-//!   plane fit is reduced to N modes in time, automatic for 0.
+//!   plane fit is reduced to N modes in time, automatic for 0; with `+tN`, N rows removed
+//!   at each loaded end after the fit; with `+a`, true areas of cells cut by the outline.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use nalgebra::{DMatrix, DVector};
-use ndarray::Array2;
+use ndarray::{Array2, s};
 use rayon::prelude::*;
 use vfm_rust::bending::Bending;
+use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
 use vfm_rust::datasets::{Measurements, deformation_from_folder};
-use vfm_rust::displacement::{Displacements, cell_areas};
+use vfm_rust::displacement::{
+    Cut, Displacements, Outline, cell_areas, cell_areas_within, without_ends,
+};
 use vfm_rust::fast::{
-    Bounds, Elasticity, FastModel, LinearHardeningParams, LmOptions, LudwikParams, Parameters,
-    Problem, SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule, identify_tests,
-    identify_tests_with_sensitivity,
+    Bounds, Elasticity, FastModel, HillParams, LinearHardeningParams, LmOptions, LudwikParams,
+    Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
+    UpdateRule, identify_tests, identify_tests_with_sensitivity,
 };
 use vfm_rust::kinematics::log_strain;
-use vfm_rust::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
+use vfm_rust::local_fit::{
+    EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields, fitted_fields_at_edges,
+    fitted_fields_by_edge,
+};
 use vfm_rust::models::Coords;
 use vfm_rust::modes::{Modes, keep_modes};
-use vfm_rust::{Force, GradientSeries, VirtualGradient};
+use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
 
 const THICKNESS: f64 = 1.5;
 /// Within this distance of a free edge, in grid points, noise is raised.
@@ -194,8 +208,18 @@ enum Space {
     Exact,
     Library(LocalFit),
     Edges(f64),
+    ByEdge,
+    /// By kind of edge: notch, notch at an end, straight side, loaded end.
+    Kinds([Kind; 4]),
     Prototype(Prototype),
     ExactAtEdges(Box<Method>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Plane,
+    Quadratic,
+    Exact,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -213,22 +237,37 @@ struct Method {
     space: Space,
     no_shear: bool,
     modes: Option<usize>,
+    /// Rows removed at each loaded end.
+    ends: usize,
+    true_area: bool,
 }
 
 impl Method {
     fn parse(name: &str) -> Result<Self> {
         if let Some(inner) = name.strip_prefix("x:") {
+            let inner = Self::parse(inner)?;
             return Ok(Self {
                 name: name.to_string(),
-                space: Space::ExactAtEdges(Box::new(Self::parse(inner)?)),
                 no_shear: false,
                 modes: None,
+                ends: inner.ends,
+                true_area: inner.true_area,
+                space: Space::ExactAtEdges(Box::new(inner)),
             });
         }
         let mut parts = name.split('+');
         let head = parts.next().unwrap_or_default();
         let (mut no_shear, mut modes) = (false, None);
+        let (mut ends, mut true_area) = (0, false);
         for extra in parts {
+            if let Some(n) = extra.strip_prefix('t') {
+                ends = n.parse()?;
+                continue;
+            }
+            if extra == "a" {
+                true_area = true;
+                continue;
+            }
             match extra.strip_prefix('m') {
                 Some(n) => modes = Some(n.parse()?),
                 None if extra == "s" => no_shear = true,
@@ -249,6 +288,19 @@ impl Method {
                 sigma: sigma.parse()?,
                 edge_weight: 1.0,
             }),
+            ["by-edge"] => Space::ByEdge,
+            ["k", letters] => {
+                let kinds: Option<Vec<_>> = (letters.chars())
+                    .map(|c| match c {
+                        'p' => Some(Kind::Plane),
+                        'q' => Some(Kind::Quadratic),
+                        'x' => Some(Kind::Exact),
+                        _ => None,
+                    })
+                    .collect();
+                let kinds = kinds.and_then(|kinds| <[Kind; 4]>::try_from(kinds).ok());
+                Space::Kinds(kinds.ok_or("k: needs four letters of p, q and x")?)
+            }
             ["edges", sigma] => Space::Edges(sigma.parse()?),
             ["q", order, ref rest @ ..] => {
                 let rest = numbers(rest)?;
@@ -277,6 +329,8 @@ impl Method {
             space,
             no_shear,
             modes,
+            ends,
+            true_area,
         })
     }
 
@@ -303,6 +357,36 @@ impl Method {
                 fitted_fields_at_edges(measured, THICKNESS, *sigma, modes, None, Bending::Keep)?
                     .0
                     .deformation
+            }
+            Space::ByEdge => {
+                let modes = Modes::All;
+                fitted_fields_by_edge(measured, THICKNESS, 2.65, modes, None, Bending::Keep)?
+                    .0
+                    .deformation
+            }
+            Space::Kinds(kinds) => {
+                let of = |name: &str| Self::parse(name)?.run(measured, exact, distances);
+                let mut f = of("p:1:2.65")?;
+                let quadratic = of("edges:2.65")?;
+                let at = edge_kinds(&measured.x, &measured.y, 2.65);
+                for (t, f) in f.time_steps.iter_mut().enumerate() {
+                    for ((r, c), at) in at.indexed_iter() {
+                        let kind = match at {
+                            None | Some(EdgeKind::Inside) => continue,
+                            Some(EdgeKind::Notch) => kinds[0],
+                            Some(EdgeKind::NotchAtEnd) => kinds[1],
+                            Some(EdgeKind::StraightSide) => kinds[2],
+                            Some(EdgeKind::LoadedEnd) => kinds[3],
+                        };
+                        let from = match kind {
+                            Kind::Plane => continue,
+                            Kind::Quadratic => &quadratic,
+                            Kind::Exact => exact,
+                        };
+                        f.set_point(r, c, from.time_steps[t].at_point(r, c));
+                    }
+                }
+                f
             }
             Space::Prototype(p) => p.fit(measured, distances),
             Space::ExactAtEdges(method) => {
@@ -362,7 +446,7 @@ impl Method {
 
 struct Gradient2DParts<'a>([&'a mut Array2<f64>; 4]);
 
-fn parts(f: &mut vfm_rust::models::Gradient2D) -> Gradient2DParts<'_> {
+fn parts(f: &mut Gradient2D) -> Gradient2DParts<'_> {
     Gradient2DParts([&mut f.c11, &mut f.c12, &mut f.c21, &mut f.c22])
 }
 
@@ -533,7 +617,7 @@ impl Prototype {
             shape: (rows, cols),
         };
         for t in 0..ntime {
-            let mut f = vfm_rust::models::Gradient2D::uniform(rows, cols, [f64::NAN; 4]);
+            let mut f = Gradient2D::uniform(rows, cols, [f64::NAN; 4]);
             for (&(r, c), found) in points.iter().zip(&found) {
                 f.set_point(r, c, found[t]);
             }
@@ -552,12 +636,20 @@ fn increases(y: &Array2<f64>) -> bool {
     gaps.next().unwrap_or(1.0) > 0.0
 }
 
-/// The exact F on the grid of `measured`, whose rows and y may run the other way.
+/// The exact F on the grid of `measured`, whose rows and y may run the other way. NaN if
+/// it is another grid.
 fn on_grid(
     exact: &GradientSeries,
     exact_y: &Array2<f64>,
     measured: &Displacements,
 ) -> Result<GradientSeries> {
+    if measured.x.dim() != exact.shape {
+        let (rows, cols) = measured.x.dim();
+        return Ok(GradientSeries {
+            time_steps: vec![Gradient2D::uniform(rows, cols, [f64::NAN; 4]); exact.ntime()],
+            shape: (rows, cols),
+        });
+    }
     let rows = exact.shape.0;
     let place = |r: usize, flip: bool| if flip { rows - 1 - r } else { r };
     let agree = |flip: bool| {
@@ -625,18 +717,11 @@ fn judge<M: Law>(
     exact: &GradientSeries,
     distances: &Distances,
     setup: &Setup<M>,
+    method: &Method,
 ) -> Result<Outcome> {
-    let (measured, force) = (&test.measured, &test.force);
-    let area = cell_areas(&measured.x, &measured.y, THICKNESS, None)?;
-    // Points which the library drops have no area.
-    let mut f = f.clone();
-    for ((r, c), _) in area.indexed_iter().filter(|(_, a)| a.is_nan()) {
-        f.time_steps
-            .iter_mut()
-            .for_each(|f| f.set_point(r, c, [f64::NAN; 4]));
-    }
-    let f = &f;
-    let coords = Coords::from_arrays(measured.x.clone(), measured.y.clone(), area);
+    let force = &test.force;
+    let whole = f;
+    let (coords, f) = &region(&test.measured, f, method, &setup.outline)?;
     let uniform = VirtualGradient::uniform_tension(f.shape, f.ntime(), coords.calc_roi_height());
     let make = || {
         Problem::large_deformation(
@@ -678,7 +763,7 @@ fn judge<M: Law>(
                         kind,
                         ..Default::default()
                     };
-                    let fields = SensitivityFields::<M>::for_model(&problem, &coords, options)?;
+                    let fields = SensitivityFields::<M>::for_model(&problem, coords, options)?;
                     let tests = &mut [(problem, fields)];
                     let rule = UpdateRule::SELECTIVE;
                     identify_tests_with_sensitivity(tests, M::START, limits.as_ref(), &lm, rule)
@@ -701,7 +786,7 @@ fn judge<M: Law>(
         };
         Ok(log_strain(&one)?.time_steps.remove(0))
     };
-    let (found, exact) = (last(f)?, last(exact)?);
+    let (found, exact) = (last(whole)?, last(exact)?);
     let mut sums = [(0.0, 0.0); BINS.len()];
     for ((r, c), &d) in distances.free.indexed_iter() {
         // The upper and lower ends are not free edges.
@@ -733,6 +818,7 @@ struct Setup<M> {
     truth: M,
     /// Largest plastic strain of the flow curve.
     top: f64,
+    outline: Outline,
 }
 
 struct Specimen {
@@ -741,6 +827,86 @@ struct Specimen {
     /// Without noise, then with.
     images: Vec<PathBuf>,
     youngs_modulus: f64,
+    outline: Outline,
+}
+
+/// A sheet of this width with its centre at the origin, and cuts `[x, y, rx, ry]`.
+fn sheet(width: f64, cuts: &[[f64; 4]]) -> Outline {
+    Outline {
+        sides: [-0.5 * width, 0.5 * width],
+        cuts: (cuts.iter())
+            .map(|&[x, y, rx, ry]| Cut {
+                centre: [x, y],
+                radii: [rx, ry],
+                angle: 0.0,
+            })
+            .collect(),
+    }
+}
+
+/// `outline` in the coordinates of a grid, whose origin and direction of y may be others.
+/// The grid is centred on the sheet.
+fn placed(outline: &Outline, x: &Array2<f64>, y: &Array2<f64>) -> Outline {
+    let middle = |of: &Array2<f64>| {
+        let known = || of.iter().copied().filter(|v| v.is_finite());
+        0.5 * (known().fold(f64::MAX, f64::min) + known().fold(f64::MIN, f64::max))
+    };
+    let (mx, my) = (middle(x), middle(y));
+    let turned = |sign: f64| Outline {
+        sides: outline.sides.map(|side| side + mx),
+        cuts: (outline.cuts.iter())
+            .map(|cut| Cut {
+                centre: [cut.centre[0] + mx, sign * cut.centre[1] + my],
+                angle: sign * cut.angle,
+                ..*cut
+            })
+            .collect(),
+    };
+    let outside = |outline: &Outline| {
+        let points = x.iter().zip(y).filter(|(x, _)| x.is_finite());
+        points.filter(|&(&x, &y)| !outline.contains(x, y)).count()
+    };
+    let (same, mirrored) = (turned(1.0), turned(-1.0));
+    if outside(&mirrored) < outside(&same) {
+        mirrored
+    } else {
+        same
+    }
+}
+
+/// Coordinates with areas, and F, of the points from which `method` identifies.
+fn region(
+    measured: &Displacements,
+    f: &GradientSeries,
+    method: &Method,
+    outline: &Outline,
+) -> Result<(Coords, GradientSeries)> {
+    let (x, y) = (&measured.x, &measured.y);
+    let area = if method.true_area {
+        cell_areas_within(x, y, THICKNESS, &placed(outline, x, y))?
+    } else {
+        cell_areas(x, y, THICKNESS, None)?
+    };
+    let kept = without_ends(x, None, method.ends)?;
+    let cut = |of: &Array2<f64>| of.slice(s![kept.rows.clone(), ..]).to_owned();
+    let area = cut(&area);
+    let mut steps: Vec<_> = (f.time_steps.iter())
+        .map(|f| Gradient2D {
+            c11: cut(&f.c11),
+            c12: cut(&f.c12),
+            c21: cut(&f.c21),
+            c22: cut(&f.c22),
+        })
+        .collect();
+    // Points which the library drops have no area.
+    for ((r, c), _) in area.indexed_iter().filter(|(_, a)| a.is_nan()) {
+        (steps.iter_mut()).for_each(|f| f.set_point(r, c, [f64::NAN; 4]));
+    }
+    let f = GradientSeries {
+        shape: area.dim(),
+        time_steps: steps,
+    };
+    Ok((Coords::from_arrays(cut(x), cut(y), area), f))
 }
 
 fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool) -> Result<()> {
@@ -765,6 +931,7 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
         elasticity,
         truth,
         top,
+        outline: specimen.outline.clone(),
     };
 
     // Tests on the grid of FE, then of DIC.
@@ -807,7 +974,7 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
             .map(|(test, exact)| {
                 let distances = Distances::new(&test.measured.x);
                 let f = method.run(&test.measured, exact, &distances);
-                f.and_then(|f| judge(test, &f, exact, &distances, &setup))
+                f.and_then(|f| judge(test, &f, exact, &distances, &setup, method))
                     .map_err(|e| e.to_string())
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -862,13 +1029,311 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
     Ok(())
 }
 
+type Hill = HillParams<LudwikParams>;
+
+/// Of the deep-notched specimen, and the bounds of `docs/dc04-protocol.md`.
+const HILL: [f64; 6] = [174.3, 504.4, 0.51, 176.7, 190.5, 106.3];
+const HILL_LOWER: [f64; 6] = [80.0, 100.0, 0.1, 80.0, 80.0, 45.0];
+const HILL_UPPER: [f64; 6] = [300.0, 1500.0, 0.9, 300.0, 300.0, 180.0];
+/// Neither is near the truth.
+const HILL_STARTS: [[f64; 6]; 2] = [
+    [120.0, 300.0, 0.35, 120.0, 120.0, 70.0],
+    [220.0, 800.0, 0.7, 230.0, 160.0, 130.0],
+];
+
+/// As in `hill_fe`: the largest RMS difference in % of the flow curves in tension from
+/// 0.002 to 0.1, and of the r-values, over every 5 degrees from 0 to 90.
+fn hill_errors(found: Hill) -> Result<[f64; 2]> {
+    let of = |p: Hill| HillCoefficients::new(p.hardening.y0, p.yield_stresses);
+    let truth = Hill::from_values(HILL);
+    let materials = [(found, of(found)?), (truth, of(truth)?)];
+    let mut worst = [0.0_f64; 2];
+    for angle in (0..=90).step_by(5).map(f64::from) {
+        let tension = |i: usize, strain: f64| {
+            let (p, criterion) = &materials[i];
+            let ratio = criterion.yield_stress_ratio(angle);
+            ratio * p.hardening.stress(strain * ratio)
+        };
+        let square: f64 = (0..50)
+            .map(|i| 0.002 + 0.098 * f64::from(i) / 49.0)
+            .map(|e| (tension(0, e) / tension(1, e) - 1.0).powi(2))
+            .sum();
+        let r = materials[0].1.lankford(angle) - materials[1].1.lankford(angle);
+        worst[0] = worst[0].max(100.0 * (square / 50.0).sqrt());
+        worst[1] = worst[1].max(r.abs());
+    }
+    Ok(worst)
+}
+
+/// Error of the components of F at the last step in 1e-6 by kind of edge, RMS and, with its
+/// sign, the largest: what the letters of `k:` exchange. Also the points which are still
+/// elastic then, and the RMS error of the stress components, both with `model`.
+fn print_errors(
+    measured: &Displacements,
+    f: &GradientSeries,
+    exact: &GradientSeries,
+    model: &FastModel<Hill>,
+    problem: impl Fn(&GradientSeries) -> Result<Problem>,
+) -> Result<()> {
+    let (found, truth) = (problem(f)?, problem(exact)?);
+    let stress = |problem: &Problem| -> Result<_> {
+        let mut history = StressHistory::for_strain(problem.strain());
+        model.stress_into(problem.strain(), &mut history)?;
+        Ok(history.to_time_series(problem.strain()).time_steps.pop())
+    };
+    let Some((found, true_stress)) = stress(&found)?.zip(stress(&truth)?) else {
+        return Ok(());
+    };
+    // Row by row, over the points which have F.
+    let mut plastic = model.plastic_strain(truth.strain()).into_iter();
+    let elastic = exact.time_steps[0]
+        .c11
+        .mapv(|f| f.is_finite() && plastic.next() == Some(0.0));
+    let at = edge_kinds(&measured.x, &measured.y, 2.65);
+    let (f, exact) = (f.time_steps.last(), exact.time_steps.last());
+    let Some((f, exact)) = f.zip(exact) else {
+        return Ok(());
+    };
+    for kind in [
+        EdgeKind::Notch,
+        EdgeKind::NotchAtEnd,
+        EdgeKind::StraightSide,
+        EdgeKind::LoadedEnd,
+        EdgeKind::Inside,
+    ] {
+        let points = at.indexed_iter().filter(|(_, at)| **at == Some(kind));
+        let errors: Vec<[f64; 4]> = points
+            .map(|((r, c), _)| {
+                let (a, b) = (f.at_point(r, c), exact.at_point(r, c));
+                std::array::from_fn(|i| 1e6 * (a[i] - b[i]))
+            })
+            .filter(|e: &[f64; 4]| e.iter().all(|e| e.is_finite()))
+            .collect();
+        let text = [0, 1, 2, 3].map(|i| {
+            let of: Vec<f64> = errors.iter().map(|e| e[i]).collect();
+            let rms = (of.iter().map(|e| e * e).sum::<f64>() / of.len() as f64).sqrt();
+            format!("{rms:.0} ({:+.0})", largest(&of))
+        });
+        let (mut count, mut square) = (0, 0.0);
+        for ((r, c), _) in at.indexed_iter().filter(|(_, at)| **at == Some(kind)) {
+            count += usize::from(elastic[[r, c]]);
+            let (a, b) = (found.at_point(r, c), true_stress.at_point(r, c));
+            square += ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)) / 3.0;
+        }
+        println!(
+            "  {kind:?}, {} points: 11, 12, 21, 22: {}; {:.0}% elastic, stress {:.1} MPa",
+            errors.len(),
+            text.join(", "),
+            100.0 * count as f64 / errors.len() as f64,
+            (square / errors.len() as f64).sqrt(),
+        );
+    }
+    Ok(())
+}
+
+/// Hill48 from total fields, for groups of pulls. Folders are `PREFIX<pull>`,
+/// `PREFIX<pull>_exact` and, if there are images, `noise1` to `noise3` in
+/// `PREFIX<pull>_dic`, with `clean` for raised noise.
+fn hill_study(
+    data: &Path,
+    prefix: &str,
+    outline: &Outline,
+    groups: &[String],
+    methods: &[Method],
+    errors: bool,
+) -> Result<()> {
+    struct Pull {
+        angle: f64,
+        /// Displacements by name, each with the exact F on its grid.
+        tests: Vec<(Test, GradientSeries)>,
+    }
+    let load_pull = |pull: &str| -> Result<Pull> {
+        let folder = |end: &str| data.join(format!("{prefix}{pull}{end}"));
+        let exact = folder("_exact");
+        let f = deformation_from_folder(&exact, &Measurements::from_folder(&exact)?)?;
+        let fe = load("exact u", &folder(""), &exact)?;
+        let mut tests = Vec::new();
+        let images = folder("_dic");
+        if images.is_dir() {
+            let clean = (images.join("clean").is_dir())
+                .then(|| load("no noise", &images.join("clean"), &exact))
+                .transpose()?;
+            for k in 1..=3 {
+                let folder = images.join(format!("noise{k}"));
+                let noisy = load(&format!("noise {k}"), &folder, &exact)?;
+                let on_images = on_grid(&f, &fe.measured.y, &noisy.measured)?;
+                if let Some(clean) = &clean {
+                    let distances = Distances::new(&clean.measured.x);
+                    tests.push((raise(&noisy, clean, &distances), on_images.clone()));
+                }
+                tests.push((noisy, on_images));
+            }
+            if let Some(clean) = clean {
+                let on_images = on_grid(&f, &fe.measured.y, &clean.measured)?;
+                tests.push((clean, on_images));
+            }
+        }
+        tests.push((fe, f));
+        tests.sort_by_key(|(test, _)| {
+            (
+                !test.name.starts_with("exact"),
+                test.name.ends_with("raised"),
+                test.name.clone(),
+            )
+        });
+        Ok(Pull {
+            angle: 90.0 - pull.parse::<f64>()?,
+            tests,
+        })
+    };
+    let bounds = Bounds {
+        lower: Hill::from_values(HILL_LOWER),
+        upper: Hill::from_values(HILL_UPPER),
+    };
+    let elasticity = Elasticity {
+        youngs_modulus: 200_000.0,
+        poisson_ratio: 0.3,
+    };
+    let truth = Hill::from_values(HILL);
+    println!(
+        "| Pull | Data | Method | Stress error, % | r error | Y0, K, n, s22, s33, s12 | RMS residual at the truth, uniform field, N | SSR, at the truth | Weakest singular value |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for group in groups {
+        let pulls = (group.split('+').map(load_pull)).collect::<Result<Vec<_>>>()?;
+        let cases = pulls.iter().map(|p| p.tests.len()).min().unwrap_or(0);
+        for method in methods {
+            let mut worst = [[0.0_f64; 2]; 3];
+            for case in 0..cases {
+                let mut tests = Vec::new();
+                let (mut uniform, mut steps) = (0.0, 0);
+                for pull in &pulls {
+                    let (test, exact) = &pull.tests[case];
+                    let distances = Distances::new(&test.measured.x);
+                    let f = method.run(&test.measured, exact, &distances)?;
+                    if errors && case == 0 {
+                        println!("{} at {:.0} degrees:", method.name, 90.0 - pull.angle);
+                        print_errors(
+                            &test.measured,
+                            &f,
+                            exact,
+                            &FastModel::new(elasticity, truth)?,
+                            |f| {
+                                let (area, force) =
+                                    (f.time_steps[0].c11.mapv(|_| 1.0), &test.force);
+                                let field =
+                                    VirtualGradient::uniform_tension(f.shape, f.ntime(), 1.0);
+                                let problem = Problem::large_deformation(
+                                    elasticity,
+                                    f,
+                                    &[field],
+                                    &area,
+                                    force,
+                                )?;
+                                Ok(problem.with_material_angle(pull.angle)?)
+                            },
+                        )?;
+                    }
+                    let (coords, f) = region(&test.measured, &f, method, outline)?;
+                    let height = coords.calc_roi_height();
+                    let field = VirtualGradient::uniform_tension(f.shape, f.ntime(), height);
+                    let (area, force) = (&coords.area, &test.force);
+                    let problem =
+                        Problem::large_deformation(elasticity, &f, &[field], area, force)?
+                            .with_material_angle(pull.angle)?;
+                    uniform += problem.evaluate(truth)?.ssr();
+                    steps += f.ntime();
+                    let options = SensitivityOptions::default();
+                    let fields = SensitivityFields::<Hill>::for_model(&problem, &coords, options)?;
+                    tests.push((problem, fields));
+                }
+                let lm = LmOptions {
+                    max_evaluations: 500,
+                    ..Default::default()
+                };
+                let mut fits = Vec::new();
+                for start in HILL_STARTS {
+                    let (start, rule) = (Hill::from_values(start), UpdateRule::SELECTIVE);
+                    fits.push(identify_tests_with_sensitivity(
+                        &mut tests,
+                        start,
+                        Some(&bounds),
+                        &lm,
+                        rule,
+                    )?);
+                }
+                fits.sort_by(|a, b| {
+                    (!a.converged, a.ssr)
+                        .partial_cmp(&(!b.converged, b.ssr))
+                        .expect("finite")
+                });
+                let best = &fits[0];
+                // Relative changes of the parameters, fields computed at the truth.
+                let (mut rows, mut ssr) = (Vec::new(), 0.0);
+                for (problem, fields) in &mut tests {
+                    problem.update_sensitivity_fields(fields, truth)?;
+                    let found = problem.evaluate(truth)?;
+                    ssr += found.ssr();
+                    let scaled =
+                        |row: &[f64; 6]| std::array::from_fn::<_, 6, _>(|i| row[i] * HILL[i]);
+                    rows.extend(found.jacobian.iter().flat_map(scaled));
+                }
+                let jacobian = DMatrix::from_row_slice(rows.len() / 6, 6, &rows);
+                let weakest = jacobian.singular_values().min();
+                let [stress, r] = hill_errors(best.params)?;
+                let name = &pulls[0].tests[case].0.name;
+                let kind = match name.as_str() {
+                    "exact u" => Some(0),
+                    n if n.ends_with("raised") => Some(2),
+                    n if n.starts_with("noise") => Some(1),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    worst[kind] = [worst[kind][0].max(stress), worst[kind][1].max(r)];
+                }
+                let params: Vec<_> = (best.params.values().iter().enumerate())
+                    .map(|(i, v)| format!("{v:.*}", if i == 2 { 4 } else { 2 }))
+                    .collect();
+                let apart = (fits[0].params.values().iter().zip(fits[1].params.values()))
+                    .any(|(a, b)| (a / b - 1.0).abs() > 0.01);
+                println!(
+                    "| {group} | {name} | {} | {stress:.2} | {r:.3} | {} | {:.1} | {:.1e}, {ssr:.1e} | {weakest:.4} |{}{}",
+                    method.name,
+                    params.join(", "),
+                    f64::sqrt(uniform / steps as f64),
+                    best.ssr,
+                    if best.converged { "" } else { " not converged" },
+                    if apart { " starts differ" } else { "" },
+                );
+            }
+            println!(
+                "SUM {group} {:<16} exact {:.2} {:.3}  worst {:.2} {:.3}  raised {:.2} {:.3}",
+                method.name,
+                worst[0][0],
+                worst[0][1],
+                worst[1][0],
+                worst[1][1],
+                worst[2][0],
+                worst[2][1]
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut methods = METHODS.to_string();
     let mut name = None;
+    let mut data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let mut groups = Vec::new();
+    let mut errors = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--method" => methods = args.next().ok_or("--method needs a list")?,
+            "--data" => data = args.next().ok_or("--data needs a folder")?.into(),
+            "--errors" => errors = true,
+            "--group" => groups.push(args.next().ok_or("--group needs pulls, as 0+90")?),
             _ => name = Some(arg),
         }
     }
@@ -876,7 +1341,6 @@ fn main() -> Result<()> {
         .split(',')
         .map(Method::parse)
         .collect::<Result<Vec<_>>>()?;
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let sets = |prefix: &str, clean: &str| {
         let noisy = (1..=3).map(|k| data.join(format!("{prefix}noise{k}")));
         std::iter::once(data.join(format!("{prefix}{clean}")))
@@ -888,7 +1352,36 @@ fn main() -> Result<()> {
         k: 504.0,
         n: 0.51,
     };
+    let hole = sheet(
+        24.0,
+        &[
+            [-3.5, 2.0, 3.0, 3.0],
+            [12.0, -4.0, 2.5, 2.5],
+            [-12.0, -6.0, 1.5, 1.5],
+        ],
+    );
+    let third = sheet(
+        24.0,
+        &[
+            [12.0, 3.0, 3.5, 2.0],
+            [-12.0, -4.0, 2.0, 2.0],
+            [1.0, -1.0, 1.8, 1.8],
+        ],
+    );
+    let deep = sheet(45.0, &[[-22.5, 0.0, 11.0, 11.0], [22.5, 0.0, 11.0, 11.0]]);
     match name.as_deref() {
+        Some("third") => {
+            let specimen = Specimen {
+                exact: data.join("third_exact"),
+                displacements: data.join("third"),
+                images: sets("third_dic/", "clean"),
+                youngs_modulus: 200_000.0,
+                outline: third,
+            };
+            study(&specimen, ludwik, &methods, true)
+        }
+        Some("dn") => hill_study(&data, "dn", &deep, &groups, &methods, errors),
+        Some("third-hill") => hill_study(&data, "third_hill", &third, &groups, &methods, errors),
         Some("demonstrator") => {
             let fe = data.join("demonstrator_realistic/fe");
             let specimen = Specimen {
@@ -896,6 +1389,7 @@ fn main() -> Result<()> {
                 displacements: fe.join("displacements"),
                 images: sets("demonstrator_realistic/dic/", "clean"),
                 youngs_modulus: 200_000.0,
+                outline: sheet(24.0, &[[-12.0, 2.5, 5.5, 7.0], [12.0, -2.5, 4.5, 6.0]]),
             };
             study(&specimen, ludwik, &methods, true)
         }
@@ -905,6 +1399,7 @@ fn main() -> Result<()> {
                 displacements: data.join("fe_hole_notches"),
                 images: sets("edge_test_", "clean"),
                 youngs_modulus: 200_500.0,
+                outline: hole,
             };
             let truth = LinearHardeningParams {
                 y0: 210.0,
@@ -918,9 +1413,12 @@ fn main() -> Result<()> {
                 displacements: data.join("fe_ludwik"),
                 images: Vec::new(),
                 youngs_modulus: 200_000.0,
+                outline: hole,
             };
             study(&specimen, ludwik, &methods, false)
         }
-        _ => Err("name a specimen: demonstrator, hole or hole-ludwik".into()),
+        _ => {
+            Err("name a specimen: demonstrator, hole, hole-ludwik, third, dn or third-hill".into())
+        }
     }
 }

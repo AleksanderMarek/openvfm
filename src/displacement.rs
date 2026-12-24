@@ -236,6 +236,31 @@ pub struct Trim {
     pub cols: Range<usize>,
 }
 
+/// `trim`, or the whole grid, less `count` measured rows at each loaded end: the first and
+/// the last ones. The specimen goes on beyond them, and any region between two cuts across
+/// the whole sheet is in equilibrium with the force, so this loses no internal work, unlike
+/// the removal of points at free edges. With a trim after the fit, the removed rows still
+/// help their neighbours, and the polynomial of [`crate::bending`] uses them.
+pub fn without_ends(
+    x: &Array2<f64>,
+    trim: Option<&Trim>,
+    count: usize,
+) -> Result<Trim, DisplacementError> {
+    let (rows, cols) = kept_ranges(trim, x.dim())?;
+    let measured = |&row: &usize| x.slice(s![row, cols.clone()]).iter().any(|x| x.is_finite());
+    let first = rows.clone().find(measured);
+    let last = rows.clone().rfind(measured);
+    let kept = first
+        .zip(last)
+        .map(|(a, b)| a + count..(b + 1).saturating_sub(count));
+    match kept.filter(|kept| kept.len() > 1) {
+        Some(rows) => Ok(Trim { rows, cols }),
+        None => Err(DisplacementError::Options(
+            "removing rows at the loaded ends leaves fewer than two",
+        )),
+    }
+}
+
 /// The default is no smoothing and no trimming.
 #[derive(Clone, Debug, Default)]
 pub struct GradientOptions {
@@ -791,6 +816,95 @@ pub fn cell_areas(
             Ok(pitch(along).map_or(f64::NAN, f64::abs))
         };
         *area = side(x, y, 0)? * side(y, x, 1)? * thickness;
+    }
+    Ok(areas)
+}
+
+/// An ellipse cut out of the sheet: a hole, or a notch if it crosses a side. Lengths in mm,
+/// `angle` in degrees from x towards y.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    pub centre: [f64; 2],
+    pub radii: [f64; 2],
+    pub angle: f64,
+}
+
+/// A sheet with parallel sides along y, less cuts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outline {
+    /// x of the two sides, the smaller one first.
+    pub sides: [f64; 2],
+    pub cuts: Vec<Cut>,
+}
+
+impl Outline {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        let outside = |cut: &Cut| {
+            let (sin, cos) = cut.angle.to_radians().sin_cos();
+            let (dx, dy) = (x - cut.centre[0], y - cut.centre[1]);
+            let along = (cos * dx + sin * dy) / cut.radii[0];
+            let across = (cos * dy - sin * dx) / cut.radii[1];
+            along * along + across * across > 1.0
+        };
+        self.sides[0] < x && x < self.sides[1] && self.cuts.iter().all(outside)
+    }
+}
+
+/// As [`cell_areas`] on the whole grid, with the true area of the cells which `outline`
+/// cuts. Material in cells without a measured point is counted at the nearest measured
+/// point, along the row if several are equally near, up to two points away.
+///
+/// The grid needs constant pitch. `outline` is in the coordinates of the grid, so an error
+/// of its place or size goes straight into the areas: 0.1 mm of width in 23 mm are 0.4%.
+pub fn cell_areas_within(
+    x: &Array2<f64>,
+    y: &Array2<f64>,
+    thickness: f64,
+    outline: &Outline,
+) -> Result<Array2<f64>, DisplacementError> {
+    /// Samples along a side of a cell.
+    const SAMPLES: usize = 40;
+    let whole = cell_areas(x, y, thickness, None)?;
+    // Position of the first line and pitch, from the lines which have points.
+    let lines = |of: &Array2<f64>, axis: Axis| {
+        let known: Vec<(usize, f64)> = (of.axis_iter(axis).enumerate())
+            .filter_map(|(i, line)| Some((i, *line.iter().find(|v| v.is_finite())?)))
+            .collect();
+        let (&(i, a), &(j, b)) = known.first().zip(known.last())?;
+        let pitch = (b - a) / (j as f64 - i as f64);
+        let straight = |&(k, v): &(usize, f64)| {
+            (v - a - (k as f64 - i as f64) * pitch).abs() < 1e-3 * pitch.abs()
+        };
+        (i != j && known.iter().all(straight)).then_some((a - i as f64 * pitch, pitch))
+    };
+    let constant = DisplacementError::Options("true areas need a grid of constant pitch");
+    let (x0, dx) = lines(x, Axis(1)).ok_or(constant.clone())?;
+    let (y0, dy) = lines(y, Axis(0)).ok_or(constant)?;
+    let cell = (dx * dy).abs() * thickness;
+    let part = |row: usize, col: usize| {
+        let place = |i: usize, k: usize| i as f64 + (k as f64 + 0.5) / SAMPLES as f64 - 0.5;
+        let samples = (0..SAMPLES).flat_map(|i| (0..SAMPLES).map(move |j| (i, j)));
+        let inside = samples
+            .filter(|&(i, j)| outline.contains(x0 + dx * place(col, j), y0 + dy * place(row, i)));
+        inside.count() as f64 / (SAMPLES * SAMPLES) as f64
+    };
+    let mut near: Vec<(isize, isize)> = (-2..=2)
+        .flat_map(|i| (-2..=2).map(move |j| (i, j)))
+        .collect();
+    near.sort_by_key(|(i, j)| (i * i + j * j, i.abs()));
+    let mut areas = whole.mapv(|a| if a.is_finite() { 0.0 } else { f64::NAN });
+    for (row, col) in ndarray::indices(x.dim()) {
+        let area = cell * part(row, col);
+        if area == 0.0 {
+            continue;
+        }
+        let owner = near.iter().find_map(|&(i, j)| {
+            let at = (row.checked_add_signed(i)?, col.checked_add_signed(j)?);
+            areas.get(at).is_some_and(|a| a.is_finite()).then_some(at)
+        });
+        if let Some(owner) = owner {
+            areas[owner] += area;
+        }
     }
     Ok(areas)
 }

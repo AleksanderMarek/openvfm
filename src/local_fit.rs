@@ -16,6 +16,12 @@
 //! slope to the point. [`fitted_fields_at_edges`] fits quadratics and widens the window at
 //! the outermost points, against the noise which extrapolation costs.
 //!
+//! Edges differ ([`EdgeKind`]): strain changes fast at notches and holes, hardly at straight
+//! free sides, and at the loaded ends the material goes on beyond the measured region.
+//! [`fitted_fields_by_edge`] uses the quadratics at notches and holes only. Rows at the
+//! loaded ends, whose windows are cut too, can be removed after the fit
+//! ([`crate::displacement::without_ends`]).
+//!
 //! **Order.** In a complete window, orders 1 and 2 give the same derivatives, those
 //! of a Gaussian average, and so do 3 and 4. Order 2 differs from 1 only near edges,
 //! where it follows the curvature but has about twice the noise. Order 3 follows
@@ -98,6 +104,80 @@ impl LocalFit {
     fn reach(&self) -> usize {
         (3.0 * self.sigma).ceil() as usize
     }
+}
+
+/// What cuts the window of a point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeKind {
+    /// Nothing.
+    Inside,
+    /// Only the first or last measured row. The specimen goes on there.
+    LoadedEnd,
+    /// Only the first or last measured column, perhaps together with a loaded end.
+    StraightSide,
+    /// A place without data within the measured rows and columns: a notch, a hole, or a
+    /// point which DIC lost.
+    Notch,
+    /// A notch or hole, and a loaded end.
+    NotchAtEnd,
+}
+
+impl EdgeKind {
+    pub fn is_notch(self) -> bool {
+        matches!(self, Self::Notch | Self::NotchAtEnd)
+    }
+}
+
+/// The kind of edge in the window of `sigma` around every point, from the pattern of
+/// measured points alone. `None` for places without data. The pull is along the columns.
+///
+/// The root of a wide notch looks straight in a window. So a side counts as straight only
+/// where it is the outermost column of the grid. A ragged or tilted side is taken for a
+/// notch.
+pub fn edge_kinds(x: &Array2<f64>, y: &Array2<f64>, sigma: f64) -> Array2<Option<EdgeKind>> {
+    let valid = with_coordinates(x, y);
+    kinds(&valid, LocalFit::linear(sigma).reach())
+}
+
+fn kinds(valid: &Array2<bool>, reach: usize) -> Array2<Option<EdgeKind>> {
+    let (nrows, ncols) = valid.dim();
+    let measured = |axis: Axis| {
+        let lines = || valid.axis_iter(axis).map(|line| line.iter().any(|&ok| ok));
+        let first = lines().position(|any| any).unwrap_or(0);
+        let last = lines().rposition(|any| any).map_or(0, |last| last + 1);
+        first..last
+    };
+    let (rows, cols) = (measured(Axis(0)), measured(Axis(1)));
+    // Summed-area table of the places without data.
+    let mut table = Array2::<u32>::zeros((nrows + 1, ncols + 1));
+    for ((r, c), &ok) in valid.indexed_iter() {
+        table[[r + 1, c + 1]] =
+            u32::from(!ok) + table[[r, c + 1]] + table[[r + 1, c]] - table[[r, c]];
+    }
+    Array2::from_shape_fn((nrows, ncols), |(r, c)| {
+        if !valid[[r, c]] {
+            return None;
+        }
+        let end = r < rows.start + reach || r + reach >= rows.end;
+        let side = c < cols.start + reach || c + reach >= cols.end;
+        let (top, bottom) = (
+            r.saturating_sub(reach).max(rows.start),
+            (r + reach + 1).min(rows.end),
+        );
+        let (left, right) = (
+            c.saturating_sub(reach).max(cols.start),
+            (c + reach + 1).min(cols.end),
+        );
+        let missing = table[[bottom, right]] + table[[top, left]]
+            > table[[top, right]] + table[[bottom, left]];
+        Some(match (missing, end, side) {
+            (true, false, _) => EdgeKind::Notch,
+            (true, true, _) => EdgeKind::NotchAtEnd,
+            (false, _, true) => EdgeKind::StraightSide,
+            (false, true, false) => EdgeKind::LoadedEnd,
+            (false, false, false) => EdgeKind::Inside,
+        })
+    })
 }
 
 /// Factor on the width of [`fitted_fields_at_edges`] at points without a neighbour on one
@@ -682,6 +762,89 @@ pub fn fitted_gradient_at_edges(
     trim: Option<Trim>,
 ) -> Result<(DeformationField, ModesFound), DisplacementError> {
     let mut field = gradient(measured, &at_edges(sigma), EDGE_WIDENING, trim)?;
+    let modes = keep_modes(&mut field.deformation, modes)?;
+    Ok((field, modes))
+}
+
+/// `F` by planes, and by the quadratics of [`fitted_fields_at_edges`] at notches and holes.
+fn gradient_by_edge(
+    measured: &Displacements,
+    sigma: f64,
+    trim: Option<Trim>,
+) -> Result<DeformationField, DisplacementError> {
+    let mut field = gradient(measured, &LocalFit::linear(sigma), 1.0, trim.clone())?;
+    let quadratic = at_edges(sigma);
+    let widened = at_edges(EDGE_WIDENING * sigma);
+    let grid = Grid::new(measured, 1.0)?;
+    let (rows, cols) = kept_ranges(trim.as_ref(), grid.x.dim())?;
+    let kinds = kinds(&grid.valid, quadratic.reach());
+    let at_notches: Vec<_> = (field.x.indexed_iter())
+        // Points which are dropped stay so.
+        .filter(|(_, x)| x.is_finite())
+        .map(|(at, _)| (at, (at.0 + rows.start, at.1 + cols.start)))
+        .filter(|&(_, point)| kinds[point].is_some_and(EdgeKind::is_notch))
+        .collect();
+    let windows: Vec<_> = at_notches
+        .into_par_iter()
+        .filter_map(|(at, point)| {
+            let fit = if is_outermost(&grid.valid, point) {
+                &widened
+            } else {
+                &quadratic
+            };
+            Some((at, Window::new(fit, &grid, point)?))
+        })
+        .collect();
+    let steps = field.deformation.time_steps.par_iter_mut();
+    steps.zip(&measured.steps).for_each(|(f, (ux, uy))| {
+        for (at, window) in &windows {
+            let mut d = [0.0; 4];
+            for (k, &[wx, wy]) in window.weights.iter().enumerate() {
+                // Places without data have no weight.
+                if wx != 0.0 || wy != 0.0 {
+                    let place = [
+                        window.first.0 + k / window.cols,
+                        window.first.1 + k % window.cols,
+                    ];
+                    let (ux, uy) = (ux[place], uy[place]);
+                    d[0] += wx * ux;
+                    d[1] += wy * ux;
+                    d[2] += wx * uy;
+                    d[3] += wy * uy;
+                }
+            }
+            f.set_point(at.0, at.1, [1.0 + d[0], d[1], d[2], 1.0 + d[3]]);
+        }
+    });
+    Ok(field)
+}
+
+/// As [`fitted_fields`] with planes of width `sigma`, except where a notch or a hole cuts
+/// the window ([`EdgeKind`]): there it is [`fitted_fields_at_edges`]. Straight sides and
+/// loaded ends keep the planes.
+pub fn fitted_fields_by_edge(
+    measured: &Displacements,
+    thickness: f64,
+    sigma: f64,
+    modes: Modes,
+    trim: Option<Trim>,
+    bending: Bending,
+) -> Result<(SpecimenFields, ModesFound), DisplacementError> {
+    let area = cell_areas(&measured.x, &measured.y, thickness, trim.as_ref())?;
+    let fit = |trim| gradient_by_edge(measured, sigma, trim);
+    let (mut field, bending) = without_bending(measured, thickness, bending, trim.as_ref(), fit)?;
+    let modes = keep_modes(&mut field.deformation, modes)?;
+    Ok((field.with_areas(area, bending), modes))
+}
+
+/// The gradient of [`fitted_fields_by_edge`], like [`fitted_gradient_at_edges`].
+pub fn fitted_gradient_by_edge(
+    measured: &Displacements,
+    sigma: f64,
+    modes: Modes,
+    trim: Option<Trim>,
+) -> Result<(DeformationField, ModesFound), DisplacementError> {
+    let mut field = gradient_by_edge(measured, sigma, trim)?;
     let modes = keep_modes(&mut field.deformation, modes)?;
     Ok((field, modes))
 }
