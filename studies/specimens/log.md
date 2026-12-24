@@ -230,6 +230,12 @@ uv run --project scripts/stress_states --with gmsh --with scipy studies/specimen
 
 Ryzen 9 7950X, shared with other work, single runs. CalculiX for the 30 models: 21.5 core hours; one model takes 23 to 59 minutes on one thread, 16 to 36 on two. Half the element sizes: 6817 s on three threads. The 174 fits took 3.7 hours one after another, less in parallel: 8 starts take 10 to 40 s for exact F where they converge, 60 to 150 s where they run to the limit, up to 6 minutes for `compliant` at three angles, on 3 to 6 threads.
 
+## Two tests instead of three, 2026-12-24
+
+Question of the user, after the results above: is 30+60 of one shape better than deep-notched, or are two different specimens at 45 degrees? Fits as above, on the same data: exact displacements and three noisy repeats, with 0 and with 8 rows removed.
+
+**Expected, written before these fits.** 30+60 of deep-notched close to its 30+45+60 (stress below 1%, r about 0.1), and better than 30+60 of any other shape in stress, because the bias at tight radii does not depend on the angle. Two different shapes at 45 degrees: worse than deep-notched 30+60, because both see the sheet at one angle, and the bias of the second shape stays; the best of them with the spline notch.
+
 ## Before the production runs, 2026-12-24: regions and drawings
 
 No production run and no fit was made then. What this section says replaces the regions, seeds, baselines and limits of the issue and of the older section below.
