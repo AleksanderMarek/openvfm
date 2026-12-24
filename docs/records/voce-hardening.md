@@ -16,7 +16,7 @@ On data made in code, over three instruction sets:
 | The same, random steps from 1e-7 to 0.1, C from 1e-3 to 1e5 | 2.6e-4 | 2.6e-4 | 3.2e-4 |
 | Exact Jacobian against central differences, of the largest value | 6e-9 | 1e-8 | 6e-5 |
 
-Deliberate faults, since removed: without the factor p in the derivative with respect to C 8 tests fail, with a wrong sign in that of Yinf 7, and without the exponential in the slope at the end of a step 2. One term less in the series of the yield stress makes none fail, as it changes stress by less than 1e-6 MPa.
+Deliberate faults, since removed: without the factor p in the derivative with respect to C 8 tests fail, with a wrong sign in that of Yinf 7, and without the exponential in the slope at the end of a step 2. One term less in the series of the yield stress makes none fail, as it changes stress by 4e-10 of Yinf - Y0 at most.
 
     cargo test --release --test voce -- --nocapture
 
