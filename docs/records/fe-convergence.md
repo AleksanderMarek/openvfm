@@ -31,3 +31,11 @@ uv run --project scripts/fe scripts/fe/convergence.py run data/fe_convergence/ho
 cargo build --release
 uv run --project scripts/fe scripts/fe/convergence.py compare data/fe_convergence/hole_notches
 ```
+
+### Added after the first results, before the runs it describes
+
+**gmsh does not make the same mesh twice**: three runs with the sizes of the standard model gave 3996, 4012 and 3988 elements. So the variants "full integration" and "12 increments" changed the mesh as well, and the first table cannot say which change moved the fit. Four more runs, on saved meshes: full integration and 12 increments on the mesh of the standard model, and the standard model on the two other meshes. The last two show how far a new mesh of the same sizes moves the fit. The limit and the way of judging stay the same.
+
+```sh
+uv run --project scripts/fe scripts/fe/convergence.py same-mesh data/fe_convergence/hole_notches
+```

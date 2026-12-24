@@ -1,10 +1,12 @@
 """Is an FE model fine enough? One specimen with several meshes, elements and increments.
 
     CCX=<path to ccx> uv run --project scripts/fe scripts/fe/convergence.py run <folder>
+    uv run --project scripts/fe scripts/fe/convergence.py same-mesh <folder>
     uv run --project scripts/fe scripts/fe/convergence.py compare <folder>
 
 `run` solves the hole-notches specimen in every variant, at most five threads at once, and
-keeps the files of CalculiX in `<folder>/work`. `compare` puts all of them on the same
+keeps the files of CalculiX in `<folder>/work`. `same-mesh` solves on meshes of these runs
+again, to tell a change of elements or increments from a new mesh. `compare` puts all of them on the same
 points, fits each from its exact F with the solver (`cargo build --release` first), and
 prints the tables of docs/records/fe-convergence.md.
 
@@ -24,16 +26,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from fe import (
-    CORNERS,
-    MIDDLES,
-    Located,
-    Mesh,
-    read_results,
-    shape_functions,
-    write_grid,
-)
-from scipy.spatial import cKDTree
+from boundary import to_outline
+from fe import Located, Material, Mesh, read_results, solve, write_grid
 from specimen import SHAPES, grid, polar
 
 HERE = Path(__file__).resolve().parent
@@ -54,7 +48,16 @@ VARIANTS = (
     ("standard", "Standard: 0.7 and 0.25 mm, 4 increments", {}, 1),
     ("coarse", "1.0 and 0.35 mm", {"size": 1.0, "size-at-cuts": 0.35}, 1),
 )
-ORDER = "standard", "coarse", "fine", "half", "full", "increments"
+# gmsh does not make the same mesh twice from the same sizes, so these take the mesh of
+# another variant: name, title, whose mesh, element, increments per load step.
+SAME_MESH = (
+    ("same_full", "CPS8, mesh of the standard", "standard", "CPS8", 4),
+    ("same_increments", "12 increments, mesh of the standard", "standard", "CPS8R", 12),
+    ("remeshed_1", "Standard, meshed again", "increments", "CPS8R", 4),
+    ("remeshed_2", "Standard, meshed a third time", "full", "CPS8R", 4),
+)
+FIRST = "standard", "coarse", "fine", "half", "full", "increments"
+ORDER = *FIRST, *(v[0] for v in SAME_MESH)
 E, NU, TRUTH = 200500.0, 0.3, (210.0, 1600.0)
 LIMIT = 0.05  # points of %, change of the flow curve against the standard model
 LOWEST = 1e-3  # plastic strain at which flow curves are first compared
@@ -125,7 +128,7 @@ def fit(source: Path, out: Path, kind: str) -> tuple[list[float], float]:
 
 
 def run(folder: Path, only: list[str]) -> None:
-    def solve(variant) -> None:
+    def make(variant) -> None:
         name, _, changes, threads = variant
         options = COMMON | STANDARD | changes | {"threads": threads}
         work = folder / "work" / name
@@ -140,7 +143,35 @@ def run(folder: Path, only: list[str]) -> None:
     chosen = [v for v in VARIANTS if not only or v[0] in only]
     # Two threads for the first and one for each of three others make five.
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(solve, chosen))
+        list(pool.map(make, chosen))
+
+
+def same_mesh(folder: Path) -> None:
+    def work_on(variant) -> None:
+        name, _, source, element, substeps = variant
+        source, work = folder / "work" / source, folder / "work" / name
+        settings = json.loads((source / "model.json").read_text())
+        settings |= {"element": element, "substeps": substeps}
+        mesh = Mesh(**np.load(source / "mesh.npz"))
+        results = solve(
+            mesh,
+            element,
+            settings["thickness"],
+            Material(E, NU, *TRUTH),
+            settings["pull"],
+            work,
+            substeps=substeps,
+            threads=1,
+            keep=True,
+        )
+        np.savez(work / "mesh.npz", **vars(mesh))
+        (work / "model.json").write_text(json.dumps(settings))
+        text = f"CalculiX: {results.seconds:.0f} s on 1 threads\n"
+        (work / "specimen.log").write_text(text)
+        print(f"{name}: {text}", end="", flush=True)
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(work_on, SAME_MESH))
 
 
 def load(folder: Path) -> dict:
@@ -192,7 +223,11 @@ def size_of(error: np.ndarray, near: np.ndarray) -> dict[str, list[float]]:
 
 
 def compare(folder: Path) -> dict:
-    models = {name: load(folder / "work" / name) for name in ORDER}
+    models = {
+        name: load(folder / "work" / name)
+        for name in ORDER
+        if name in FIRST or (folder / "work" / name / "specimen.log").exists()
+    }
     shape = SHAPES[SHAPE]
     x, y, pitch = grid(shape.sheet.width, shape.roi, shape.pitch)
     points = np.stack([x.ravel(), y.ravel()], 1)
@@ -270,7 +305,7 @@ def compare(folder: Path) -> dict:
 
 
 def tables(found: dict) -> str:
-    titles = {name: title for name, title, _, _ in VARIANTS}
+    titles = {name: title for name, title, *_ in VARIANTS + SAME_MESH}
     lines = [
         f"{found['points']} points in all meshes ({found['points of standard']} in the "
         f"standard one), {found['near']} within {NEAR:g} mm of the outline; flow curves "
@@ -318,14 +353,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=("run", "compare"))
+    parser.add_argument("command", choices=("run", "same-mesh", "compare"))
     parser.add_argument("folder", type=Path)
     parser.add_argument(
-        "--only", action="append", default=[], choices=ORDER, help="with run; repeat"
+        "--only", action="append", default=[], choices=FIRST, help="with run; repeat"
     )
     args = parser.parse_args()
     if args.command == "run":
         run(args.folder.resolve(), args.only)
+    elif args.command == "same-mesh":
+        same_mesh(args.folder.resolve())
     else:
         compare(args.folder.resolve())
 
