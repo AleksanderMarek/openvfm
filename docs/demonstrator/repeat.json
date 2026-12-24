@@ -62,10 +62,6 @@
    "dic_noise_w": 0.045,
    "strain": 0.0005,
    "curve_exact": 0.5,
-   "curve_displacements": 1.0,
-   "curve_clean": 1.5,
-   "curve_noise": 2.0,
-   "curve_spread": 0.5,
    "residual": 0.5,
    "stress": 0.05,
    "repeat": 0.1
@@ -82,7 +78,7 @@
    "linear_ratio": 5.0
   }
  },
- "curve": 0.015800616749994667,
- "parameter": 0.1014192339191533,
- "force": 8.042478439884704e-05
+ "curve": 0.011265231214485638,
+ "parameter": 0.0914608309158238,
+ "force": 8.042484906933822e-05
 }
