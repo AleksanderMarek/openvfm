@@ -1,6 +1,6 @@
 # Log: the measured DC04 tests
 
-Moved from `docs/perf-log.md` on 2026-12-24, text unchanged. "Above" and "below" may mean a section of that file or of another study.
+Moved from `docs/perf-log.md` on 2026-12-24, text unchanged. "Above" and "below" may mean a section of that file, now in [`docs/records`](../../docs/records/README.md), or of another study.
 
 ## Hill48 on ten measured DC04 tests, 2026-12-23
 
