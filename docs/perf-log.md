@@ -2594,3 +2594,5 @@ With noise: the stereo DIC of the demonstrator (28 steps, seeds 1 to 3) and of `
 - With noise, fewer steps change the result by less than 0.5% down to about 14 steps, and incremental fields may even gain.
 - E or G makes the best rule; A alone does not carry over between materials; D is lost in noise.
 
+**Added after the noise runs on `demo`, before those on `hole`.** With independent noise in every image (68e-6 RMS in F between steps), `demo` with 224 steps is worse than with 28: more steps is not always better. There the best number has a median strain increment (median strain at the end over the number of steps) of about ten times that noise. Prediction for `hole` with the same noise, median strain 0.57%: best between 6 and 16 steps with total fields, and all 192 steps worse than 12 by more than 0.5%.
+

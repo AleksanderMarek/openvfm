@@ -851,7 +851,10 @@ fn study<M: Law>(
         };
         let error = fit.params.difference(&all.params, top)?;
         let (mut path, mut residuals) = ("0".to_string(), "0".to_string());
-        if !is_whole {
+        // The split takes most of the time, so the shifted sets of three tests go without.
+        if !is_whole && tests.len() > 1 && label.ends_with('\'') {
+            (path, residuals) = ("-".into(), "-".into());
+        } else if !is_whole {
             (path, residuals) = match identify_full_path(tests, steps, fields, fit.params)? {
                 Some(middle) => (
                     pair(fit.params.difference(&middle, top)?),
