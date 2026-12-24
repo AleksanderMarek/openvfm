@@ -41,6 +41,8 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 
 **Read `docs/data-preparation.md` before you change how measured data become strain.**
 
+**DIC terms and settings follow the iDICs Good Practices Guide**, edition 2: `docs/literature/idics-2025-good-practices-guide.md`. Say "step size" for DIC and "load step" for time; `--smoothing` is a sigma, not a window size.
+
 **Read `docs/conventions.md` before you touch data, equations or results**: units, axes, shear, strain measures, frames, stress and virtual work, residuals, material angle, parameters, assumptions, and where MATLAB differs. `tests/conventions.rs` pins them. Change both together.
 
 ## Data
