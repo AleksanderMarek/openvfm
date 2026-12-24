@@ -4,9 +4,9 @@
 
     ... draw_shapes.py studies/specimens/figures --results FOLDER [--step N]
 
-The first needs no CalculiX. One PNG for each shape: the whole with the main dimensions, the middle
-with the others, the region for DIC with its edges, and the mesh at the smallest radius. `overview.png` has all
-at one scale. A star marks a dimension measured in a figure of the source, a dagger our
+The first needs no CalculiX. One PNG for each shape: the whole with the main dimensions and
+the field of view, the middle with the others, the region for DIC with its edges, and the
+mesh at the smallest radius. `overview.png` has all at one scale. A star marks a dimension measured in a figure of the source, a dagger our
 assumption; the others are printed or published there.
 
 `--results` draws `states.png` instead: strain and kind of stress from the folders
@@ -28,15 +28,16 @@ from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as Drawn
 from mesh import mesh, quality, radius_of
 from outline import Line, Outline, near_edge
-from shapes import OUTLINES, deep_notched
+from shapes import OUTLINES, VIEWS, deep_notched, picture
 from specimen import SHAPES, grid, row_widths, span
 
 BLUE, ORANGE = "#257de0", "#f47230"
+VIOLET = "#7d3cb5"
 INK, GREY, LIGHT, HELD = "#191919", "#666666", "#e2e2e2", "#b9bec6"
 EDGE = 1.3  # mm, the band of studies/specimens/specimen-geometries.md
 plt.rcParams.update({"font.size": 7.5, "font.family": "sans-serif", "text.color": INK})
 
-BASELINE = "deep-notched"
+BASELINE = "deep-notched-tall"
 THICKNESS = 1.5
 
 
@@ -57,7 +58,7 @@ GRIPS = {
 # For the whole and for the middle: (kind, x or y of the line, from, to, text), then notes
 # (x, y, dx, dy, text).
 WHOLE = {
-    BASELINE: ([("h", 30, -22.5, 22.5, "45"), ("v", 27, -37.5, 37.5, "75†")], []),
+    BASELINE: ([("h", 30, -22.5, 22.5, "45"), ("v", 30, -37.5, 37.5, "75†")], []),
     "spline-notch": (
         [
             ("h", 62, -15, 15, "30"),
@@ -68,7 +69,7 @@ WHOLE = {
         [(12.2, 36.2, -12, 0, "R4")],
     ),
     "d-specimen": (
-        [("h", 66, -36.51, 36.51, "73.0"), ("v", 52, -52.07, 52.07, "104.1")],
+        [("h", 66, -36.51, 36.51, "73.0"), ("v", 57, -52.07, 52.07, "104.1")],
         [],
     ),
     "hourglass": ([("h", 27, -20, 20, "40"), ("v", 26, -35, 35, "70*")], []),
@@ -85,9 +86,9 @@ WHOLE = {
     "compliant": (
         [
             ("h", 62, -11.25, 11.25, "22.5"),
-            ("v", 41, -70, 70, "140"),
+            ("v", 47, -70, 70, "140"),
             ("v", -20, 47.71, 70, "22.3"),
-            ("h", -46, -32.85, 32.85, "65.7"),
+            ("h", -54, -32.85, 32.85, "65.7"),
         ],
         [],
     ),
@@ -215,6 +216,9 @@ def draw(ax, name: str) -> None:
     left, right = span(outline, roi)
     style = {"fc": "none", "ec": BLUE, "lw": 1.1, "ls": "--"}
     ax.add_patch(Rectangle((left, -roi / 2), right - left, roi, **style))
+    seen = picture(SHAPES[name], VIEWS[name])
+    style = {"fc": "none", "ec": VIOLET, "lw": 0.9}
+    ax.add_patch(Rectangle((seen.left, seen.bottom), seen.wide, seen.high, **style))
 
 
 def dimension(ax, lines: list, notes: list, size: float) -> None:
@@ -244,11 +248,9 @@ def dimension(ax, lines: list, notes: list, size: float) -> None:
 def points_of(name: str):
     """The grid of `specimen.py`: x, y, pitch, model and which points lie in it."""
     shape, outline = SHAPES[name], outline_of(name)
-    pitch = 0.14 if name == BASELINE else shape.pitch
-    sizes = (1.0, 0.3) if name == BASELINE else (shape.size, shape.size_at_cuts)
-    model = mesh(shape.sheet, *sizes)
+    model = mesh(shape.sheet, shape.size, shape.size_at_cuts)
     left, right = span(outline, shape.roi)
-    x, y, pitch = grid(right - left, shape.roi, pitch)
+    x, y, pitch = grid(right - left, shape.roi, shape.pitch)
     x = x + (left + right) / 2
     inside = Located(model, np.stack([x.ravel(), y.ravel()], 1)).inside.reshape(x.shape)
     return x, y, pitch, model, inside
@@ -350,12 +352,12 @@ def sheet_of(name: str, folder: Path) -> str:
     figure.text(
         0.01,
         0.008,
-        "orange lines: held ends of the model.  grey hatched: grips.  blue dashed: region for DIC.  "
+        "orange lines: held ends of the model.  grey hatched: grips.  blue dashed: region for DIC.  violet: field of view.  "
         "* measured in a figure of the source.  † our assumption.",
         fontsize=7,
         color=GREY,
     )
-    figure.tight_layout(rect=(0, 0.025, 1, 1))
+    figure.tight_layout(rect=(0, 0.025, 1, 1), h_pad=2.5)
     figure.savefig(folder / f"{name}.png")
     plt.close(figure)
     return (
@@ -378,14 +380,14 @@ def overview(names: list[str], folder: Path) -> None:
         for artist in [*ax.patches[before[0] :], *ax.lines[before[1] :]]:
             artist.set_transform(shift)
         ax.text(at + (x1 - x0) / 2, -83, name, ha="center", va="top", fontsize=9)
-        at += x1 - x0 + 14
+        at += x1 - x0 + 18
     ax.plot([0, 20], [-97, -97], color=INK, lw=2, solid_capstyle="butt")
     ax.text(22, -97, "20 mm", va="center")
-    ax.set(xlim=(-4, at - 8), ylim=(-101, 82), aspect="equal")
+    ax.set(xlim=(-6, at - 8), ylim=(-101, 82), aspect="equal")
     ax.axis("off")
     ax.set_title(
         "All shapes at one scale. Orange: held ends of the model; hatched: grips; "
-        "blue dashed: region for DIC",
+        "blue dashed: region for DIC; violet: field of view",
         loc="left",
         fontsize=9,
     )

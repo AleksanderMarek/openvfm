@@ -25,7 +25,18 @@ from outline import (
     rounded,
 )
 from section_force import section_forces
-from shapes import D_CENTRE, OUTLINES, deep_notched
+from shapes import (
+    D_CENTRE,
+    FILLED,
+    KEPT,
+    OUTLINES,
+    REMOVED,
+    VIEWS,
+    deep_notched,
+    picture,
+    region_for,
+    width_of,
+)
 from specimen import SHAPES, edges, grid, row_widths, span
 
 needs_ccx = pytest.mark.skipif(
@@ -233,6 +244,54 @@ def test_every_row_of_the_region_is_a_whole_section(name):
     assert 0.05 < near_edge(outline, x[inside], y[inside], 1.3).mean() < 0.5
 
 
+@pytest.mark.parametrize("name", VIEWS)
+def test_the_picture_holds_the_region_at_both_ends_of_the_test(name):
+    shape, view = OUTLINES[name], VIEWS[name]
+    seen = picture(shape, view)
+    left, right = width_of(shape.sheet, shape.roi)
+    half, subset = shape.roi / 2, 21 / 2 * seen.scale
+    assert seen.left + subset < left and right + subset < seen.left + seen.wide
+    assert seen.bottom + subset < -half
+    assert half + view.stretch + subset < seen.bottom + seen.high
+    assert sorted((seen.wide / seen.scale, seen.high / seen.scale)) == pytest.approx(
+        [2048, 2448]
+    )
+
+
+@pytest.mark.parametrize("name", ["perforated-cross", "compliant", "deep-notched-tall"])
+def test_regions_by_the_rule(name):
+    """Sixteen rows beyond the edge of interest, in 90% of the picture and not less."""
+    shape, view = OUTLINES[name], VIEWS[name]
+    assert (shape.roi, shape.pitch) == region_for(shape.sheet, view)
+    assert np.isclose(
+        shape.roi / 2 - view.edge, (REMOVED + KEPT) * shape.pitch, atol=0.05
+    )
+    seen, (left, right) = picture(shape, view), width_of(shape.sheet, shape.roi)
+    filled = max((right - left) / seen.wide, (shape.roi + view.stretch) / seen.high)
+    assert FILLED - 0.01 < filled <= FILLED + 1e-9
+
+
+def test_regions_which_the_user_kept():
+    kept = {
+        "spline-notch": (30, 0.12),
+        "d-specimen": (100, 0.41),
+        "hourglass": (30, 0.16),
+    }
+    for name, region in kept.items():
+        assert (OUTLINES[name].roi, OUTLINES[name].pitch) == region
+    # That of the hourglass leaves eight rows after eight are removed, too.
+    glass = OUTLINES["hourglass"]
+    assert glass.roi / 2 - VIEWS["hourglass"].edge > (REMOVED + KEPT) * glass.pitch
+
+
+def test_the_tall_deep_notched_specimen_is_the_low_one():
+    """Same sheet, so same mesh. The low one makes `data/yld2000_dn` and stays."""
+    low, tall = SHAPES["deep-notched"], SHAPES["deep-notched-tall"]
+    assert low.sheet == tall.sheet
+    assert (low.roi, low.pull) == (17.6, 1.5)
+    assert (tall.size, tall.size_at_cuts) == (1.0, 0.3)
+
+
 def test_scaled_shapes():
     small, large = OUTLINES["hourglass"], OUTLINES["hourglass-x1.5"]
     assert np.allclose(large.sheet.limits(), 1.5 * small.sheet.limits())
@@ -379,3 +438,35 @@ def test_force_in_a_shape_with_holes(tmp_path):
     height = np.nanmax(y) - np.nanmin(y) + 0.25
     work = np.nansum(read("stress/c22/0.csv") * read("area.csv")) / height
     assert np.isclose(work, reaction[0], rtol=2e-3)
+
+
+def test_noise_takes_the_pixel_size_from_the_grid(tmp_path):
+    folder = tmp_path / "in"
+    x, y = np.meshgrid(np.arange(12) * 0.18, np.arange(10) * 0.18)
+    for path, values in {
+        "X.csv": x,
+        "Y.csv": y,
+        "Ux/0.csv": 0 * x,
+        "Uy/0.csv": 0 * x,
+    }.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        np.savetxt(folder / path, values, delimiter=",")
+    (folder / "FGlob.csv").write_text("1\n")
+    (folder / "model.json").write_text(json.dumps({"pitch": 0.18}))
+
+    def noise(out, *options):
+        script = Path(__file__).parent / "noise.py"
+        command = [
+            sys.executable,
+            script,
+            "--input",
+            folder,
+            "--output",
+            tmp_path / out,
+        ]
+        subprocess.run([*command, "--step", "9", *options], check=True)
+        return np.genfromtxt(tmp_path / out / "Ux/0.csv", delimiter=",")
+
+    grid = noise("a", "--seed", "1", "--mm-per-pixel", "grid")
+    assert np.allclose(grid, noise("b", "--seed", "1", "--mm-per-pixel", "0.02"))
+    assert not np.allclose(grid, noise("c", "--seed", "2", "--mm-per-pixel", "0.02"))
