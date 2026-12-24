@@ -26,7 +26,10 @@ What we learned about turning DIC data into input for the solver. In most cases 
 
 ## Load steps
 
-- The strain path is taken as straight within a step, so too few steps cause errors. On our test specimen 28 steps gave about 0.1% in the flow curve, and 7 steps up to 0.4%.
+- **Too few steps cause errors**, because the strain path is taken as straight within a step. With total fields 14 steps gave 0.24% or less; the uniform field with an anisotropic material can need more than 50.
+- **Check by leaving out every second step**, both halves, always with the last step. If the result changes by more than 0.35% in stress or 0.035 in r, or if there are fewer than 10 steps, do not trust it. Not valid for incremental fields. [Why](lessons/load-steps.md)
+- **Spread the steps over the test**; do not crowd them near yield.
+- **More steps are not always better**: noise which is new in every image adds up along the path.
 - Changes of loading speed show up as jumps of the force. The models have no rate, so this cannot be corrected; report it.
 
 ## Judging the result
