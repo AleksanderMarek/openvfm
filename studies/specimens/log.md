@@ -236,6 +236,54 @@ Question of the user, after the results above: is 30+60 of one shape better than
 
 **Expected, written before these fits.** 30+60 of deep-notched close to its 30+45+60 (stress below 1%, r about 0.1), and better than 30+60 of any other shape in stress, because the bias at tight radii does not depend on the angle. Two different shapes at 45 degrees: worse than deep-notched 30+60, because both see the sheet at one angle, and the bias of the second shape stays; the best of them with the spline notch.
 
+**Answer.** Neither beats deep-notched. The best pair is deep-notched itself at 30+60: 0.60% (0.56 to 0.80) in stress with noise and no rows removed, against 0.98% for the next best, the D at 30+60, whose equibiaxial error is 1.7 to 9%. Its three angles are better still, 0.32% (0.26 to 0.49); with 8 rows removed two and three angles are equal (0.56 and 0.60%).
+
+- **30+60 of another shape has the errors of its 30+45+60**: the bias at tight radii does not depend on the angle. In r the spline notch is as good as deep-notched or better (0.064 and 0.072; 0.033 and 0.083 with rows removed).
+- **Two shapes at 45 degrees**: the best in stress is deep-notched with the hourglass, 1.26% (1.21 to 1.27), r 0.062, but 2.0% in equibiaxial stress. That is about as good as deep-notched 45+90 (1.13%; r 0.126; 0.36%), and twice the stress error of deep-notched 30+60. No start of that pair met the convergence criterion.
+- **Pairs without deep-notched** stay at 1.5 to 2.6% (medians).
+- **Hourglass 30+60 with 8 rows removed and noise** is a false minimum in all three repeats (r off by 4.2): the smallest residual is reached by one start of eight. Without removed rows, 3.2%.
+- Expectations: met, except that the best pair at 45 degrees has the hourglass, not the spline notch.
+- Limits as above: added noise without errors of DIC at edges, three repeats, one material. The perforated cross and `compliant` were not paired at 45 degrees.
+
+Without removed rows:
+
+| Group | Shape | Exact F (not run) | Exact displacements | Noisy, three repeats |
+|---|---|---|---|---|
+| 30+60 | deep-notched-tall |  | 0.54; 0.086; 0.34 | 0.60 (0.56 to 0.80); 0.072 (0.065 to 0.076); 0.60 (0.56 to 0.64) |
+| 30+60 | hourglass |  | 3.50; 0.075; 5.26 | 3.21 (3.15 to 3.28); 0.095 (0.090 to 0.121); 5.30 (5.22 to 5.71) |
+| 30+60 | spline-notch |  | 1.91; 0.037; 1.16 | 1.73 (1.58 to 2.21); 0.064 (0.056 to 0.082); 0.86 (0.63 to 1.73) |
+| 30+60 | d-specimen |  | 1.05; 0.034; 0.50 | 0.98 (0.93 to 1.29); 0.144 (0.112 to 0.162); 2.90 (1.70 to 8.98) |
+| 30+60 | perforated-cross |  | 4.17; 0.137; 0.69 | 4.27 (3.65 to 4.50); 0.132 (0.129 to 0.133); 1.02 (0.44 to 1.27) |
+| 30+60 | compliant |  | 10.43; 2.648; 40.16 ! | 10.02 (9.28 to 10.38); 3.954 (3.506 to 4.070); 39.86 (38.70 to 40.37) ! |
+| 45+90 | deep-notched-tall |  | 0.80; 0.156; 0.10 | 1.13 (0.49 to 1.33); 0.126 (0.121 to 0.163); 0.36 (0.25 to 0.65) |
+| 45+d-specimen:45 | deep-notched-tall |  | 3.46; 0.045; 0.99 | 2.41 (2.25 to 2.46); 0.064 (0.049 to 0.084); 0.36 (0.17 to 0.48) |
+| 45+hourglass:45 | deep-notched-tall |  | 1.25; 0.064; 2.09 ! | 1.26 (1.21 to 1.27); 0.062 (0.053 to 0.067); 1.99 (1.32 to 2.16) ! |
+| 45+spline-notch:45 | deep-notched-tall |  | 3.00; 0.131; 0.34 ! | 2.42 (1.41 to 3.49); 0.062 (0.056 to 0.078); 0.49 (0.41 to 0.84) ! |
+| 45+d-specimen:45 | hourglass |  | 2.08; 0.090; 2.75 | 2.47 (2.46 to 2.64); 0.143 (0.130 to 0.180); 3.78 (3.68 to 3.80) ! |
+| 45+spline-notch:45 | hourglass |  | 1.99; 0.044; 2.55 ! | 1.79 (1.59 to 2.15); 0.067 (0.046 to 0.072); 3.18 (1.66 to 3.83) ! |
+| 45+d-specimen:45 | spline-notch |  | 1.61; 0.051; 0.90 | 1.70 (1.50 to 1.89); 0.130 (0.123 to 0.192); 1.41 (0.99 to 1.92) |
+
+With 8 rows removed (pairs with deep-notched are in the main table):
+
+| Group | Shape | Exact F (not run) | Exact displacements | Noisy, three repeats |
+|---|---|---|---|---|
+| 30+60 | deep-notched-tall |  | 0.44; 0.094; 0.38 | 0.56 (0.49 to 0.67); 0.083 (0.083 to 0.094); 0.63 (0.45 to 0.64) |
+| 30+60 | hourglass |  | 3.46; 0.093; 5.69 | 7.92 (7.80 to 7.97); 4.224 (4.209 to 4.325); 39.84 (39.82 to 39.85) |
+| 30+60 | spline-notch |  | 1.87; 0.035; 1.41 | 1.64 (1.60 to 1.96); 0.033 (0.020 to 0.061); 0.95 (0.79 to 1.77) |
+| 30+60 | d-specimen |  | 1.06; 0.059; 0.44 | 1.18 (1.04 to 1.30); 0.145 (0.102 to 0.192); 4.01 (2.26 to 5.96) ! |
+| 30+60 | perforated-cross |  | 4.55; 0.162; 1.30 | 5.05 (4.48 to 5.05); 0.221 (0.176 to 0.234); 0.86 (0.62 to 0.91) |
+| 30+60 | compliant |  | 9.08; 1.774; 35.80 | 8.11 (8.03 to 8.36); 1.910 (1.824 to 2.222); 35.13 (34.56 to 35.21) |
+| 45+d-specimen:45 | hourglass |  | 2.19; 0.087; 2.78 ! | 2.49 (2.21 to 2.52); 0.130 (0.129 to 0.134); 3.47 (3.25 to 3.63) ! |
+| 45+spline-notch:45 | hourglass |  | 1.79; 0.049; 2.21 | 1.61 (1.43 to 1.77); 0.073 (0.045 to 0.074); 2.12 (1.05 to 2.96) ! |
+| 45+d-specimen:45 | spline-notch |  | 1.46; 0.049; 0.33 | 1.51 (1.43 to 1.66); 0.070 (0.054 to 0.140); 0.65 (0.44 to 1.03) |
+
+88 fits, 30 minutes with 5 at a time on 4 threads each. In `data/shapes/fits_two`, one file each, made like those of `fits.sh`:
+
+```sh
+YLD2000_DN=data/shapes/hourglass_noise1 cargo run --release --example yld2000_fe -- control linear ends=0 45+spline-notch_noise1:45
+python3 studies/specimens/tables.py data/shapes/fits_two --seeds
+```
+
 ## Before the production runs, 2026-12-24: regions and drawings
 
 No production run and no fit was made then. What this section says replaces the regions, seeds, baselines and limits of the issue and of the older section below.
