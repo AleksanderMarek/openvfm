@@ -3,9 +3,10 @@
     python3 studies/specimens/tables.py data/shapes/fits [--seeds]
 
 One row for each shape, kind of data and group. With noise: median over the repeats, and the
-smallest and the largest in brackets; `--seeds` lists the repeats. `converged` and `at best`
-are of 8 starts. A fit without a converged start gives the end with the smallest residual,
-which is not a result; it is marked `!`.
+smallest and the largest in brackets; `--seeds` lists the repeats. Of 8 starts: how many
+converged by the criterion of the solver (no parameter would change by more than 1e-6), and
+how many stop at the same end as the best one, all parameters within 0.5%, converged or not.
+`!` marks a fit where no start converged.
 """
 
 import argparse
@@ -30,7 +31,7 @@ NAME = re.compile(
 @dataclass
 class Fit:
     errors: list[float]  # stress %, r, equibiaxial %, then inside % and outside %
-    best: int
+    same: int
     converged: int
 
 
@@ -45,8 +46,21 @@ def read(path: Path, group: str) -> Fit:
         if line.startswith(f"| {group} |")
     ]
     fit, regions = rows[0], rows[1]
-    best, converged = map(int, re.match(r"(\d+), (\d+) of 8", fit[10]).groups())
-    return Fit([*map(float, fit[2:5]), *map(float, regions[4:6])], best, converged)
+    found = list(map(float, fit[1].split(",")))
+    at_best, converged = map(int, re.match(r"(\d+), (\d+) of 8", fit[10]).groups())
+    # Those not at a converged best are listed below the table, that of the row included if
+    # it did not converge.
+    others = [
+        list(map(float, line.split(": ")[1].split(", SSR")[0].split(",")))
+        for line in path.read_text().splitlines()
+        if line.startswith(f"- {group}: ")
+    ]
+    near = [
+        all(abs(a - b) <= 5e-3 * abs(b) for a, b in zip(other, found))
+        for other in others
+    ]
+    errors = [*map(float, fit[2:5]), *map(float, regions[4:6])]
+    return Fit(errors, at_best + sum(near), converged)
 
 
 def plain(group: str) -> str:
@@ -74,7 +88,7 @@ def main() -> None:
     label = {"exact": "exact F", "linear": "exact displacements", "noisy": "noisy"}
     print(
         "| Group | Data | Rows removed | Shape | Stress, % | r | Equibiaxial, % "
-        "| Stress inside, % | outside, % | At best, converged, of 8 |"
+        "| Stress inside, % | outside, % | Converged; at the same end, of 8 |"
     )
     print("|---|---|---|---|---|---|---|---|---|---|")
 
@@ -96,7 +110,7 @@ def main() -> None:
             elif len(values) > 1:
                 text += f" ({min(values):.{digits}f} to {max(values):.{digits}f})"
             shown.append(text + ("!" if len(values) == 1 else "") * bool(marks[0]))
-        starts = "; ".join(f"{fit.best}, {fit.converged}" for fit in fits)
+        starts = " / ".join(f"{fit.converged}; {fit.same}" for fit in fits)
         cells_ = [group, label[kind], str(ends), shape, *shown, starts]
         print("| " + " | ".join(cells_) + " |")
 
