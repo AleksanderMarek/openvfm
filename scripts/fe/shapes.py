@@ -1,8 +1,8 @@
 """Specimens other than notched sheets, for a machine which pulls along y.
 
 Every dimension has its source here: [P] printed in the source, [C] published
-coordinates, [F] measured by us in a figure of the source, with the error we expect, [A]
-our assumption. `studies/specimens/specimen-shapes.md` has drawings and comments. The
+coordinates, [D] CAD of the authors or the user, [F] measured by us in a figure of the
+source, with the error we expect, [A] our assumption. `studies/specimens/specimen-shapes.md` has drawings and comments. The
 measurements were made on 2026-12-24 in the figures of the open access PDFs, scaled by
 the printed dimensions.
 """
@@ -10,24 +10,6 @@ the printed dimensions.
 import numpy as np
 from mesh import Shape
 from outline import Arc, Line, Loop, Outline, Spline, closed, mirrored, rounded
-
-
-def touching(c1, r1, c2, r2, near) -> np.ndarray:
-    """The point at distances `r1` and `r2` from two centres which is nearer to `near`:
-    the centre of a fillet of radius r between circles, for distances R + r or R - r."""
-    c1, c2 = np.array(c1, float), np.array(c2, float)
-    d = np.hypot(*(c2 - c1))
-    along = (c2 - c1) / d
-    a = (d**2 + r1**2 - r2**2) / (2 * d)
-    h = np.sqrt(r1**2 - a**2) * np.array([-along[1], along[0]])
-    both = c1 + a * along + h, c1 + a * along - h
-    return min(both, key=lambda p: np.hypot(*(p - near)))
-
-
-def on_circle(centre, radius, towards) -> tuple[float, float]:
-    centre = np.array(centre, float)
-    d = np.array(towards, float) - centre
-    return tuple(centre + radius * d / np.hypot(*d))
 
 
 def deep_notched() -> Outline:
@@ -134,6 +116,24 @@ def hourglass() -> Outline:
     return Outline(rounded(right + left), [hole, hole.moved(-1)])
 
 
+def on_circle(centre, radius, towards) -> tuple[float, float]:
+    centre = np.array(centre, float)
+    d = np.array(towards, float) - centre
+    return tuple(centre + radius * d / np.hypot(*d))
+
+
+def touching(c1, r1, c2, r2, near) -> np.ndarray:
+    """The point at distances `r1` and `r2` from two centres which is nearer to `near`:
+    the centre of a fillet of radius r between circles, for distances R + r or R - r."""
+    c1, c2 = np.array(c1, float), np.array(c2, float)
+    d = np.hypot(*(c2 - c1))
+    along = (c2 - c1) / d
+    a = (d**2 + r1**2 - r2**2) / (2 * d)
+    h = np.sqrt(r1**2 - a**2) * np.array([-along[1], along[0]])
+    both = c1 + a * along + h, c1 + a * along - h
+    return min(both, key=lambda p: np.hypot(*(p - near)))
+
+
 def perforated_cross() -> Outline:
     """Macek, Starman, Mole and Halilovic 2020, doi 10.3390/met10040542, Fig. 2.
 
@@ -215,6 +215,56 @@ def perforated_cross() -> Outline:
     return Outline(outer, holes + [hole.moved(-1) for hole in holes])
 
 
+def compliant() -> Outline:
+    """Topology-optimised specimen of Barroqueiro et al. 2020,
+    doi 10.1016/j.ijmecsci.2020.105764, Fig. 11.
+
+    [D] everything: the user's CAD, the shape of the paper at a scale of 0.45 with longer
+    grips. The file is not in this repository; coordinates in issue #54.
+    [A] Held at the ends, 140 mm apart. The pin holes of the CAD, 12 mm wide at (0, 58) and
+    (0, -58) inside the grips, are left out, as in the user's Abaqus model."""
+    quarter = [
+        Arc((31.8303, 3.5674), (26.1, 0)),
+        Line((27.8158, 10.016)),
+        Arc((27, 12.8699), (32.4, 12.8699)),
+        Line((27, 18.5263)),
+        Arc((23.3754, 29.359), (9, 18.5263)),
+        Line((12.6092, 43.6463)),
+        Arc((11.25, 47.7085), (18, 47.7085)),
+        Line((11.25, 70)),
+    ]
+    central = [
+        Arc((4.5452, 4.773), (-0.2277, 0)),
+        Line((4.227, 5.0912)),
+        Arc((2.25, 9.8641), (9, 9.8641)),
+        Line((2.25, 13.9141)),
+        Arc((0, 16.1641), (0, 13.9141)),
+    ]
+    slanted = Loop(
+        (15.3, 4.275),
+        [
+            Line((16.2, 4.275)),
+            Arc((18.2683, 8.7105), (16.2, 6.975)),
+            Line((15.5348, 11.9682)),
+            Arc((13.9483, 14.741), (22.4292, 17.7533)),
+            Line((9.4298, 27.4623)),
+            Arc((9.0474, 28.9118), (17.9107, 30.4747)),
+            Line((7.8753, 35.5593)),
+            Arc((6.089, 35.403), (6.989, 35.403)),
+            Line((6.089, 26.853)),
+            Arc((7.3745, 22.2177), (15.089, 26.853)),
+            Line((11.3145, 15.6603)),
+            Arc((12.6, 11.025), (3.6, 11.025)),
+            Line((12.6, 6.975)),
+            Arc((15.3, 4.275), (15.3, 6.975)),
+        ],
+    )
+    outer = closed(mirrored(*mirrored((32.85, 0), quarter, 0), 1))
+    middle = closed(mirrored(*mirrored((6.5223, 0), central, 0), 1))
+    sides = [slanted, slanted.flipped(0), slanted.moved(-1), slanted.flipped(1)]
+    return Outline(outer, [middle, *sides])
+
+
 # The scaled ones have about the ratio of radius to thickness of the source when cut from
 # our 1.5 mm sheet: 1.2, 1.0 and 0.68 mm there. In plane stress a scaled shape has the
 # strains of the first at a pull scaled too, so it needs no FE run of its own.
@@ -237,6 +287,8 @@ OUTLINES = {
     "d-specimen": _shape(d_specimen(), 100, 5.0, size=1.0, size_at_cuts=0.3),
     "hourglass": _shape(hourglass(), 30, 2.0, size=0.6, size_at_cuts=0.125),
     "perforated-cross": _shape(perforated_cross(), 26, 1.6, size=0.5, size_at_cuts=0.1),
+    # Pull: 20% at 3.0 mm in the user's Abaqus run with linear hardening.
+    "compliant": _shape(compliant(), 76, 3.0, size=0.8, size_at_cuts=0.1125),
 }
 for name, by in {
     "spline-notch": 1.25,

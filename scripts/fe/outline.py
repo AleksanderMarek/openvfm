@@ -65,9 +65,14 @@ class Loop:
     def moved(self, scale: float, x: float = 0.0, y: float = 0.0) -> "Loop":
         """Scaled about the origin, then shifted."""
 
-        def at(p):
-            return (scale * p[0] + x, scale * p[1] + y)
+        return self._mapped(lambda p: (scale * p[0] + x, scale * p[1] + y))
 
+    def flipped(self, axis: int) -> "Loop":
+        """Its mirror image; `axis` is the coordinate which changes its sign."""
+
+        return self._mapped(lambda p: _flip(p, axis))
+
+    def _mapped(self, at) -> "Loop":
         parts = []
         for part in self.parts:
             if isinstance(part, Line):
@@ -77,6 +82,10 @@ class Loop:
             else:
                 parts.append(Spline([at(p) for p in part.points]))
         return Loop(at(self.start), parts)
+
+
+def _flip(p, axis: int) -> tuple[float, float]:
+    return tuple(-v if i == axis else v for i, v in enumerate(p))
 
 
 def _arc(start, end, centre, step):
@@ -173,7 +182,7 @@ def mirrored(start, parts: list, axis: int) -> tuple[tuple[float, float], list]:
     needs a quarter: mirror it twice, then `closed`."""
 
     def flip(p):
-        return tuple(-v if i == axis else v for i, v in enumerate(p))
+        return _flip(p, axis)
 
     back, starts = [], [start]
     for part in parts:

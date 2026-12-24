@@ -24,7 +24,7 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 
 ## Other outlines
 
-`--shape spline-notch`, `d-specimen`, `hourglass` or `perforated-cross`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`studies/specimens/specimen-shapes.md`](../../studies/specimens/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
+`--shape spline-notch`, `d-specimen`, `hourglass`, `perforated-cross` or `compliant`; with `-x1.25`, `-x1.5` and `-x2.2` the first, third and fourth scaled up for our 1.5 mm sheet. [`studies/specimens/specimen-shapes.md`](../../studies/specimens/specimen-shapes.md) has drawings, sources, and what is measured or assumed.
 
 ```sh
 uv run --project scripts/fe scripts/fe/specimen.py --shape hourglass --clamped --output <folder> --exact <folder>
@@ -32,7 +32,7 @@ uv run --project scripts/fe --with matplotlib scripts/fe/draw_shapes.py studies/
 ```
 
 - **A new shape** is a function in `shapes.py`: closed loops of `Line`, `Arc` and `Spline` in mm, the outer one first, then holes. `rounded` makes a polygon with radii at its corners, `mirrored` the other half. State the source of each dimension. The two ends must be straight, along x, the lowest and highest lines.
-- **Elements** have an eighth of the radius at each curve, but at least `--size-at-cuts` and at most `--size`.
+- **Elements** have an eighth of the radius at each curve, but at least `--size-at-cuts` and at most `--size`, and at most a quarter of the length of each part of the outline.
 - **The grid** spans the widest row of the region, so it is not centred on x = 0 for the D. `--width`, `--height`, `--cut` and `--points` do not apply. `scripts/dic` does not know these shapes yet.
 - **Areas** in `area.csv` are those of the parts of cells inside the outline. A cell with its centre outside gives its part to the nearest point. The uniform field then agrees with the reaction within about 0.05%. Sheets with ellipses keep whole cells, so that old data can be made again; `--exact-areas` changes that and removes the 0.14% of the deep-notched specimen.
 - **Whole sections**: virtual work needs every piece of every row, bridges included. `specimen.py` prints how many pieces have no point.

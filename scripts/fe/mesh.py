@@ -89,10 +89,10 @@ def _plate(sheet: Sheet) -> list[tuple[int, int]]:
     return plate
 
 
-def _drawn(outline: Outline) -> list[tuple[int, float]]:
-    """Draws an outline. Tags of its curved parts, each with its smallest radius."""
+def _drawn(outline: Outline) -> list[tuple[int, float, float]]:
+    """Draws an outline. Tags of its parts, each with its smallest radius and length."""
     occ = gmsh.model.occ
-    wires, curved = [], []
+    wires, drawn = [], []
     for loop in outline.loops():
         curves = loop.curves()
         corners = [occ.addPoint(*curve[0], 0) for curve in curves]
@@ -100,15 +100,17 @@ def _drawn(outline: Outline) -> list[tuple[int, float]]:
         for part, curve, a, b in zip(
             loop.parts, curves, corners, [*corners[1:], corners[0]]
         ):
+            length = float(np.hypot(*np.diff(curve, axis=0).T).sum())
             if isinstance(part, Line):
                 tags.append(occ.addLine(a, b))
+                drawn.append((tags[-1], np.inf, length))
                 continue
             between = [occ.addPoint(*p, 0) for p in curve[1:-1]]
             tags.append(occ.addSpline([a, *between, b]))
-            curved.append((tags[-1], radius_of(curve)))
+            drawn.append((tags[-1], radius_of(curve), length))
         wires.append(occ.addCurveLoop(tags))
     occ.addPlaneSurface(wires)
-    return curved
+    return drawn
 
 
 def radius_of(curve: np.ndarray) -> float:
@@ -141,10 +143,12 @@ def _graded_at_cuts(size: float, size_at_cuts: float) -> None:
     field.setAsBackgroundMesh(2)
 
 
-def _graded(curves: list[tuple[int, float]], size: float, smallest: float) -> None:
+def _graded(parts: list[tuple[int, float, float]], size: float, smallest: float):
     field, near = gmsh.model.mesh.field, []
-    for tag, radius in curves:
-        here = min(size, max(smallest, radius / ON_RADIUS))
+    for tag, radius, length in parts:
+        here = min(size, max(smallest, radius / ON_RADIUS), length / ON_PART)
+        if np.isinf(radius) and here == size:
+            continue  # a straight part of enough length
         distance, threshold = field.add("Distance"), field.add("Threshold")
         field.setNumbers(distance, "CurvesList", [tag])
         field.setNumber(distance, "Sampling", 200)
@@ -164,6 +168,7 @@ def _graded(curves: list[tuple[int, float]], size: float, smallest: float) -> No
 
 
 ON_RADIUS = 8  # elements in the length of a radius, where `size_at_cuts` allows
+ON_PART = 4  # and along a part, else short ones between long ones get flat elements
 
 
 def mesh(
@@ -171,7 +176,8 @@ def mesh(
 ) -> Mesh:
     """Quadrilaterals with 8 nodes (or 4 for order 1), their sides following the cuts.
     They have `size_at_cuts` at all cuts of a sheet. In an outline they have an eighth of
-    the radius at each curve, but at least `size_at_cuts` and at most `size`."""
+    the radius at each curve, but at least `size_at_cuts` and at most `size`, and at most a
+    quarter of the length of the part."""
     gmsh.initialize(interruptible=False)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
