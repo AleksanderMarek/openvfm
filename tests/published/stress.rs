@@ -7,13 +7,14 @@ use vfm_rust::constitutive::hardening::{
 };
 use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
 use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
+use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
 use vfm_rust::datasets::{Dataset, Measurements, stress_errors};
 use vfm_rust::fast::{
     Backend, Elasticity, FastModel, HillParams, LinearHardeningParams, LudwikParams, PackedStrain,
-    Parameters, StressHistory, SwiftParams, YieldStresses,
+    Parameters, StressHistory, SwiftParams, YieldStresses, Yld2000Params,
 };
 use vfm_rust::kinematics::log_strain;
-use vfm_rust::{GradientSeries, TimeSeries};
+use vfm_rust::{GradientSeries, Tensor2D, TimeSeries};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
@@ -256,4 +257,111 @@ fn hill48_against_the_scalar_reference_on_full_data() {
         }
     }
     println!("largest: {:?}", worst.borrow());
+}
+
+/// Every 8th row and column of `full_data`, 30 degrees.
+pub fn yld2000_against_the_scalar_reference_on_full_data() {
+    yld2000_on_full_data(8, &[30.0]);
+}
+
+#[test]
+#[ignore = "needs data/full_data, the same on every point and at four angles, minutes"]
+fn yld2000_against_the_scalar_reference_on_every_point() {
+    yld2000_on_full_data(1, &[0.0, 30.0, 45.0, 90.0]);
+}
+
+/// Yld2000-2D with three laws and both exponents, for DC04 of the 2020 paper, of the 2019
+/// paper, and a strongly anisotropic set. The limit for the last, whose yield surface has
+/// sharp corners, is wider because of the strain increments stored as f32: the largest
+/// error on the whole dataset is 1.01e-4 MPa, and 2.3e-5 with f64.
+fn yld2000_on_full_data(stride: usize, angles: &[f64]) {
+    const SETS: [([f64; 8], f64); 3] = [
+        (
+            [1.071, 1.000, 0.774, 0.899, 0.923, 0.880, 0.975, 1.010],
+            5e-5,
+        ),
+        ([1.11, 1.35, 1.21, 1.11, 1.07, 0.96, 1.21, 1.15], 5e-5),
+        ([0.6, 1.4, 0.9, 1.3, 0.7, 1.2, 0.55, 1.45], 2e-4),
+    ];
+    const LINEAR: LinearHardeningParams = LinearHardeningParams {
+        y0: 256.0,
+        h: 855.0,
+    };
+    const SWIFT: SwiftParams = SwiftParams {
+        k: 530.0,
+        epsilon_0: 0.01,
+        n: 0.23,
+    };
+    const LUDWIK: LudwikParams = LudwikParams {
+        y0: 164.0,
+        k: 459.0,
+        n: 0.43,
+    };
+    for (name, increments) in full_data() {
+        let increments = thinned(&increments, stride);
+        for &angle in angles {
+            let packed = PackedStrain::from_increments(&increments)
+                .unwrap()
+                .with_material_angle(angle)
+                .unwrap();
+            for (alphas, limit) in SETS {
+                let linear = || -> Box<dyn Hardening> {
+                    Box::new(LinearHardening {
+                        yield_stress_0: LINEAR.y0,
+                        hardening_modulus: LINEAR.h,
+                    })
+                };
+                let swift = || -> Box<dyn Hardening> {
+                    Box::new(SwiftHardening {
+                        k: SWIFT.k,
+                        epsilon_0: SWIFT.epsilon_0,
+                        n: SWIFT.n,
+                    })
+                };
+                let of = (&packed, &increments);
+                let found = [
+                    yld2000::<_, 6>(LINEAR, linear(), alphas, of),
+                    yld2000::<_, 6>(SWIFT, swift(), alphas, of),
+                    yld2000::<_, 6>(LUDWIK, scalar_ludwik(LUDWIK), alphas, of),
+                    yld2000::<_, 8>(LINEAR, linear(), alphas, of),
+                    yld2000::<_, 8>(SWIFT, swift(), alphas, of),
+                    yld2000::<_, 8>(LUDWIK, scalar_ludwik(LUDWIK), alphas, of),
+                ];
+                for (stress, peeq) in found {
+                    println!("{name} {angle} {alphas:?}: {stress:.1e} MPa, {peeq:.1e}");
+                    assert!(stress < limit && peeq < 1e-8);
+                }
+            }
+        }
+    }
+}
+
+fn yld2000<L: Copy, const A: usize>(
+    hardening: L,
+    law: Box<dyn Hardening>,
+    alphas: [f64; 8],
+    (packed, increments): (&PackedStrain, &TimeSeries),
+) -> (f64, f64)
+where
+    Yld2000Params<L, A>: Parameters,
+{
+    let criterion = Yld2000::new(alphas, A as f64).unwrap();
+    let expected = Yld2000Plasticity::new(E, NU, law, criterion, packed.material_angle())
+        .unwrap()
+        .calc_stress_from_increments(increments);
+    let params = Yld2000Params { hardening, alphas };
+    let (stress, peeq, _) = compare(Elasticity::new(E, NU), params, packed, increments, expected);
+    (stress, peeq)
+}
+
+fn thinned(series: &TimeSeries, stride: usize) -> TimeSeries {
+    let thin = |a: &ndarray::Array2<f64>| a.slice(ndarray::s![..;stride, ..;stride]).to_owned();
+    let steps = series.time_steps.iter();
+    let time_steps: Vec<_> = steps
+        .map(|e| Tensor2D::from_components(thin(&e.c11), thin(&e.c22), thin(&e.c12)))
+        .collect();
+    TimeSeries {
+        shape: time_steps[0].shape(),
+        time_steps,
+    }
 }

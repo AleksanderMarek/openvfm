@@ -138,7 +138,7 @@ The quick run writes its own copy of the page to `data/demonstrator_quick/report
 |---|---|
 | `cargo --version` | 1.89 or newer |
 | `cargo run --release -- --help` | starts with `Identify Y0 and H` |
-| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test published` | all pass; without data, `SKIPPED 27 of 27 checks of published numbers` |
+| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test published` | all pass; without data, `SKIPPED 28 of 28 checks of published numbers` |
 | `"$CCX" -v` | `This is Version 2.23` |
 | `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
 | `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |
@@ -209,6 +209,6 @@ Most tests need no data. They use a small notched specimen made from a formula i
 VFM_REQUIRE_DATA=1 cargo test --release
 ```
 
-`tests/displacement.rs` and `tests/yld2000_fast.rs` have not been moved yet: 12 of their tests fail without `full_data` and `full_data_displacement`.
+`tests/displacement.rs` has not been moved yet: 7 of its tests fail without `full_data` and `full_data_displacement`.
 
 Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).

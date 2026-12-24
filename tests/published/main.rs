@@ -32,6 +32,7 @@ checks! {
     stress::fe_stress_of_exact_linear needs "exact_linear";
     stress::scalar_reference_on_exact_linear needs "exact_linear";
     stress::scalar_reference_on_full_data needs "full_data";
+    stress::yld2000_against_the_scalar_reference_on_full_data needs "full_data";
     stress::hencky_strain_agrees_with_the_stored_one needs "full_data";
     identification::exact_linear_gives_the_true_parameters needs "exact_linear";
     identification::full_data_with_small_strain needs "full_data";
