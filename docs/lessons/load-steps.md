@@ -4,6 +4,8 @@
 
 **The rule**, for uniform and total fields: there are too few steps if there are fewer than 10, or if the result changes by more than 0.35% in stress or 0.035 in r. The change is about the size of the error itself, because the error falls like 1 / N. The true error was at most twice as large. On data not used to make the rule it found all 10 tests which were more than 0.5% off, all of them Hill48 with the uniform field, with 2 false alarms in 81.
 
+**In the program**: `--check-steps` of the command line (off by default) makes the two extra fits and prints the change of the flow curve for each half, with this rule beside it as guidance. It leaves steps out after F has been computed. It covers von Mises only; for Hill48 and Yld2000-2D use `examples/load_steps.rs`. With incremental fields it prints the numbers and says that they do not show that there are enough steps.
+
 **Which steps.** Spread them over the test, as images at a constant rate do. Of 12 steps, 2 to 4 up to a plastic strain of 0.2% are enough. Many steps near yield and few later is the worst choice.
 
 **More steps are not always better.** Noise which is new in every image is integrated along the path. With strong noise (68e-6 in F) its error with total fields was 0.2 to 0.7% with 28 steps and 2.0 to 2.3% with 224. A second specimen seemed to prefer many steps, but only because its smoothing error has the opposite sign. No upper limit follows from this. A warning by the rule can therefore also mean many noisy steps.

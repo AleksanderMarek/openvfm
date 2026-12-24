@@ -198,6 +198,20 @@ The first number of each heading is for Hill48, the second for `demo`. For compa
 - `hill45` with incremental fields: with 8 early steps some starts led to parameters where the stress update does not converge. Such starts are left out.
 - Runs on a Ryzen 9 7950X shared with other work, at most 6 threads. No timings were taken; the rule costs two more fits with half the steps, from the parameters found.
 
+### The check of the command line
+
+2026-12-24. `--check-steps` against `load_steps thin` followed by the command line on the thinned folder, `--hardening ludwik`, large deformation. The half fits start from the fit of all steps; the range compared ends at the 99th percentile of the plastic strain at that fit, not at the truth, which real data do not have.
+
+| Data | Fields | Change, even / odd (25 / 26 of 50 steps), % | Against `thin` |
+|---|---|---|---|
+| `fe_ludwik_exact` | uniform | 0.017 / 0.010 | K within 0.001 MPa |
+| `fe_ludwik_exact` | total | 0.006 / 0.010 | K within 0.001 MPa |
+| `fe_ludwik_exact` | incremental | 0.033 / 0.097 | same digits |
+| `fe_ludwik` | uniform | 0.098 / 0.048 | same digits |
+| `fe_ludwik`, `--formulation small` | uniform | 0.090 / 0.086 | K within 0.001 MPa |
+
+**With `--modes N` the two differ**: `thin` copies displacements, so the filter in time sees half of the steps, while `--check-steps` filters all of them and leaves steps out afterwards. On `fe_ludwik` with `--modes 6`, `thin` then the command line gives K = 490.4 / 473.5 for even / odd, the check 487.5 / 461.0 (changes 0.059 / 0.516%, the second above the guidance). The check is meant to hold smoothing and filter fixed and vary the path alone.
+
 ### Commands
 
 ```sh

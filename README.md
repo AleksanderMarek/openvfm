@@ -154,6 +154,7 @@ The commands below expect the datasets in `data/` (see above).
 cargo run --release -- exact_linear                             # exact FE strain, uniform field
 cargo run --release -- full_data_displacement --fields total    # DIC displacements, sensitivity-based fields
 cargo run --release -- fe_ludwik_exact --hardening ludwik       # Y0, K and n instead of Y0 and H
+cargo run --release -- fe_ludwik_exact --check-steps            # are there enough load steps?
 cargo run --release -- --help                                   # all options and datasets
 ```
 
@@ -174,6 +175,8 @@ poisson_ratio = 0.3
 A folder with prepared strain works too (`--help` has the layout), and `--write DIR` stores F, strain, stress and the virtual work of every load step as CSV files.
 
 With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/lessons/flow-curve.md`](docs/lessons/flow-curve.md)).
+
+`--check-steps` tells whether a test has enough load steps: it fits again with every second step left out and reports how far the flow curve moves (see [`docs/lessons/load-steps.md`](docs/lessons/load-steps.md)).
 
 Full-field maps, as one HTML page in `target/view/`:
 
