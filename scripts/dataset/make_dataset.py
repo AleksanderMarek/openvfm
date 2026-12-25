@@ -14,7 +14,7 @@ import argparse
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +32,9 @@ MODELS = {
 # Rows at each loaded end which are measured but not identified from: as many as the strain
 # fit reaches, 3 x 2.65 points, so that the strain of all others has data on both sides.
 OUTSIDE = 8
+# Significant digits in the CSV files. Fits with 7 agree with those of all 17, and the
+# dataset is less than half as large; with 6, fits of exact data begin to change.
+DIGITS = 7
 TESTS = {
     "von_mises": "von_mises/noisy",
     "yld2000_30": "yld2000/30",
@@ -61,7 +64,7 @@ def git(*arguments: str) -> str:
 
 
 def make_noisy(name: str, work: Path, output: Path) -> None:
-    """Images, DIC, then F, strain and areas from Ux and Uy."""
+    """Images, DIC, then F and areas from Ux and Uy."""
     run(
         work / f"logs/{name}_images.log",
         sys.executable,
@@ -89,10 +92,20 @@ def make_noisy(name: str, work: Path, output: Path) -> None:
         *("--method", "linear", "--smoothing", 2.65, "--modes", "all"),
         *("--write", prepared),
     )
-    # Its stress/ is that of a von Mises fit, so it stays behind.
+    # Its strain/ follows from F, and its stress/ is that of a von Mises fit: both stay behind.
     shutil.copy(prepared / "area.csv", folder)
-    for item in ("F", "strain"):
-        shutil.copytree(prepared / item, folder / item)
+    shutil.copytree(prepared / "F", folder / "F")
+
+
+def shorten(file: Path) -> None:
+    """Round all values to DIGITS significant digits. Empty cells stay empty."""
+
+    def cell(text: str) -> str:
+        text = text.strip()
+        return text if text in ("", "nan") else f"{float(text):.{DIGITS}g}"
+
+    lines = file.read_text().splitlines()
+    file.write_text("".join(",".join(map(cell, li.split(","))) + "\n" for li in lines))
 
 
 def trim(folder: Path) -> str:
@@ -147,7 +160,7 @@ def main() -> None:
     with ThreadPoolExecutor(len(TESTS)) as pool:
         list(pool.map(lambda name: make_noisy(name, work, output), TESTS))
 
-    # Last, so that the strain above came from the settings which are written there.
+    # After the DIC, so that F above came from the settings which are written there.
     for part, what in (
         ("exact", "exact fields of the FE model"),
         ("noisy", "stereo DIC of simulated images with noise"),
@@ -166,6 +179,8 @@ def main() -> None:
             f"material_angle = {90 - pull}   # degrees from x to the rolling direction, "
             f"positive towards y\n{trim(output / f'yld2000/{pull}')}"
         )
+    with ProcessPoolExecutor() as pool:
+        list(pool.map(shorten, sorted(output.rglob("*.csv")), chunksize=20))
     print(output)
 
 

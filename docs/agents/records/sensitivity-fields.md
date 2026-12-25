@@ -136,3 +136,16 @@ Time of the 6 default starts on a 32-thread machine, one run: 71 s with 3.1, 22 
 Rows beyond the region hardly matter; the whole notch halves the error of r at 0 degrees.
 
 **Before**: a first version (commit 404ebe6, the low region of 17.5 mm which cuts the notches, seeds 2, 3, 5) gave r 1.791, 1.346, 2.038 with 66 to 89 evaluations and 3.70 / 3.71 s for one start. Its von Mises test was another specimen. Remade from the dataset alone on the same computer, all its fields were identical.
+
+**Digits**: copies with 9, 7 and 6 significant digits, fits from F and from displacements. Yld2000-2D: same printed stresses and r-values with all. Von Mises: 9 digits identical, 7 at most 0.003 MPa in K, 6 up to 0.09 MPa in K (exact F, uniform). The dataset has 7, and no `strain/` in noisy tests.
+
+**Noise** of `von_mises/noisy` against exact displacements at the same points, both through the linear fit (sigma 2.65 points = 24 pixels = 0.48 mm), RMS in 1e-6 over 50 steps:
+
+| Component | Interior | Within 8 points of notches and sides | Interior, change between steps |
+|---|---|---|---|
+| F11 | 47 | 96 | 45 |
+| F22 | 50 | 69 | 46 |
+| F12 | 47 | 72 | 44 |
+| F21 | 49 | 94 | 46 |
+
+Displacement of one point, from differences of neighbours: 0.0082 (Ux) and 0.0086 (Uy) pixels, of which 0.005 new in every image. Median change of F22 per step 1150e-6. The 26e-6 of [load-steps.md](load-steps.md) is of the demonstrator, not of this dataset.

@@ -16,7 +16,7 @@ All tests come from finite element models in CalculiX. For the noisy data, we dr
 
 ## Files of a test
 
-Each CSV file is a grid of points, and an empty cell or `nan` is a point outside the specimen. The files `0.csv`, `1.csv`, ... are the load steps. The undeformed state is not included.
+Values are rounded to 7 significant digits. Each CSV file is a grid of points, and an empty cell or `nan` is a point outside the specimen. The files `0.csv`, `1.csv`, ... are the load steps. The undeformed state is not included.
 
 | File | Quantity | Unit |
 |---|---|---|
@@ -24,7 +24,7 @@ Each CSV file is a grid of points, and an empty cell or `nan` is a point outside
 | `area.csv` | volume of material at each point: its area times the thickness of 1.5 mm | mm³ |
 | `FGlob.csv` | force, one line for each load step | N |
 | `F/c11`, `c12`, `c21`, `c22` | deformation gradient | |
-| `strain/c11`, `c22`, `c12` | logarithmic strain in the axes x and y; `c12` is the tensor shear strain, half the engineering shear strain | |
+| `strain/c11`, `c22`, `c12` | exact logarithmic strain in the axes x and y, only in `von_mises/exact`; `c12` is the tensor shear strain, half the engineering shear strain | |
 | `stress/` | exact stress, only in `von_mises/exact` | MPa |
 | `Ux/`, `Uy/` | displacements | mm |
 
@@ -32,7 +32,9 @@ All tests use the same specimen: a sheet 45 mm wide, with a round notch of radiu
 
 **The noisy tests were measured on a larger area than an identification should use.** The strain at a point is calculated from the displacements around it, so it is less accurate at the border of the measured area. The key `trim` in `dataset.toml` therefore leaves out 8 rows of points at each loaded end. The remaining area is 27.9 mm high and contains the whole notch, and its strain has data on both sides of the cut. The program does this by itself. If you use other software, please leave out these rows.
 
-In the noisy folders, F was calculated once from `Ux` and `Uy`. A plane was fitted to the displacements around each point, with Gaussian weights of standard deviation 2.65 points. No correction for bending was made. The displacements are in axes which tilt with the sheet.
+In the noisy folders, F was calculated once from `Ux` and `Uy`. A plane was fitted to the displacements around each point, with Gaussian weights of standard deviation 2.65 points. No correction for bending was made. The logarithmic strain follows from F as ½ ln(F Fᵀ), with the matrix logarithm. The displacements are in axes which tilt with the sheet.
+
+For `von_mises/noisy`, we compared the result with the FE model. The displacement of a point has a random error of about 0.008 pixels, or 0.16 µm. After the plane fit, F has an RMS error of about 50 microstrain inside the specimen, and of 70 to 100 microstrain near the notches and side edges.
 
 The settings in each folder make the program start from F. The option `--from displacements` starts from `Ux` and `Uy` instead.
 
@@ -87,7 +89,7 @@ scripts/fe/specimen.py --shape deep-notched-tall --clamped --exact-areas \
 SHAPE=deep-notched-tall PULLS="30 45 60" MATERIAL=yld2000 scripts/fe/hill_dn.sh OUTPUT WORK
 ```
 
-You can draw the images again without CalculiX. The command is at the top of `settings.toml`.
+You can draw the images again without CalculiX. The command is at the top of `settings.toml`. On the computer which made the dataset, this gave identical displacements; round them to 7 significant digits before you compare.
 
 ## Licence
 
