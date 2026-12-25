@@ -23,11 +23,12 @@ GITHUB = "https://github.com/AleksanderMarek/vfm_rust"
 # Internal files, relative to docs/.
 LEFT_OUT = ("agents/", "handoff.md", "OPTIMIZATION_DESIGN.md", "perf-log.md")
 # Pages of the site which are elsewhere in the repository.
-FROM_OUTSIDE = {"index.md": "python/README.md"}
+FROM_OUTSIDE = {"index.md": "python/README.md", "glossary.md": "GLOSSARY.md"}
 # The navigation starts with these, then other pages at the top of docs/, then folders.
 FIRST = [
     {"Tutorial": "index.md"},
     {"Python API": "api.md"},
+    {"Glossary": "glossary.md"},
     "conventions.md",
     "data-preparation.md",
     "demonstrator.md",

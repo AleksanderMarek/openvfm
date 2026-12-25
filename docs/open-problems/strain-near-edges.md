@@ -8,9 +8,9 @@ The size of the error depends on the shape of the specimen. In the demonstrator,
 
 ## What we understand
 
-To calculate the strain at a point, we fit a plane to the displacements of the points around it. The slope of the plane gives the displacement gradient, and the gradient gives the strain. Two things go wrong near an edge:
+To calculate the strain at a point, we fit a plane to the displacements of the points around it. We call this the linear strain fit, and it is the default. The slope of the plane gives the displacement gradient, and the gradient gives the strain. Two things go wrong near an edge:
 
-- **The strain changes quickly there**, most of all at a tight notch. A plane assumes that the strain is uniform inside the fitting window, so the fit smooths out the peak.
+- **The strain changes quickly there**, most of all at a tight notch. A plane assumes that the strain is uniform inside the strain window, the group of points used for the fit, so the fit smooths out the peak.
 - **Part of the window lies outside the specimen.** Inside the specimen, the errors on opposite sides of a point cancel. At an edge there are points on one side only, and the errors remain.
 
 A smaller window reduces both errors but lets more noise through, and noise also changes the material parameters. The best window therefore depends on the specimen and on the noise.
@@ -23,11 +23,11 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 
 ## What we tried
 
-- **A quadratic fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the plane fit with SBVFs: 1.81% against 1.78%. The difference is smaller than the scatter between noise patterns. ([record](../agents/records/free-edges.md))
+- **A quadratic strain fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the linear strain fit with SBVFs. On the first specimen, with noise which was new in every image, it was clearly worse: 0.85% against 0.15%. The user decided to keep the linear strain fit as the default. ([record](../agents/records/linear-or-quadratic.md))
 - **A smaller window** halved the error on the demonstrator, and more than doubled it on the specimen with tight notches and noise. ([record](../agents/records/free-edges.md#other-candidates))
 - **A cubic fit in a wide window** amplified the noise too much at tight notches. ([record](../agents/records/free-edges.md#other-candidates))
 - **Removing the points next to all free edges** made the flow curve worse than any smoothing method did, because these points carry part of the load. (issue 37)
-- **Removing rows at the two loaded ends** helps the quadratic fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. ([record](../agents/records/edges-by-kind.md))
+- **Removing rows at the two loaded ends** helps the quadratic strain fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. ([record](../agents/records/edges-by-kind.md))
 - **A finer DIC grid near the edges** gave no gain. (issue 37)
 - **Smoothing in time** helped on the first specimen and made incremental SBVFs much worse on the second. ([lesson](../lessons/smoothing-in-time.md))
 
@@ -39,7 +39,7 @@ The user set this limit on 2026-12-25: we accept the present accuracy, and choos
 
 | Issue | What it adds | State |
 |---|---|---|
-| [#57](https://github.com/AleksanderMarek/vfm_rust/issues/57) | Whether the quadratic fit becomes the default | open, waits for the user |
+| [#57](https://github.com/AleksanderMarek/vfm_rust/issues/57) | The decision to keep the linear strain fit as the default | closed |
 | [#60](https://github.com/AleksanderMarek/vfm_rust/issues/60) | A tool which chooses the fit from a simulation of the user's own test | open |
 | [#61](https://github.com/AleksanderMarek/vfm_rust/issues/61) | Repair of the fit across narrow slots | open |
 | [#27](https://github.com/AleksanderMarek/vfm_rust/issues/27) | How to choose smoothing before a test is analysed | open |

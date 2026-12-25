@@ -53,10 +53,10 @@ The reader must understand each sentence on the first reading. The usual fault o
 | sensitivity-based virtual fields (SBVFs) at first use, then SBVFs | sensitivity fields, total fields |
 | total SBVFs, incremental SBVFs, only where the two are compared. SBVFs alone means total, the default | total, incremental |
 | the uniform virtual field | uniform |
-| plane fit of displacements, quadratic fit of displacements | the plane, planes, quadratics |
+| linear strain fit, quadratic strain fit near edges; at first use, say that they fit a plane or a curved surface to the displacements | the plane, planes, quadratics |
 | exact displacements from the FE model | exact |
 
-Further terms: `GLOSSARY.md` if it exists, and `docs/conventions.md`.
+`GLOSSARY.md` has the definitions and decides about terms. Add a missing term there, in words which a new reader understands. Further conventions: `docs/conventions.md`.
 
 ## Open problem pages
 
@@ -78,9 +78,9 @@ Dense:
 
 Good:
 
-> Near a free edge, a plane fit of displacements cannot follow the strain gradient. We therefore tried a quadratic fit there. Without noise this worked well: on the demonstrator, the error of the flow curve fell from 1.62% to 0.20% with the uniform virtual field.
+> The linear strain fit fits a plane to the displacements around each point. Near a free edge, the plane cannot follow the change of the strain. We therefore tried a quadratic strain fit there, which uses a curved surface. Without noise this worked well: on the demonstrator, the error of the flow curve fell from 1.62% to 0.20% with the uniform virtual field.
 >
-> We then tested the quadratic fit on a second specimen, with tight notches and realistic noise. Before the test, we had decided that the quadratic fit must not be worse than the plane fit. With SBVFs it was slightly worse: 1.81% against 1.78%. The plane fit therefore stayed the default.
+> We then tested the quadratic strain fit on a second specimen, with tight notches and realistic noise. Before the test, we had decided that the quadratic fit must not be worse than the linear one. With SBVFs it was slightly worse: 1.81% against 1.78%. The linear strain fit therefore stayed the default.
 
 ## Check
 
