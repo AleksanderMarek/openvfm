@@ -38,6 +38,7 @@ The reader must understand each sentence on the first reading. The usual fault o
 
 - **Ground each term before a sentence depends on it.** The reader knows it, or an earlier sentence explained it.
 - **One idea in each sentence**, usually below 25 words, below 20 in instructions. Keep the "because", "so" and "but" which connect ideas when you split a sentence.
+- **Name every step of a method**, in order, with what goes in and what comes out. "A Gaussian average gave a wrong H" hides that the average smooths displacements and that finite differences then give the strain. Check the steps in the code.
 - **Complete sentences**, also in lists and tables of text. A list is for parallel items; an argument is written in paragraphs.
 - **Name the subject.** Repeat the noun where "it", "this", "they" or "one" could mean two things.
 - **Common words**, and one word for one meaning in the whole page. At most three nouns in a row: "the width of the fitting window".

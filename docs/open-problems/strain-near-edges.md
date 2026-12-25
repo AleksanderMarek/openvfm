@@ -8,7 +8,7 @@ The size of the error depends on the shape of the specimen. In the demonstrator,
 
 ## What we understand
 
-To calculate the strain at a point, we fit a plane to the displacements of the points around it. Two things go wrong near an edge:
+To calculate the strain at a point, we fit a plane to the displacements of the points around it. The slope of the plane gives the displacement gradient, and the gradient gives the strain. Two things go wrong near an edge:
 
 - **The strain changes quickly there**, most of all at a tight notch. A plane assumes that the strain is uniform inside the fitting window, so the fit smooths out the peak.
 - **Part of the window lies outside the specimen.** Inside the specimen, the errors on opposite sides of a point cancel. At an edge there are points on one side only, and the errors remain.

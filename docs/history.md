@@ -33,9 +33,11 @@ The 2020 reports used 205000 for the image dataset. The DIC data could not tell 
 
 DIC measures displacements, but the solver needs strain, which is the gradient of the displacements. Measured displacements contain noise, and a gradient amplifies noise. The displacements must therefore be smoothed. The choice of the smoothing method turned out to be the most difficult part of the project.
 
-We started with the method of the original MATLAB code, a Gaussian average. It gave a hardening modulus H of about 1500 MPa, although the true value was 1600 MPa and the displacements had no noise. The error came from the edges of the specimen. Near an edge, the averaging window contains points on one side only, and the average then underestimates the gradient.
+We started with the method of the original MATLAB code, which has two steps. First, it smooths the displacements with a Gaussian average: each displacement is replaced by a weighted average of its neighbours. Then it calculates the gradient of the smoothed displacements with central finite differences, or with one-sided differences at the edges of the specimen.
 
-We replaced the average with a plane fit of displacements: around each point, we fit a plane to the displacements of its neighbours, and the slope of the plane gives the gradient. A plane fit remains correct near an edge as long as the strain is nearly uniform there. H came within about 10 MPa of the true value, and the plane fit became the default. ([record](records/smoothing-and-local-fits.md))
+This method gave a hardening modulus H of about 1500 MPa, although the true value was 1600 MPa and the displacements had no noise. The error came from the smoothing step, near the edges. There, the averaging window contains points on one side only. The average then represents the displacement at a point further inside the specimen, not at the point itself. The differences between such averages are too small, so the gradient is underestimated.
+
+We replaced both steps with a single one, a plane fit of displacements. Around each point, we fit a plane to the displacements of its neighbours, again with Gaussian weights. The slope of the plane is the gradient, so finite differences are no longer needed. A plane fit remains correct near an edge as long as the strain is nearly uniform there. H came within about 10 MPa of the true value, and the plane fit became the default. ([record](records/smoothing-and-local-fits.md))
 
 A second specimen then showed the limit of the plane fit. This specimen has tight notches, and the strain changes quickly near them. A plane cannot follow such a change. The identified yield stress was 3% too low, even without noise. ([record](records/calculix-second-specimen.md))
 
