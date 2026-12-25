@@ -3,10 +3,11 @@
     uv run --project scripts/dic scripts/dataset/make_dataset.py \\
         --fe <folder> --work <new folder> --output <new folder>
 
-`--fe` holds `von_mises/` and `yld2000_30/`, `_45/`, `_60/`, each with the `work/` of
-`scripts/fe/specimen.py --work`, and for von Mises also its `--output` as `displacements/`
-and its `--exact` as `exact/`. `dataset.md` has the commands which made them. `--work` keeps
-images and logs, about 10 GB. Commit first: the commit goes into the README of the dataset.
+`--fe` holds the FE models: `von_mises/` with `work/`, `displacements/` and `exact/`, the
+folders which `scripts/fe/specimen.py` writes for `--work`, `--output` and `--exact`; and
+`yld2000/work/<pull>/` of `scripts/fe/hill_dn.sh`. `dataset.md` has the commands. `--work`
+keeps images and logs, about 10 GB. Commit first: the commit goes into the README of the
+dataset.
 """
 
 import argparse
@@ -21,6 +22,16 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SOLVER = ROOT / "target/release/vfm_rust"
+# Working folder of CalculiX, in the folder of --fe.
+MODELS = {
+    "von_mises": "von_mises/work",
+    "yld2000_30": "yld2000/work/30",
+    "yld2000_45": "yld2000/work/45",
+    "yld2000_60": "yld2000/work/60",
+}
+# Rows at each loaded end which are measured but not identified from: as many as the strain
+# fit reaches, 3 x 2.65 points, so that the strain of all others has data on both sides.
+OUTSIDE = 8
 TESTS = {
     "von_mises": "von_mises/noisy",
     "yld2000_30": "yld2000/30",
@@ -84,6 +95,12 @@ def make_noisy(name: str, work: Path, output: Path) -> None:
         shutil.copytree(prepared / item, folder / item)
 
 
+def trim(folder: Path) -> str:
+    rows, columns = np.genfromtxt(folder / "X.csv", delimiter=",").shape
+    kept = f"{OUTSIDE}:{rows - OUTSIDE},0:{columns}"
+    return f'trim = "{kept}"   # rows, columns: without {OUTSIDE} rows at each loaded end\n'
+
+
 def copy_exact(source: Path, folder: Path) -> None:
     folder.mkdir(parents=True)
     exact, moved = source / "exact", source / "displacements"
@@ -123,7 +140,7 @@ def main() -> None:
             work / f"logs/{name}_model.log",
             sys.executable,
             ROOT / "scripts/dic/fe_model.py",
-            fe / name / "work",
+            fe / MODELS[name],
             output / f"fe_models/{name}.npz",
         )
     copy_exact(fe / "von_mises", output / "von_mises/exact")
@@ -136,7 +153,8 @@ def main() -> None:
         ("noisy", "stereo DIC of simulated images with noise"),
     ):
         (output / "von_mises" / part / "dataset.toml").write_text(
-            f'description = "von Mises, two notches: {what}"\n{SOURCE}{MATERIAL}{TRUTH}'
+            f'description = "von Mises, deep notches: {what}"\n{SOURCE}{MATERIAL}{TRUTH}'
+            + (trim(output / "von_mises/noisy") if part == "noisy" else "")
         )
     (output / "yld2000/dataset.toml").write_text(
         f"# For the three tests in this folder.\n{MATERIAL}"
@@ -146,7 +164,7 @@ def main() -> None:
             f'description = "Yld2000-2D, pulled at {pull} degrees to the rolling '
             f'direction: stereo DIC of simulated images with noise"\n{SOURCE}'
             f"material_angle = {90 - pull}   # degrees from x to the rolling direction, "
-            "positive towards y\n"
+            f"positive towards y\n{trim(output / f'yld2000/{pull}')}"
         )
     print(output)
 

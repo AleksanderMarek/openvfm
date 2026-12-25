@@ -28,6 +28,10 @@ Each CSV file is a grid of points, and an empty cell or `nan` is a point outside
 | `stress/` | exact stress, only in `von_mises/exact` | MPa |
 | `Ux/`, `Uy/` | displacements | mm |
 
+All tests use the same specimen: a sheet 45 mm wide, with a round notch of radius 11 mm at each side.
+
+**The noisy tests were measured on a larger area than an identification should use.** The strain at a point is calculated from the displacements around it, so it is less accurate at the border of the measured area. The key `trim` in `dataset.toml` therefore leaves out 8 rows of points at each loaded end. The remaining area is 27.9 mm high and contains the whole notch, and its strain has data on both sides of the cut. The program does this by itself. If you use other software, please leave out these rows.
+
 In the noisy folders, F was calculated once from `Ux` and `Uy`. A plane was fitted to the displacements around each point, with Gaussian weights of standard deviation 2.65 points. No correction for bending was made. The displacements are in axes which tilt with the sheet.
 
 The settings in each folder make the program start from F. The option `--from displacements` starts from `Ux` and `Uy` instead.
@@ -39,7 +43,7 @@ Each test has its own speckle pattern, calibration and camera noise, as separate
 | `von_mises/noisy` | 1 |
 | `yld2000/30` | 2 |
 | `yld2000/45` | 3 |
-| `yld2000/60` | 5 |
+| `yld2000/60` | 4 |
 
 ## True parameters
 
@@ -71,10 +75,9 @@ cargo run --release -- <dataset>/von_mises/noisy --hardening ludwik --fields tot
 The commit of the program is `COMMIT`, with the tag `dataset-v1.0`. The script `scripts/dataset/make_dataset.py` made all folders. The FE models came from CalculiX 2.23 with these commands:
 
 ```sh
-scripts/fe/specimen.py --hardening ludwik --e 200000 --nu 0.3 --y0 174 --k 504 --n 0.51 \
-    --width 24 --height 36 --thickness 1.5 --roi 18 --pull 0.8 --cut=-12,2.5,5.5,7 \
-    --cut=12,-2.5,4.5,6 --steps 28 --ramp 1.5 --substeps 4 --size 0.85 --size-at-cuts 0.45
-PULLS="30 45 60" MATERIAL=yld2000 scripts/fe/hill_dn.sh OUTPUT WORK
+scripts/fe/specimen.py --shape deep-notched-tall --clamped --exact-areas \
+    --hardening ludwik --e 200000 --nu 0.3 --y0 174 --k 504 --n 0.51 --ramp 1.5 --steps 50
+SHAPE=deep-notched-tall PULLS="30 45 60" MATERIAL=yld2000 scripts/fe/hill_dn.sh OUTPUT WORK
 ```
 
 You can draw the images again without CalculiX. The command is at the top of `settings.toml`.

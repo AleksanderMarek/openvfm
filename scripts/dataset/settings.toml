@@ -9,6 +9,11 @@
 # pixels. scripts/dic/images_example.toml explains the names.
 
 [images]
+roi = 30.87                 # height which is measured: 169 rows of points. The identification
+                            # leaves out 8 at each end (trim in dataset.toml), which
+                            # leaves 27.9 mm with the whole notch
+step = 9                    # pixels between points
+margin = 150                # pixels of image around the region, more than it moves
 shift = 0.1                 # motion of the sheet towards the cameras at the last step
 tilt = [0.2, 0.3]           # about x and y at the last step, degrees
 poses = 24                  # of the calibration plate
@@ -26,34 +31,26 @@ seed = 1
 [dic]
 calibration = "target"
 subset = 21                 # pixels
+max_displacement = 150      # pixels, more than any point moves
 threads = 1                 # on several, the last digits change from run to run
 
-# Each test has a pattern, a calibration and noise of its own. With seed 4, DIC finds no
-# match for its first subset in the test at 60 degrees.
+# Each test has a pattern, a calibration and noise of its own.
 [tests.von_mises]
 model = "fe_models/von_mises.npz"
-roi = 18.0
-margin = 60
 pattern_seed = 1
 noise_seed = 1
 
 [tests.yld2000_30]
 model = "fe_models/yld2000_30.npz"
-roi = 17.6
-margin = 100
 pattern_seed = 2
 noise_seed = 2
 
 [tests.yld2000_45]
 model = "fe_models/yld2000_45.npz"
-roi = 17.6
-margin = 100
 pattern_seed = 3
 noise_seed = 3
 
 [tests.yld2000_60]
 model = "fe_models/yld2000_60.npz"
-roi = 17.6
-margin = 100
-pattern_seed = 5
-noise_seed = 5
+pattern_seed = 4
+noise_seed = 4
