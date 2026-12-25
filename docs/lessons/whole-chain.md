@@ -47,6 +47,6 @@ The table shows the largest error of the flow curve. The two columns are two cho
 
 - This is one specimen with wide notches and one hardening law. With tighter notches the strain fit makes a larger error, see [Choosing the strain fit](strain-fit.md).
 - Three noise patterns are few.
-- The demonstrator meets 11 of its 12 limits with ideal images and 8 of 12 with realistic ones. In the first run it met 21 of 24 and 16 of 24. The user removed the limits for flow curves from displacements and DIC after the results were known, and two of the three limits missed with ideal images were among them. So the higher share is not an improvement. The other limits were set before the first run and have not changed.
+- The demonstrator meets 11 of its 12 limits with ideal images and 8 of 12 with realistic ones. In the first run it met 21 of 24 and 16 of 24. The author removed the limits for flow curves from displacements and DIC after the results were known, and two of the three limits missed with ideal images were among them. So the higher share is not an improvement. The other limits were set before the first run and have not changed.
 
 **Records**: [demonstrator](../agents/records/demonstrator.md), [realistic images](../agents/records/realistic-images.md#the-demonstrator-with-realistic-images)

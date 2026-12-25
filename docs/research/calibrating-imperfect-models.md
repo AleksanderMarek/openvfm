@@ -1,4 +1,4 @@
-> Background for the epic on material identifiability, given by the user on 2026-12-23. Written by Claude from a conversation with the user, and kept as received. The epic lists the points to check before relying on it.
+> Background for the epic on material identifiability, given by the author on 2026-12-23. Written by Claude from a conversation with the author, and kept as received. The epic lists the points to check before relying on it.
 
 # Calibrating imperfect constitutive models on heterogeneous tests
 

@@ -23,7 +23,7 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 
 ## What we tried
 
-- **A quadratic strain fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the linear strain fit with SBVFs. On the first specimen, with noise which was new in every image, it was clearly worse: 0.85% against 0.15%. The user decided to keep the linear strain fit as the default. ([record](../agents/records/linear-or-quadratic.md))
+- **A quadratic strain fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the linear strain fit with SBVFs. On the first specimen, with noise which was new in every image, it was clearly worse: 0.85% against 0.15%. The author decided to keep the linear strain fit as the default. ([record](../agents/records/linear-or-quadratic.md))
 - **A smaller window** halved the error on the demonstrator, and more than doubled it on the specimen with tight notches and noise. ([record](../agents/records/free-edges.md#other-candidates))
 - **A cubic fit in a wide window** amplified the noise too much at tight notches. ([record](../agents/records/free-edges.md#other-candidates))
 - **Removing the points next to all free edges** made the flow curve worse than any smoothing method did, because these points carry part of the load. ([record](../agents/records/free-edges.md#removing-points-at-free-edges))
@@ -33,7 +33,7 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 
 ## When we stop
 
-The user set this limit on 2026-12-25: we accept the present accuracy, and choose the fit for each experiment on simulated data of that experiment. Other general methods may exist. [Issue 62](https://github.com/AleksanderMarek/vfm_rust/issues/62) collects them for the future, and work on them starts only with the agreement of the user.
+The author set this limit on 2026-12-25: we accept the present accuracy, and choose the fit for each experiment on simulated data of that experiment. Other general methods may exist. [Issue 62](https://github.com/AleksanderMarek/vfm_rust/issues/62) collects them for the future, and work on them starts only with the agreement of the author.
 
 ## Issues
 

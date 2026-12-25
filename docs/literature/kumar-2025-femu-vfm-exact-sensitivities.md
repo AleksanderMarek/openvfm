@@ -45,7 +45,7 @@ Ranked by value.
 3. **E and nu can be identified together with the plastic parameters, but we do not.**
    - *Paper*: from noiseless data VFM recovers all five to 0.03% (Table 1). It never tries this with noise.
    - *Inference*: E matters here. 205000 instead of 200500 MPa moves H by 46 MPa on the FE displacements of `full_data`. In a joint fit E could absorb other errors: in `dn45` the first three steps disagree with the force by 2 to 12%.
-   - **No change** (the user's decision): E and nu are identified separately, from elastic-only images or elastic unloading, and stay fixed in the optimisation loop.
+   - **No change** (our decision): E and nu are identified separately, from elastic-only images or elastic unloading, and stay fixed in the optimisation loop.
 4. **Their use of automatic differentiation is the recipe for the JAX route.**
    - *Paper*: write the constitutive equations as a residual `C(state, previous state, strain, parameters) = 0`, differentiate it with respect to each argument, then solve one small linear system per point and step (3.2.1, eqs. 27 and 28).
    - *Inference*: the Newton iterations are never differentiated, so the derivatives do not depend on how it converges.

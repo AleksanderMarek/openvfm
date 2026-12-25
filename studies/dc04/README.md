@@ -1,6 +1,6 @@
 # Does Hill48 describe the real tests of DC04 steel?
 
-DC04 is a steel for sheet metal forming. This page tells what we learned from ten real tests of this steel, which the user measured for the paper of 2020. The [log](log.md) has all numbers and commands. It is written for agents.
+DC04 is a steel for sheet metal forming. This page tells what we learned from ten real tests of this steel, which the author measured for the paper of 2020. The [log](log.md) has all numbers and commands. It is written for agents.
 
 ## In short
 
@@ -67,11 +67,11 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 - **The failures at 60 degrees are not explained.** They did not occur in our simulated tests at 60 degrees.
 - **We do not know the true parameters.** We can compare tests with each other, but we cannot say which result is right.
 - **The evidence is small.** There are two or three good tests for each angle. For DN-30-2 and DN-60-2 the calibration of the two cameras is poor. We used it as it was measured and did not adjust it.
-- **The loading speed increased in steps** during the tests, which caused small jumps of the force. The user knows and accepts this limit.
+- **The loading speed increased in steps** during the tests, which caused small jumps of the force. The author knows and accepts this limit.
 
 ## What is still open
 
 - **How much bending should be removed?** The bending is calculated from a polynomial. Orders 2 and 3 give the same parameters, but order 4 changes the stress by up to 3% with SBVFs. Order 3 is the default, and we do not know which order is right.
 - **What happens at the loaded ends?** If we leave out rows there, one test changes by more than repeated tests differ. In simulated tests this hardly matters. We did not look for the reason.
 - **Would a better model work?** The Yld2000-2D model has more parameters. We tried it on one real test at 45 degrees, and the fit did not converge.
-- **Which tests determine which parameters?** The user wants to start this general question in a different way ([issue 26](https://github.com/AleksanderMarek/vfm_rust/issues/26)).
+- **Which tests determine which parameters?** The author wants to start this general question in a different way ([issue 26](https://github.com/AleksanderMarek/vfm_rust/issues/26)).

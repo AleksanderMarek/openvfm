@@ -61,7 +61,7 @@ The same order holds for a question to the user: they can decide only if the que
 - **Complete sentences**, also in lists and tables of text. A list is for parallel items; an argument is written in paragraphs.
 - **Name the subject.** Repeat the noun where "it", "this", "they" or "one" could mean two things.
 - **Common words**, and one word for one meaning in the whole page. At most three nouns in a row: "the width of the fitting window".
-- **"We"** did the work and "the user" decided it. Active voice.
+- **"We"** did the work and "the author" decided it. Write "the author of this project" on pages about a paper, and "the user" only for somebody who uses the program. Active voice.
 - **Explain a number in words**: what was measured, on what, and whether it is good. Give one pair of numbers in a sentence, never "1.62 / 0.74 to 0.20 / 0.22%".
 - **State results as they are**, with misses and doubts. Simple words do not make a result more certain.
 

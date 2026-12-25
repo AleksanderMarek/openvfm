@@ -58,11 +58,11 @@ The other three shapes are worse or not reliable. The perforated cross has an er
 
 The compliant specimen has an additional problem. Its slots are narrow, so the strain fit reaches across them and combines the displacements of both sides. This creates strain which does not exist. The problem concerns every specimen with narrow slots, and [issue 61](https://github.com/AleksanderMarek/vfm_rust/issues/61) describes it.
 
-**Two tests instead of three.** The user asked whether two tests could be enough. The best pair was again the deep-notched specimen, at 30 and 60 degrees. Two different shapes at the same angle were not better.
+**Two tests instead of three.** The author asked whether two tests could be enough. The best pair was again the deep-notched specimen, at 30 and 60 degrees. Two different shapes at the same angle were not better.
 
 ## What was decided
 
-- **We keep the deep-notched specimen for now.** The user decided not to continue with the spline notch.
+- **We keep the deep-notched specimen for now.** The author decided not to continue with the spline notch.
 - **Rows at the loaded ends are left out only if a simulation of the same test shows a benefit.** There is no general rule.
 
 ## What is not proven

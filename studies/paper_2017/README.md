@@ -1,6 +1,6 @@
 # Why does the 2017 paper rank the virtual fields differently?
 
-In 2017 the user and coauthors published a paper on sensitivity-based virtual fields. It compared several types of virtual fields on simulated data with noise. Our solver gave a different ranking. This page tells why. The [log](log.md) has all numbers and commands. It is written for agents.
+In 2017 the author of this project and coauthors published a paper on sensitivity-based virtual fields. It compared several types of virtual fields on simulated data with noise. Our solver gave a different ranking. This page tells why. The [log](log.md) has all numbers and commands. It is written for agents.
 
 ## In short
 
@@ -42,4 +42,4 @@ Total SBVFs hardly react to this setting. With the correct stress calculation, t
 
 Total SBVFs are our default choice. Incremental SBVFs depend on a setting for which we have no physical argument.
 
-One question to the user is open: did the stress calculation of 2017 lose the plastic strain during false elastic steps?
+One question to the author of this project is open: did the stress calculation of 2017 lose the plastic strain during false elastic steps?

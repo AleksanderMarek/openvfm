@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Virtual fields method: material parameters from full-field displacements and force"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
 dependencies = ["numpy>=2"]
 
 [tool.maturin]

@@ -3,6 +3,7 @@ name = "vfm_rust"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
+license = "MIT"
 
 # `python/` is the package for Python. Everything here leaves it out unless it is named,
 # so the solver needs neither Python nor PyO3.

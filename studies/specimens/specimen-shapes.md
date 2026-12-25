@@ -1,13 +1,13 @@
 # Specimens for FE: outlines, regions, meshes
 
-2026-12-24, issue #46. The user approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). The user approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). What each shape shows, in pictures: [gallery.md](gallery.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
+2026-12-24, issue #46. The author of this project approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). The author of this project approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). What each shape shows, in pictures: [gallery.md](gallery.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
 
 ![All shapes at one scale](figures/overview.png)
 
 | | Spline notch | D | Hourglass | Perforated cross | Compliant | *Deep-notched* (`deep-notched-tall`) |
 |---|---|---|---|---|---|---|
 | Source | [Zhang 2022](https://doi.org/10.1016/j.ijsolstr.2022.111543), Fig. 3a | [Jones 2024](https://doi.org/10.1038/s41597-024-03949-y), [data, CC0](https://doi.org/10.25452/figshare.plus.25483534) | [Nishiwaki 2025](https://doi.org/10.1088/1742-6596/3104/1/012032), Fig. 2 | [Maček 2020](https://doi.org/10.3390/met10040542), Fig. 2 | [Barroqueiro 2020](https://doi.org/10.1016/j.ijmecsci.2020.105764), Fig. 11, scaled by 0.45 | 2020 paper |
-| Certainty | points printed, curve between them assumed: 0.07 mm mean, 0.2 mm at 95% | coordinates published | main dimensions printed, rest measured: 0.05 mm | CAD of the authors | CAD of the user | printed |
+| Certainty | points printed, curve between them assumed: 0.07 mm mean, 0.2 mm at 95% | coordinates published | main dimensions printed, rest measured: 0.05 mm | CAD of the authors | CAD of the author of this project | printed |
 | Model, mm (width x between held ends) | 30 x 138 | 82.6 x 110.1 | 40 x 70 | 30 x 70 | 65.7 x 140 | 45 x 75 |
 | Smallest radius, mm | 1.4 (tongue), 1.6 (lobes) | 2.54 | 1.0 (outer hole corners), 2, 3 | 0.5 (corners of the holes), 1 | 0.9 (slanted slots), 2.25, 2.7 | 11 |
 | Thickness in the source, mm | 1.2 | 1.5 | 1.0 | 0.68 | at least 4 at full size, so 1.8 here, against buckling | 1.5 |
@@ -40,7 +40,7 @@
 - Movements are from FE with Yld2000-2D at 45 degrees and the pull above, see [log.md](log.md).
 - `deep-notched` in `scripts/fe/specimen.py` keeps the low region of the measured DC04 tests, for `data/yld2000_dn` and `data/hill_dn`.
 
-**Deep-notched in the user's papers**
+**Deep-notched in our papers**
 
 | | Region, mm |
 |---|---|
@@ -107,10 +107,10 @@ Measured in the figures against the width of 45 mm, within about 0.5 mm. **The n
 ![Compliant](figures/compliant.png)
 ![Field of view](figures/compliant-view.png)
 
-- Topology-optimised, from the user's CAD: the shape of the paper at a scale of 0.45 with longer grips. Coordinates in issue #54. Five holes: one in the middle, four slanted slots.
-- **Assumed**: held at the ends, 140 mm apart, so the grips deform freely. The pin holes (12 mm wide, 58 mm from the middle) are left out, as in the user's Abaqus model.
+- Topology-optimised, from our CAD: the shape of the paper at a scale of 0.45 with longer grips. Coordinates in issue #54. Five holes: one in the middle, four slanted slots.
+- **Assumed**: held at the ends, 140 mm apart, so the grips deform freely. The pin holes (12 mm wide, 58 mm from the middle) are left out, as in our Abaqus model.
 - The region ends 5.7 mm beyond the tips of the slanted slots, 2.8 mm after 8 rows are removed; its rows are whole sections. With the old height of 76 mm the removal would have cut into the tips.
-- **Pull** 3.6 mm: largest strain 22% with Yld2000-2D, 19% at 3.0 mm (20% in the user's Abaqus run with linear hardening).
+- **Pull** 3.6 mm: largest strain 22% with Yld2000-2D, 19% at 3.0 mm (20% in our Abaqus run with linear hardening).
 - **The grips yield**: they are 22.5 mm wide, against 33.9 mm of material in the narrowest row of the old region. At 3.6 mm they have 1.7% strain and a fifth of the plastic work is done there. This does not hurt the virtual work in the region, but real grips which cover the heads would need less pull.
 - Buckling: the source needs 1.8 mm at this scale, for titanium; our sheet has 1.5 mm. Plane stress FE does not show it.
 

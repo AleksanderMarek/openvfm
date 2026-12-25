@@ -3,6 +3,7 @@ name = "vfm-fe"
 version = "0.1.0"
 description = "Test data with known material parameters from CalculiX, in the CSV layout read by the Rust code"
 requires-python = ">=3.12"
+license = "MIT"
 # gmsh (GPL) makes the meshes; CalculiX itself is not a Python package, see README.md.
 dependencies = [
     "gmsh",

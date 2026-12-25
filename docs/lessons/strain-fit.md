@@ -43,7 +43,7 @@ The quadratic strain fit (`--method quadratic`) fits a curved surface instead of
 - **On our first specimen it was clearly worse** when the noise was new in every image. This specimen has wide notches. With SBVFs, the error rose from 0.15% to 0.85%.
 - **Incremental SBVFs** use only the change of the sensitivity in each load step. With them, the quadratic strain fit was worse on most image data.
 
-Before the test on the second specimen, we had decided that a new default must never be worse than the linear strain fit with noise. The quadratic strain fit missed this condition. The later comparison on 28 datasets confirmed that it does not win everywhere, and the user decided to keep the linear strain fit as the default.
+Before the test on the second specimen, we had decided that a new default must never be worse than the linear strain fit with noise. The quadratic strain fit missed this condition. The later comparison on 28 datasets confirmed that it does not win everywhere, and the author decided to keep the linear strain fit as the default.
 
 With SBVFs, the linear strain fit profits from luck on the second specimen. The noise shifts the result in the opposite direction, and the two errors partly cancel.
 

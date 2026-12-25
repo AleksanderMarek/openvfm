@@ -28,7 +28,7 @@ H itself is about 1500 to 1600 MPa in these identifications.
 
 ## What follows
 
-- Identify the Young's modulus and Poisson's ratio from elastic images or from elastic unloading. The user decided that they are never part of the plastic identification.
+- Identify the Young's modulus and Poisson's ratio from elastic images or from elastic unloading. The author decided that they are never part of the plastic identification.
 - An error of about 1% in the strain, the area or the force acts like an error of the Young's modulus. Check these quantities, too.
 - **An error of the force does not simply scale the flow curve.** In our demonstrator, a force which was 5% too high raised the flow curve by 5% over most of its length, but by up to 6.4% near first yield. The fixed Young's modulus prevents an even change.
 

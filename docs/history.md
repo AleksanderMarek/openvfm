@@ -1,6 +1,6 @@
 # How the project got here
 
-This page tells how the solver developed from the first version in Rust on 2026-12-22 to its present state, one topic at a time. It explains what we tried, what we found and what was decided. "We" are the agents who did the work, and "the user" is the author of the project.
+This page tells how the solver developed from the first version in Rust on 2026-12-22 to its present state, one topic at a time. It explains what we tried, what we found and what was decided. "We" are the agents who did the work, and "the author" is the author of the project.
 
 The [lessons](lessons/README.md) give the conclusions with their limits. The links marked "record" lead to detailed measurements, which are written for agents. The records were shortened on 2026-12-25; their full texts are in commit `69bb5ac`.
 
@@ -31,7 +31,7 @@ Our main dataset comes from simulated images of a test. The reports of 2020 used
 
 The displacements of the FE model behind the images gave the answer. With 200500 MPa, the solver fits them almost perfectly. With 205000 MPa, the remaining error is hundreds of times larger. The input file of the FE model confirms the value of 200500 MPa. ([record](agents/records/displacements-from-images.md#the-fe-model-behind-the-images-has-e--200500))
 
-This showed a general danger. If the Young's modulus is wrong, the identification still gives a plausible result, because the hardening parameters compensate for the mistake. The user therefore decided that the elastic parameters are always identified separately, from elastic images or from unloading. They are never part of the plastic identification.
+This showed a general danger. If the Young's modulus is wrong, the identification still gives a plausible result, because the hardening parameters compensate for the mistake. The author therefore decided that the elastic parameters are always identified separately, from elastic images or from unloading. They are never part of the plastic identification.
 
 ## 3. From displacements to strain
 
@@ -45,7 +45,7 @@ We replaced both steps with a single one, a linear strain fit. Around each point
 
 A second specimen then showed the limit of the linear strain fit. This specimen has tight notches, and the strain changes quickly near them. A plane cannot follow such a change. The identified yield stress was 3% too low, even without noise. ([record](agents/records/calculix-second-specimen.md))
 
-We tried several improvements, and the most promising was a quadratic strain fit near edges. It fits a curved surface instead of a plane, so it can follow a change of the strain. Without noise it is much more accurate. With noise the result was mixed: it was often better on the specimen with tight notches, but clearly worse on our first specimen when the noise was new in every image. The user therefore decided on 2026-12-25 that the linear strain fit stays the default. The quadratic strain fit is available as an option. ([record](agents/records/linear-or-quadratic.md))
+We tried several improvements, and the most promising was a quadratic strain fit near edges. It fits a curved surface instead of a plane, so it can follow a change of the strain. Without noise it is much more accurate. With noise the result was mixed: it was often better on the specimen with tight notches, but clearly worse on our first specimen when the noise was new in every image. The author therefore decided on 2026-12-25 that the linear strain fit stays the default. The quadratic strain fit is available as an option. ([record](agents/records/linear-or-quadratic.md))
 
 This problem is not solved. The page [Strain near edges](open-problems/strain-near-edges.md) describes what we understand and what we tried.
 
@@ -58,11 +58,11 @@ The reason is the shape of the yield surface. Noise moves the calculated stress 
 Two remedies exist besides smoothing:
 
 - **Images before loading.** The average of about ten images of the unloaded specimen removes the noise of the reference image. This is now our standard practice.
-- **Treatment of false unloading.** Noise can make a yielding point look elastic for one load step. The program can hold the stress constant in such a step. This helps with strong noise, but it is wrong for a test which really unloads. The user therefore keeps it switched off. ([record](agents/records/elastic-unloading.md))
+- **Treatment of false unloading.** Noise can make a yielding point look elastic for one load step. The program can hold the stress constant in such a step. This helps with strong noise, but it is wrong for a test which really unloads. The author therefore keeps it switched off. ([record](agents/records/elastic-unloading.md))
 
-The user also decided how we study noise. We add noise to the grey levels of the images, with new noise in every image, and then run DIC and the identification. Noise which is added directly to the strain is only used for comparison with papers.
+The author also decided how we study noise. We add noise to the grey levels of the images, with new noise in every image, and then run DIC and the identification. Noise which is added directly to the strain is only used for comparison with papers.
 
-One result disagreed with the 2017 paper of the user. In the paper, incremental SBVFs were the best choice under noise. In our study they were the worst. The two studies scaled the terms of the cost function differently, and this explains the order. The paper also reports values of H at high noise which we can reproduce only if a point loses its plastic strain during a false elastic step. This was probably a fault of the code of 2017. ([study](../studies/paper_2017/README.md))
+One result disagreed with the 2017 paper of the author. In the paper, incremental SBVFs were the best choice under noise. In our study they were the worst. The two studies scaled the terms of the cost function differently, and this explains the order. The paper also reports values of H at high noise which we can reproduce only if a point loses its plastic strain during a false elastic step. This was probably a fault of the code of 2017. ([study](../studies/paper_2017/README.md))
 
 ## 5. Our own test data
 
@@ -81,7 +81,7 @@ The project started with two datasets from the MATLAB work, and we could not mak
 
 **The demonstrator** runs the complete chain with one command. Its purpose is trust, so we wrote down the allowed errors before the first run. The first run met 21 of 24 limits. Two of the three missed limits concerned the flow curve with the uniform virtual field, which was wrong by 1.6% and 1.5% instead of at most 1%. The third was the strain itself.
 
-The user then removed the limits for results from displacements and DIC. Such data contain noise, and the user considers a fixed limit meaningful only for exact deformation from the FE model. The demonstrator now meets 11 of 12 limits. **This is not an improvement of the solver**: the limits were removed after the results were known, and the flow curves are almost the same as before. The [demonstrator page](demonstrator.md) shows the present results.
+The author then removed the limits for results from displacements and DIC. Such data contain noise, and the author considers a fixed limit meaningful only for exact deformation from the FE model. The demonstrator now meets 11 of 12 limits. **This is not an improvement of the solver**: the limits were removed after the results were known, and the flow curves are almost the same as before. The [demonstrator page](demonstrator.md) shows the present results.
 
 ## 6. Bending of the sheet
 
@@ -89,7 +89,7 @@ DIC sees only one face of the sheet, but the solver needs the average strain ove
 
 We checked the correction on six real tests. With the opposite sign, all six fits became worse, so the correction has the right direction. Its size near the edges of the specimen is not verified. ([record](agents/records/bending.md))
 
-The order of the polynomial is a compromise. A low order misses part of the shape, and a high order turns noise into false bending. Order 4 made the fit of a flat specimen clearly worse, and orders 5 and 6 added noise for little gain. The user chose order 3. This choice has a price: one of the real tests reaches a good result only with a higher order.
+The order of the polynomial is a compromise. A low order misses part of the shape, and a high order turns noise into false bending. Order 4 made the fit of a flat specimen clearly worse, and orders 5 and 6 added noise for little gain. The author chose order 3. This choice has a price: one of the real tests reaches a good result only with a higher order.
 
 ## 7. Anisotropic materials and the real tests
 
@@ -117,28 +117,28 @@ The solver assumes that the strain changes along a straight line between two ima
 
 The method which works is a repetition: leave out every second load step, identify again, and compare the two results. If they differ clearly, there may be too few steps. The method found all inaccurate cases in our simulated tests, with few false alarms. It is not valid for incremental SBVFs.
 
-On the real tests, however, almost every fit gives an alarm. Noise and a wrong material model also change the result when steps are left out, so an alarm does not prove that steps are missing. The user therefore keeps this check switched off by default. `--check-steps` switches it on, and its result is only guidance. ([record](agents/records/load-steps.md))
+On the real tests, however, almost every fit gives an alarm. Noise and a wrong material model also change the result when steps are left out, so an alarm does not prove that steps are missing. The author therefore keeps this check switched off by default. `--check-steps` switches it on, and its result is only guidance. ([record](agents/records/load-steps.md))
 
-## Decisions by the user
+## Decisions by the author
 
 Some decisions are explained above. The others are:
 
-- **Trust comes first.** The demonstrator came before the question which tests determine which parameters (issue 26). The user wants to start that question in a different way, so agents do not start it.
+- **Trust comes first.** The demonstrator came before the question which tests determine which parameters (issue 26). The author wants to start that question in a different way, so agents do not start it.
 - **SBVFs based on total sensitivity** are preferred to incremental SBVFs.
 - **A measured calibration is never adjusted.** We report its error, or we do not use the data.
 - **Results from noisy data have no limits.** We report the size of the error and the scatter.
 - **Software tests stay few and small.** Full datasets stay on the local computer.
 - **Specimens have deep notches for now.** Tests at several angles are simulated. The real specimen DN-30 has the material angle 60 in the code, and DN-60 has 30.
-- **We do not change** the VFM module of pyvale or the `speckle` repository of the user.
+- **We do not change** the VFM module of pyvale or the `speckle` repository of the author.
 - **Postponed**: a version for graphics processors (issue 9), smoothing which adapts to the strain (issue 30), and the open data of the NUMISHEET benchmark (issue 49).
 - **The project is private for now.** Issue 24 has a list of what is needed before publication.
 
 ## Still open
 
-- **Strain near edges** is the largest error. The user accepts the present accuracy for now, see [the page on this problem](open-problems/strain-near-edges.md).
+- **Strain near edges** is the largest error. The author accepts the present accuracy for now, see [the page on this problem](open-problems/strain-near-edges.md).
 - **Bending near the edges**: we do not know whether a polynomial of order 3 or 4 is closer to the truth.
 - **Incremental SBVFs** depend on the settings for smoothing in time. The right setting can only be found by trying.
 - **Noise with Hill48**: we observed the shift of the parameters, but we studied its cause only for the von Mises model.
 - **Images from the program MatchID** give an H which is 24 MPa too low with the uniform virtual field. We do not know why.
 - **Missing data after the first load step** are treated differently in different parts of the program. The fast solver leaves the point out, two of the simple versions stop with an error, and the third does not notice the gap.
-- **A question to the user**: did the stress calculation of 2017 lose the plastic strain during false elastic steps?
+- **A question to the author**: did the stress calculation of 2017 lose the plastic strain during false elastic steps?

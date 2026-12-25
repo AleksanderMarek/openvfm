@@ -47,7 +47,7 @@ We do not give an upper limit. The errors of noise and smoothing partly cancel, 
 
 ## How to use it
 
-The option `--check-steps` makes the two extra identifications, one for each half of the load steps. It prints how much the result changes, and the limits of the rule beside it. It is off by default, by decision of the user. The limits are guidance and not a test which is passed or failed.
+The option `--check-steps` makes the two extra identifications, one for each half of the load steps. It prints how much the result changes, and the limits of the rule beside it. It is off by default, by decision of the author. The limits are guidance and not a test which is passed or failed.
 
 ## When it does not hold
 

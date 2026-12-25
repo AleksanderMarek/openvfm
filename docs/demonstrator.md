@@ -100,7 +100,7 @@ Six shapes were compared by FE strain alone, on coarse meshes at a pull of 0.9 t
 **Look for**: speckles which are sharp and evenly sized, about 5 pixels, several in a subset, and grey levels away from 0 and 255.
 
 - Two cameras, 20 degrees apart, 294 mm away, 0.0203 mm per pixel. The sheet also moves by 0.1 mm towards them and tilts by 0.2 and 0.3 degrees until the last step, and its surface sinks where it thins.
-- The noise is that of the user's Manta camera: variance 0.504 + 0.0155 x grey level, so 1.1 grey levels in the dark speckles and 1.9 in the bright ones. It is new in every image, and drawn 3 times for 3 complete experiments.
+- The noise is that of the author's Manta camera: variance 0.504 + 0.0155 x grey level, so 1.1 grey levels in the dark speckles and 1.9 in the bright ones. It is new in every image, and drawn 3 times for 3 complete experiments.
 
 ## 3 Calibration and stereo DIC
 

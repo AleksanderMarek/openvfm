@@ -29,7 +29,7 @@ We used six tests on DC04 steel.
 - **Order 4** changes the parameters by up to 3% with sensitivity-based virtual fields (SBVFs), and by up to 8% with frozen SBVFs, which are calculated once and do not change during the identification. We do not know which result is right. Near the corners of the specimen, the largest strain which order 4 removes is three to five times that of order 3. There, the result depends on the polynomial and not on data around the point.
 - **Orders 5 and 6** add noise and follow the shape only slightly better.
 
-The user chose order 3. This choice has a price: with SBVFs, one real test (DN-60-2) gives a plausible result only with order 4 or 5. For another one (DN-60-1), it depends on the order, on the strain fit and on how the data were prepared.
+The author chose order 3. This choice has a price: with SBVFs, one real test (DN-60-2) gives a plausible result only with order 4 or 5. For another one (DN-60-1), it depends on the order, on the strain fit and on how the data were prepared.
 
 ## What we found on flat sheets
 

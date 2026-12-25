@@ -3,6 +3,7 @@ name = "vfm_rust_python"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
+license = "MIT"
 description = "The VFM solver as the Python package vfm_rust"
 publish = false
 

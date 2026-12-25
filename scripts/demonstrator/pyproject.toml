@@ -3,6 +3,7 @@ name = "vfm-demonstrator"
 version = "0.1.0"
 description = "One virtual experiment from FE to identified parameters, see docs/demonstrator.md"
 requires-python = ">=3.12"
+license = "MIT"
 # fe.py of scripts/fe is imported and needs numpy and scipy. The other scripts run in the
 # environments of their own projects.
 dependencies = [

@@ -7,5 +7,5 @@ __pycache__/
 /python/package/vfm_rust/*.so
 .~lock.*#
 .claude/worktrees/
-# Elsevier user licence, not for redistribution
-/reference/papers/zhang-2023-*.pdf
+# Most papers may not be redistributed. For one which may, check its licence and use git add -f
+/reference/papers/*.pdf

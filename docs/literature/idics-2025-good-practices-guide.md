@@ -88,7 +88,7 @@ The guide expects both measures to be similar (p. 84). Here the spatial one is 1
 | Features of 3 to 5 pixels (sec. 2.3.2.1, p. 38); smaller ones alias (Caution 2.21, p. 40) | 5.0 (ideal), 4.88 (realistic) as half the wavelength (`scripts/dic/README.md`); real 4.8 to 4.9 (`docs/agents/records/realistic-images.md`) | aligned, at the upper end | State the method of measuring (p. 95, note 1). The 2020 paper gives 4 pixels |
 | About 50% dark and light (sec. 2.3.2.3, p. 42) | 47.6% without ink in realistic images | aligned | none |
 | Contrast of at least 20%, 50% or 130 grey levels preferred, no clipping (Rec. 2.11, p. 34; Caution 2.16, p. 35) | Mean ink and paint 40 and 200 (ideal), 24 and 123 (realistic) | ideal aligned; realistic partly: 99 levels | None: the realistic values copy real photographs |
-| Know the noise of the camera (Rec. 5.3, p. 83; image noise is recommended reporting, p. 96) | Measured by the user for two cameras and from photographs for the pair of 2018; used in virtual images (`AGENTS.md`, `docs/agents/records/realistic-images.md`) | aligned | none |
+| Know the noise of the camera (Rec. 5.3, p. 83; image noise is recommended reporting, p. 96) | Measured by the author of this project for two cameras and from photographs for the pair of 2018; used in virtual images (`AGENTS.md`, `docs/agents/records/realistic-images.md`) | aligned | none |
 | Filter images with care, as it can cause bias (Caution 5.2, p. 76); report it (p. 96) | Gaussian of 5 x 5 pixels, sigma 1, always on (`scripts/dic/dic.py`) | aligned; its bias was not measured apart | Name it in the report |
 | Even, constant light (sec. 2.2.4.1, p. 32) | Realistic images have the uneven light of the photographs | aligned for simulation | none |
 
@@ -146,7 +146,7 @@ Typical noise is 0.01 pixels in the plane and 0.03 out of it (Tip 5.8, p. 83). O
 
 ## Choosing the strain fit
 
-The user's principle: choose the fit for an experiment on simulated data of that experiment. The general default is to be a linear strain fit with quadratic near edges.
+Our principle: choose the fit for an experiment on simulated data of that experiment. The general default is to be a linear strain fit with quadratic near edges.
 
 - **It fits.** Example 2.2 (p. 13-16) passes a theoretical or FE field through the DIC settings before the test and compares the bias with a limit. Sec. 5.4.5 (p. 86) asks for both noise and bias, and leaves the choice to expert judgement for each application.
 - **In addition, the guide asks for a VSG study on the images of the real test** (sec. 5.4.6). It needs no known truth, and shows whether the peak strain still rises as the gauge shrinks. If so, the measured peak is a lower bound only (p. 92). A simulation cannot show whether it resembles the test. *Inference*: use both; if peak strain against gauge size differs between them, do not trust the simulated choice.
@@ -156,7 +156,7 @@ The user's principle: choose the fit for an experiment on simulated data of that
 
 ## Gaps, by worth to identification
 
-Proposals only; the user decides. Effort: small is one file or option, medium a script or study with a record, large several of both.
+Proposals only; the author of this project decides. Effort: small is one file or option, medium a script or study with a record, large several of both.
 
 1. **Strain fit for a user's own test** (medium to large): from FE of the specimen and the DIC settings, a table of sigma and method against peak strain, noise floor and flow curve error, with the line plot of the guide. The largest error of the chain is here, and the parts exist.
 2. **Print the gauge, the strain noise and a warning** (small to medium): needs the subset size and mm per pixel beside the displacements. Then the program can say that the gauge is as large as the smallest notch radius, where Y0 came out 3% low.
@@ -202,7 +202,7 @@ For the demonstrator with ideal images, in the order of Tables 6.1 and 6.2. Line
 ## Where we differ or disagree
 
 - **Edges.** The guide starts half a subset inside and in its example accepts one thickness of missing data (p. 13). We must keep every point of a section, although the outermost are the worst.
-- **Calibration.** It advises to correct or repeat a poor calibration (p. 68-69). We cannot repeat, and the user's rule is never to adjust. It mentions software which corrects the calibration by minimising the epipolar error, without recommending it (footnote b, p. 23). So there is no conflict, but by its measure DN-30-2 and DN-60-2 are not verified.
+- **Calibration.** It advises to correct or repeat a poor calibration (p. 68-69). We cannot repeat, and our rule is never to adjust. It mentions software which corrects the calibration by minimising the epipolar error, without recommending it (footnote b, p. 23). So there is no conflict, but by its measure DN-30-2 and DN-60-2 are not verified.
 - **The size of the gauge ignores the weights.** With Gaussian weights Eqn. 7.3 overstates it, here by about 40%, and it changes with where the window is cut.
 - **Peak strain is not our aim.** What counts is the error of the parameters, in which noise and bias can cancel.
 
