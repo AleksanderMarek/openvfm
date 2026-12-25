@@ -13,6 +13,7 @@ All tests come from finite element models in CalculiX. For the noisy data, we dr
 | `yld2000/30`, `45`, `60` | Three tests of an anisotropic sheet, measured by DIC on noisy images. The name is the angle between the pull and the rolling direction, in degrees. |
 | `fe_models` | Mesh, nodal displacements (mm) and force (N) of each FE model, as NumPy files. They are needed only to draw the images again. |
 | `settings.toml` | Settings and seeds of the images, the noise and the DIC. |
+| `SHA256SUMS` | Checksums of all files. |
 
 ## Files of a test
 
@@ -70,6 +71,16 @@ For von Mises, compare the flow curve and not only the parameters, because error
 | `von_mises/exact` | 0.03% | 0.02% |
 | `von_mises/noisy` | 0.50% | 0.34% |
 
+## Check the files
+
+`SHA256SUMS` has the SHA-256 of every file. This command, run in the folder of the dataset, compares them:
+
+```sh
+sha256sum --check --quiet SHA256SUMS
+```
+
+It prints nothing if all files are correct. If you downloaded only some of the zip files, add `--ignore-missing`. In a clone of the program, `python3 scripts/dataset/download.py --check` does the same on every system.
+
 ## Use with the program
 
 These commands run in a clone of [vfm_rust](https://github.com/AleksanderMarek/vfm_rust). The first one fits the three Yld2000-2D tests together, starting from F. The second one fits the von Mises test.
@@ -81,7 +92,7 @@ cargo run --release -- <dataset>/von_mises/noisy --hardening ludwik --fields tot
 
 ## How it was made
 
-The commit of the program is `COMMIT`, with the tag `dataset-v1.0`. The script `scripts/dataset/make_dataset.py` made all folders. The FE models came from CalculiX 2.23 with these commands:
+The tag `dataset-v1.0` in the repository of the program marks the version which made the data. Its commit was `COMMIT` at that time. The script `scripts/dataset/make_dataset.py` made all folders. The FE models came from CalculiX 2.23 with these commands:
 
 ```sh
 scripts/fe/specimen.py --shape deep-notched-tall --clamped --exact-areas \
