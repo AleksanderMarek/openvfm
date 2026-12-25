@@ -1,16 +1,16 @@
 # Records
 
-Measurements in full: tables, commands, designs and limits written beforehand. They are evidence and are not shortened or reworded later. What follows from them is in [`docs/lessons`](../lessons/README.md).
+The evidence behind the [lessons](../lessons/README.md): what was measured, with command, data, date and limits. How the work went is in [`history.md`](../history.md).
 
-- Each file holds one or more sections of the former `docs/perf-log.md`, text unchanged, moved on 2026-12-24. "Above", "below" and section titles in quotation marks may mean a section in another file: [`docs/perf-log.md`](../perf-log.md) says where each one is now.
-- A record says what was true on its date. Later records can supersede it.
+- **The records were condensed on 2026-12-25**, at the user's request. Kept: numbers which support a present conclusion, criteria set beforehand with their outcome, misses, and rejected options with the reason. Left out: superseded tables, intermediate values and repaired faults. The full texts are in commit `69bb5ac`: `git show 69bb5ac:docs/records/<file>`.
+- A record says what was true on its date.
 - Studies of one material or paper have their own logs in [`studies`](../../studies/README.md).
-- **Adding one**: a new file or a new section, with date, command, data and limits, and a line here. Correct an old record only by a dated note.
+- **Adding one**: a new section or file, with date, command, data and limits, and a line here. Write the outcome first.
+- **Once a question is settled, condense its record** to the evidence for the outcome, and name the last commit with the full text. Never drop a miss or a rejected option, and do not make a result look better. Only the story goes to `history.md`.
 
 ## Speed
 
-- [`von-mises-speed.md`](von-mises-speed.md): Timings of von Mises with linear hardening, all kinds of fields, and what made it fast
-- [`rust-1.100.md`](rust-1.100.md): Old and new compiler and packages
+- [`von-mises-speed.md`](von-mises-speed.md): Timings of von Mises with linear hardening, all kinds of fields, what made it fast, Rust 1.100.1 against 1.91.1
 - [`python-bindings.md`](python-bindings.md): The package for Python: same parameters as the command line, time added
 
 ## Accuracy, fields and materials
@@ -26,10 +26,9 @@ Measurements in full: tables, commands, designs and limits written beforehand. T
 ## From displacements to strain
 
 - [`raw-displacements.md`](raw-displacements.md): Command line, ragged outlines, faster F and areas
-- [`smoothing-and-local-fits.md`](smoothing-and-local-fits.md): Bias from edges, width, order, modes in time, unloaded images
+- [`smoothing-and-local-fits.md`](smoothing-and-local-fits.md): Bias from edges, width, order, modes in time, unloaded images, and the results with the present defaults
 - [`calculix-second-specimen.md`](calculix-second-specimen.md): CalculiX against Abaqus, a second specimen, the width rule on it
 - [`fe-convergence.md`](fe-convergence.md): Mesh, integration and increments at tight notches, against the scatter between meshes and errors of preprocessing
-- [`new-defaults.md`](new-defaults.md): Both specimens side by side, and the results with the present defaults
 - [`free-edges.md`](free-edges.md): Protocol and comparison of `--method quadratic`
 - [`edges-by-kind.md`](edges-by-kind.md): `--method by-edge`, `--ends`, corners of notches and loaded ends, true cell areas
 - [`bending.md`](bending.md): Bending removed by W, on DC04 tests and flat sheets
@@ -45,4 +44,4 @@ Measurements in full: tables, commands, designs and limits written beforehand. T
 - [`riley-images.md`](riley-images.md): Rendered images and camera noise
 - [`stereo-dic.md`](stereo-dic.md): Known motions, calibration, the FE specimen
 - [`realistic-images.md`](realistic-images.md): Real and virtual images, and the demonstrator with them
-- [`demonstrator.md`](demonstrator.md): The whole chain on two machines
+- [`demonstrator.md`](demonstrator.md): Runs of the whole chain, what changed between them, times on two machines

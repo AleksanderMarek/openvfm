@@ -76,7 +76,7 @@ pub fn noisy_images() {
     assert_gives(&["image_noise1pc"], 211.38, 1512.8);
 }
 
-/// The "New defaults" table of `docs/records/new-defaults.md`.
+/// The "New defaults" table of `docs/records/smoothing-and-local-fits.md`.
 fn assert_defaults_give(name: &str, y0: f64, h: f64) {
     let found = fit(&[name]);
     assert!(

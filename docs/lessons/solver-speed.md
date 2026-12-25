@@ -21,4 +21,4 @@
 
 **Present times**: [`speed.md`](../speed.md).
 
-**Records**: [von Mises](../records/von-mises-speed.md), [Ludwik](../records/ludwik-hardening.md), [Hill48](../records/hill48.md), [Yld2000-2D](../records/yld2000.md), [Ryzen](../records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24), [Rust 1.100.1](../records/rust-1.100.md)
+**Records**: [von Mises](../records/von-mises-speed.md), [Ludwik](../records/ludwik-hardening.md), [Hill48](../records/hill48.md), [Yld2000-2D](../records/yld2000.md), [Ryzen](../records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24), [Rust 1.100.1](../records/von-mises-speed.md#rust-11001-in-place-of-1911)

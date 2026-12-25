@@ -1,8 +1,10 @@
+# Accuracy of the solver against the reference and FE
+
 ## Large deformation against the reference
 
 - ln V and R computed from F match the strain and `Rmatdef` in the .mat file to 1.4e-15.
 - Internal work from `src/fast` differs from the scalar reference by at most 1.3e-9 of its peak, for a uniform and for a general time-varying field.
-- An independent Python prototype gave SSR 9725 instead of 9735 N² (J = 1), and force ratios up to 1e-5 lower. The CSV area, rounded to six decimals, is 3e-6 larger in total than the area in the .mat file; this probably explains the difference but was not tested.
+- An independent Python prototype gave SSR 9725 instead of 9735 N² (J = 1). The area in the CSV is rounded to six decimals and 3e-6 larger in total, which probably explains it but was not tested.
 
 ## Accuracy on the exact FE dataset
 
