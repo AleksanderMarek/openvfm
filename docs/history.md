@@ -6,7 +6,7 @@ The [lessons](lessons/README.md) give the conclusions with their limits. The lin
 
 ## In short
 
-- **The solver is fast.** It identifies two parameters from 16896 measured points and 50 load steps in about 5 ms.
+- **The solver is fast.** It identifies two parameters from 16896 measured points and 50 load steps in about 9 ms with the uniform virtual field.
 - **The solver is accurate.** If it receives the exact deformation, the flow curve is correct within about 0.1%.
 - **The strain is the largest source of error.** Strain which is calculated from displacements is inaccurate near the edges of the specimen. The flow curve is then wrong by 1 to 3%.
 - **For the real steel, the material model is probably the limit.** Tests at different angles give different parameters of the Hill48 model.
@@ -79,7 +79,7 @@ The project started with two datasets from the MATLAB work, and we could not mak
 
 **Two cameras.** With one camera, a specimen which moves towards the camera seems to stretch. Two cameras avoid this error. We learned two rules for their use. The displacements must be written in axes which tilt with the specimen. Points near an edge must be left out if less than 60% of their DIC subset lies on the specimen. ([record](agents/records/stereo-dic.md))
 
-**The demonstrator** runs the complete chain with one command. Its purpose is trust, so we wrote down the allowed errors before the first run. The first run met 21 of 24 limits. One of the missed limits was the flow curve from exact displacements, which was wrong by 1.6% instead of at most 1%.
+**The demonstrator** runs the complete chain with one command. Its purpose is trust, so we wrote down the allowed errors before the first run. The first run met 21 of 24 limits. Two of the three missed limits concerned the flow curve with the uniform virtual field, which was wrong by 1.6% and 1.5% instead of at most 1%. The third was the strain itself.
 
 The user then removed the limits for results from displacements and DIC. Such data contain noise, and the user considers a fixed limit meaningful only for exact deformation from the FE model. The demonstrator now meets 11 of 12 limits. **This is not an improvement of the solver**: the limits were removed after the results were known, and the flow curves are almost the same as before. The [demonstrator page](demonstrator.md) shows the present results.
 

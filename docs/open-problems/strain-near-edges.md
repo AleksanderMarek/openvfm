@@ -17,7 +17,7 @@ A smaller window reduces both errors but lets more noise through, and noise also
 
 The two kinds of error can cancel. A result close to the true value does not prove that the strain is right. We therefore judge each method both without noise and with several noise patterns.
 
-We are confident about this explanation, because we can compare the strain with the exact strain of the FE model. We have tested it on synthetic data only.
+We are confident about this explanation, because we can compare the strain with the exact strain of the FE model. We have tested it on synthetic data only. The lesson [on the strain fit](../lessons/strain-fit.md) gives advice for the choice of the settings.
 
 Narrow slots cause a separate error. The window then reaches across the slot and mixes displacements of two parts which are not connected. We know the cause and have an idea for the repair ([issue 61](https://github.com/AleksanderMarek/vfm_rust/issues/61)).
 
@@ -26,8 +26,8 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 - **A quadratic strain fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the linear strain fit with SBVFs. On the first specimen, with noise which was new in every image, it was clearly worse: 0.85% against 0.15%. The user decided to keep the linear strain fit as the default. ([record](../agents/records/linear-or-quadratic.md))
 - **A smaller window** halved the error on the demonstrator, and more than doubled it on the specimen with tight notches and noise. ([record](../agents/records/free-edges.md#other-candidates))
 - **A cubic fit in a wide window** amplified the noise too much at tight notches. ([record](../agents/records/free-edges.md#other-candidates))
-- **Removing the points next to all free edges** made the flow curve worse than any smoothing method did, because these points carry part of the load. (issue 37)
-- **Removing rows at the two loaded ends** helps the quadratic strain fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. ([record](../agents/records/edges-by-kind.md))
+- **Removing the points next to all free edges** made the flow curve worse than any smoothing method did, because these points carry part of the load. ([record](../agents/records/free-edges.md#removing-points-at-free-edges))
+- **Removing rows at the two loaded ends** helps the quadratic strain fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. It also makes the result worse if the measured region ends outside the notches. ([record](../agents/records/edges-by-kind.md))
 - **A finer DIC grid near the edges** gave no gain. (issue 37)
 - **Smoothing in time** helped on the first specimen and made incremental SBVFs much worse on the second. ([lesson](../lessons/smoothing-in-time.md))
 
