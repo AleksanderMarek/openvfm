@@ -1,6 +1,8 @@
 # Design: fixed against total sensitivity fields with a known material
 
-Written on 2026-12-23 for the second part of issue 41, before the first of these fits. Changes after that are listed at the end. Results are in `studies/dc04/log.md`; the code is `studies/dc04/dc04.rs`, `truth`.
+> For agents. People: see [the page on this study](README.md).
+
+Written on 2026-12-23 for the second part of issue 41, before the first of these fits. Changes after that are listed at the end. Results are in [`log.md`](log.md#fixed-against-total-fields-with-a-known-material); the code is `studies/dc04/dc04.rs`, `truth`.
 
 **Question.** On the measured DC04 tests, sensitivity fields of an isotropic material which are never updated (`fixed`) removed the false minima of total fields. That was seen after the failure. Are they as accurate where the truth is known, and does DN-60 alone fail with total fields when the model is exact?
 
