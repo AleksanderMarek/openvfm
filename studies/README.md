@@ -1,12 +1,21 @@
 # Studies
 
-Questions about one material, specimen or paper, answered with the solver. They test the solver on hard cases and teach how to prepare data; the solver does not depend on them. The commands need local data, see [`AGENTS.md`](AGENTS.md).
+A study answers a question about one material, one specimen or one paper. The solver is a general tool and does not depend on the studies. They test it on difficult cases and teach us how to prepare data.
 
-| Study | Question | Answer so far | Command |
-|---|---|---|---|
-| [`dc04`](dc04/log.md) | Does Hill48 describe ten measured notched tests of DC04 steel, and predict tests it has not seen? | Notched tests predict each other within 2 to 5%, but no set matches the r-values and the bulge test. Rules: [`protocol.md`](dc04/protocol.md), [`fixed-fields.md`](dc04/fixed-fields.md). With bending removed, DN-60 alone finds a reasonable minimum, firmly for DN-60-1 only, and 45+60 is not rescued: [`bending.md`](../docs/agents/records/bending.md). Rows removed at the ends do not help, bending of order 2 and 3 is the same, and it is not shown that the load steps are enough | `--example dc04` |
-| [`anisotropy_fe`](anisotropy_fe/log.md) | Does the method recover Hill48 from tests at any angle? Can a wrong yield criterion explain why the real angles disagree? | Yes. Partly: right direction, but by the rule set beforehand the answer is mixed | `--example hill_fe`, `--example yld2000_fe` |
-| [`paper_2017`](paper_2017/log.md) | Why do Tables 2 and 3 of the 2017 paper rank the virtual fields differently? | Scale of the residuals, and a likely fault of the 2017 code at high noise | `--example paper_2017` |
-| [`specimens`](specimens) | Which [uniaxial](specimens/specimen-geometries.md) and [biaxial](specimens/biaxial-tests.md) tests say most about anisotropy? | On virtual tests of [six shapes](specimens/specimen-shapes.md), no single test replaces three deep-notched ones once strain comes from displacements: the local fit biases strain at tight radii. Whether another shape beats one deep-notched test is open. Pictures: [gallery](specimens/gallery.md). See its [log](specimens/log.md) | `run_fe.sh`, `checks.sh`, `fits.sh`, `tables.py`, `gallery.py` in `studies/specimens` |
+Each study has a page for people and a log for agents. The log contains the measurements, with commands and dates.
 
-The studies of methods in `examples/` (noise, smoothing, edges, perturbation) belong to the core: they decide its defaults.
+| Study | Question | Answer so far |
+|---|---|---|
+| [Real tests of DC04 steel](dc04/README.md) ([log](dc04/log.md)) | Does the Hill48 model describe ten real tests, and does it predict tests which it has not seen? | It predicts the forces, but not all measured properties at the same time. Tests at different angles give different parameters. |
+| [Simulated tests with a known material](anisotropy_fe/README.md) ([log](anisotropy_fe/log.md)) | Does the method work at every angle? Can a wrong material model explain why the real tests disagree? | The method works. A wrong model causes such differences, but it is not proven that it explains them completely. |
+| [Other specimen shapes](specimens/README.md) ([log](specimens/log.md)) | Can one specimen of a more complex shape replace three notched ones? | No, if the strain comes from measured displacements. The strain calculation is inaccurate near small radii. |
+| [The 2017 paper](paper_2017/README.md) ([log](paper_2017/log.md)) | Why does the paper rank the virtual fields differently than our solver? | The two used a different scale in the cost function. The program of 2017 probably also had a fault at high noise. |
+
+The pictures of all specimen shapes are in the [gallery](specimens/gallery.md).
+
+## For agents
+
+- Read [`AGENTS.md`](AGENTS.md) before you work on a study. The commands need local data, which it describes.
+- Programs: `cargo run --release --example` with `dc04`, `hill_fe`, `yld2000_fe` or `paper_2017`; scripts in [`specimens`](specimens).
+- Rules which were set before the DC04 fits: [`protocol.md`](dc04/protocol.md) and [`fixed-fields.md`](dc04/fixed-fields.md).
+- Studies of methods in `examples/` (noise, smoothing, edges, perturbation) belong to the core, because they decide its defaults.

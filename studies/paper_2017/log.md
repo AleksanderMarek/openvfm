@@ -1,6 +1,8 @@
 # Log: Tables 2 and 3 of the 2017 paper
 
-Moved here on 2026-12-24 from a common log, text unchanged. "Above" and "below" may mean a section now in [`docs/agents/records`](../../docs/agents/records/README.md), since condensed, or in another study.
+> For agents. People: see [the page on this study](README.md).
+
+Text as measured on 2026-12-23, not condensed. "Our noise study" is condensed in [`noise-bias.md`](../../docs/agents/records/noise-bias.md).
 
 ## Tables 2 and 3 of the 2017 paper, and why the ranking of the fields differs
 
