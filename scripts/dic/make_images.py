@@ -16,6 +16,12 @@ For each test `<name>` of the settings, in `<output>/<name>/`, which must not ex
 
 `images_example.toml` explains the settings. A setting which is left out takes the
 default of `stereo_images.py` or `stereo_correlate.py`.
+
+Noise seeds: a test takes `noise_seed` of its own table, or else `seed` of [noise]. Tests
+with the same seed get the same noise, so give each its own. `--noise-seed N` replaces
+`seed` of [noise], and a `noise_seed` of a test moves by as much: it becomes
+noise_seed + N - seed. So tests with different seeds keep different seeds, and a test has
+the same noise whether it is made alone or with others.
 """
 
 import argparse
@@ -70,8 +76,9 @@ def check(table: dict, known: tuple[str, ...], where: str) -> None:
 
 
 def read_settings(path: Path) -> dict:
-    """The tables `look`, `noise`, `dic` and `tests`. Each test has its `model`, resolved
-    from the folder of the settings file, and the values of `[images]` with its own."""
+    """The tables `look`, `noise`, `dic` and `tests`, and `seeds` of the noise by test.
+    Each test has its `model`, resolved from the folder of the settings file, and the
+    values of `[images]` with its own."""
     settings = tomllib.loads(path.read_text())
     check(settings, ("images", "look", "noise", "dic", "tests"), str(path))
     shared = settings.get("images", {})
@@ -86,15 +93,28 @@ def read_settings(path: Path) -> dict:
         raise SystemExit(f"[noise] lacks {', '.join(missing)}")
     if not settings.get("tests"):
         raise SystemExit(f"{path}: no [tests.<name>]")
-    tests = {}
+    tests, seeds = {}, {}
     for name, own in settings["tests"].items():
-        check(own, ("model", *IMAGES), f"[tests.{name}]")
+        check(own, ("model", "noise_seed", *IMAGES), f"[tests.{name}]")
         test = shared | own
+        seeds[name] = test.pop("noise_seed", noise["seed"])
         if missing := [n for n in ("model", "roi") if n not in test]:
             raise SystemExit(f"[tests.{name}] lacks {', '.join(missing)}")
         test["model"] = (path.parent / test["model"]).resolve()
         tests[name] = test
-    return {"look": look, "noise": noise, "dic": dic, "tests": tests}
+    return {"look": look, "noise": noise, "dic": dic, "tests": tests, "seeds": seeds}
+
+
+def noise_seeds(settings: dict, names: list[str], chosen: int | None) -> dict[str, int]:
+    """Of the named tests, with `chosen` of --noise-seed in place of `seed` of [noise].
+    The others move by as much, so the choice of `names` does not matter and different
+    seeds stay different."""
+    base = settings["noise"]["seed"]
+    shift = 0 if chosen is None else chosen - base
+    seeds = {name: settings["seeds"][name] + shift for name in names}
+    if negative := [n for n, seed in seeds.items() if seed < 0]:
+        raise SystemExit(f"negative noise seed for {', '.join(negative)}")
+    return seeds
 
 
 def options(table: dict) -> list[str]:
@@ -127,10 +147,15 @@ def run(script: str, arguments: list[str]) -> None:
 
 
 def make(
-    test: dict, settings: dict, folder: Path, steps: list[int] | None, dic: bool
+    test: dict,
+    seed: int,
+    settings: dict,
+    folder: Path,
+    steps: list[int] | None,
+    dic: bool,
 ) -> None:
     noise = settings["noise"]
-    camera = noise["a"], noise["b"], noise["seed"]
+    camera = noise["a"], noise["b"], seed
     vibration, unloaded = noise.get("vibration", 0.0), noise.get("unloaded", 0)
     rendered = folder / "rendered"
     kept = ["--steps", *map(str, steps)] if steps else []
@@ -158,9 +183,17 @@ def main(arguments: list[str] | None = None) -> None:
     )
     parser.add_argument("settings", type=Path, help="TOML file")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--noise-seed", type=int, help="instead of that of [noise]")
     parser.add_argument(
-        "--pattern-seed", type=int, help="of speckles and poses, for every test"
+        "--noise-seed",
+        type=int,
+        metavar="N",
+        help="instead of seed of [noise]; a test with a noise_seed of its own gets "
+        "noise_seed + N - seed",
+    )
+    parser.add_argument(
+        "--pattern-seed",
+        type=int,
+        help="of speckles and poses, the same for every test, also one with its own",
     )
     parser.add_argument("--tests", nargs="+", metavar="NAME", help="[default: all]")
     parser.add_argument(
@@ -173,12 +206,14 @@ def main(arguments: list[str] | None = None) -> None:
     parser.add_argument("--dic", action="store_true", help="also measure the fields")
     args = parser.parse_args(arguments)
     settings = read_settings(args.settings.resolve())
-    if args.noise_seed is not None:
-        settings["noise"]["seed"] = args.noise_seed
     names = args.tests or list(settings["tests"])
     if unknown := [n for n in names if n not in settings["tests"]]:
         have = ", ".join(settings["tests"])
         raise SystemExit(f"no test {', '.join(unknown)}; the settings have {have}")
+    seeds = noise_seeds(settings, names, args.noise_seed)
+    if len(set(seeds.values())) < len(seeds):
+        listed = ", ".join(f"{n}: {seed}" for n, seed in seeds.items())
+        print(f"warning: tests share a noise seed, so their noise is equal ({listed})")
     # Before any work, which takes minutes per test.
     for name in names:
         folder = args.output / name
@@ -191,8 +226,9 @@ def main(arguments: list[str] | None = None) -> None:
         test = settings["tests"][name]
         if args.pattern_seed is not None:
             test["pattern_seed"] = args.pattern_seed
-        print(f"--- {name}", flush=True)
-        make(test, settings, (args.output / name).resolve(), args.steps, args.dic)
+        print(f"--- {name}, noise seed {seeds[name]}", flush=True)
+        folder = (args.output / name).resolve()
+        make(test, seeds[name], settings, folder, args.steps, args.dic)
 
 
 if __name__ == "__main__":

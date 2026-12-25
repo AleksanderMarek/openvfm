@@ -38,7 +38,9 @@ For each test, the command writes these folders to `<folder>/<test>/`:
 The images in `images/` are exactly those which the DIC of `--dic` correlates. Two seeds control what is random:
 
 - `--noise-seed N` gives new noise and vibration on the same speckle pattern.
-- `--pattern-seed N` gives a new speckle pattern and new poses of the calibration plate.
+- `--pattern-seed N` gives a new speckle pattern and new poses of the calibration plate. All tests of the run take it.
+
+Each test should have noise of its own. A test therefore may set `noise_seed` in its table; without it, the test takes `seed` of `[noise]`. The command warns if two tests of a run have the same noise seed. `--noise-seed N` replaces `seed` of `[noise]`, and each `noise_seed` of a test moves by the same amount. For example, with `seed = 1` and a test with `noise_seed = 201`, `--noise-seed 2` gives that test the seed 202. A test has the same noise whether it is made alone or with others.
 
 `--tests 30 45` makes only the named tests. `--steps 0 27` keeps only two load steps, for a quick try. The noise of such a try differs from that of the same steps in a full run.
 

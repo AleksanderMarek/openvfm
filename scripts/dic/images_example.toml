@@ -27,7 +27,7 @@ preset = "realistic"        # or "ideal"; single values such as blur = 0.66 over
 a = 0.41
 b = 0.0385
 vibration = 0.02            # pixels, random motion of every image along each axis
-seed = 1                    # of noise and vibration; also --noise-seed
+seed = 1                    # of noise and vibration, for a test without noise_seed
 unloaded = 0                # image pairs before loading, to judge the noise
 
 [dic]                       # used with --dic
@@ -37,12 +37,27 @@ max_displacement = 100      # pixels, more than any point moves
 threads = 3
 # Also: leave_out (steps), keep_tilt = true.
 
-# One table per test. `model` is relative to the folder of this file.
+# One table per test. `model` is relative to the folder of this file. A test may also set
+# any name of [images], and `noise_seed`. Tests with the same noise seed get the same noise,
+# so give each its own. --noise-seed N replaces `seed` of [noise], and every noise_seed
+# moves by N - seed: seeds which differ stay different.
 [tests.demonstrator]
 model = "../../data/fe_models/demonstrator.npz"
 
-# A second test with a setting of its own, as for the Yld2000-2D tests:
+# Three pulls as for Yld2000-2D, each with noise of its own. The seeds are far apart, so
+# that runs with --noise-seed 1, 2, 3, ... do not give one pull the noise of another.
+# [tests."30"]
+# model = "../../data/fe_models/yld2000_30.npz"
+# roi = 17.6
+# margin = 100
+# noise_seed = 101
 # [tests."45"]
 # model = "../../data/fe_models/yld2000_45.npz"
 # roi = 17.6
 # margin = 100
+# noise_seed = 201
+# [tests."60"]
+# model = "../../data/fe_models/yld2000_60.npz"
+# roi = 17.6
+# margin = 100
+# noise_seed = 301

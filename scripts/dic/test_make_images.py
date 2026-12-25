@@ -124,6 +124,22 @@ def test_settings(tmp_path):
             make_images.read_settings(path)
 
 
+def test_noise_seeds(tmp_path):
+    path = tmp_path / "settings.toml"
+    own = 'roi = 3.0\nnoise_seed = 201\npattern_seed = 5\n[tests.three]\nmodel = "m.npz"'
+    path.write_text(SETTINGS.replace("roi = 3.0", own))
+    settings = make_images.read_settings(path)
+    two = settings["tests"]["two"]
+    assert "--seed 5" in " ".join(make_images.image_options(two, settings["look"]))
+    assert "noise_seed" not in two
+    seeds = make_images.noise_seeds
+    names = ["one", "two", "three"]
+    assert seeds(settings, names, None) == {"one": 1, "two": 201, "three": 1}
+    assert seeds(settings, names, 4) == {"one": 4, "two": 204, "three": 4}
+    # Alone as with the others.
+    assert seeds(settings, ["two"], 4) == {"two": 204}
+
+
 def test_images_from_a_model_file(working_folder, tmp_path):
     write_fe_model(tmp_path / "model.npz", read_working_folder(working_folder))
     (tmp_path / "settings.toml").write_text(SETTINGS)
