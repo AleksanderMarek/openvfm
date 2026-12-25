@@ -56,16 +56,16 @@ These times are for `full_data` with von Mises and linear hardening, from the st
 
 ### Three anisotropic tests with noise
 
-Here we fitted Yld2000-2D with Ludwik hardening to three tests together, with total SBVFs. The model has 10 free parameters. The tests are simulated, with pulls at 30, 45 and 60 degrees to the rolling direction and with realistic DIC noise. Each has 17274 points and 50 load steps. The program started from the deformation gradient.
+Here we fitted Yld2000-2D with Ludwik hardening to three tests together, with total SBVFs. The model has 10 free parameters. The tests are simulated, with pulls at 30, 45 and 60 degrees to the rolling direction and with realistic DIC noise. Each has 26347 points and 50 load steps. The program started from the deformation gradient.
 
 The computer is a desktop with a Ryzen 9 7950X processor, which has 16 cores, 32 threads and AVX-512. These times therefore cannot be compared with the laptop times above. We measured them on 2026-12-25 with 32 threads, seven times for the first row.
 
 | Part | Time |
 |---|---|
-| One identification, from one starting point | 3.70 / 3.71 s |
-| Six starting points, one run | 3.5 to 3.9 s each, 22.4 s together |
+| One identification, from one starting point | 1.43 / 1.44 s |
+| Six starting points, one run | 1.3 to 2.0 s each, 9.8 s together |
 
-Reading the files and preparing the data took less than 0.1 s. Several starting points are not part of an identification. They only show whether the result depends on the start ([record](agents/records/sensitivity-fields.md#final-data-of-the-public-dataset)).
+Reading the files and preparing the data took less than 0.2 s. Several starting points are not part of an identification. They only show whether the result depends on the start ([record](agents/records/sensitivity-fields.md#final-data-of-the-public-dataset)).
 
 ## Other times
 

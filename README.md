@@ -1,6 +1,6 @@
 # VFM in Rust
 
-This program finds the parameters of a material model from full-field measurements of a mechanical test. It uses the virtual fields method (VFM), and it is fast: a simple model takes milliseconds, and an anisotropic model with 10 parameters takes seconds or less.
+This program finds the parameters of a material model from full-field measurements of a mechanical test. It uses the virtual fields method (VFM), and it is fast: a simple model takes milliseconds, and an anisotropic model with 10 parameters takes a few seconds or less.
 
 The project has two aims. The first is a fast and accurate solver for the VFM. The second is an experiment: we want to know how far coding agents can take such a program under the guidance of an expert.
 
@@ -64,7 +64,7 @@ The [glossary](GLOSSARY.md) explains the terms.
 
 **Speed.** With 16896 points and 50 load steps, an identification takes 9 ms with the uniform virtual field and about 50 ms with SBVFs, on a laptop. The MATLAB program of 2020 needed several minutes for the same data.
 
-A model for anisotropic sheets needs more time. We fitted Yld2000-2D, with 10 parameters, to three simulated tests together. Their displacements come from DIC on images with realistic noise, and each test has 17274 points and 50 load steps. One identification takes about 4 s on a desktop computer. We started it from 12 different points, and all of them led to the same material. The yield stress is correct within 0.7% at 0, 45 and 90 degrees to the rolling direction. The r-value is less accurate: at 0 degrees it is 1.79 instead of 1.91.
+A model for anisotropic sheets needs more time. We fitted Yld2000-2D, with 10 parameters, to three simulated tests together. Their displacements come from DIC on images with realistic noise, and each test has 26347 points and 50 load steps. One identification takes 1 to 2 s on a desktop computer. We started it from 12 different points, and all of them led to the same material. The yield stress is correct within 0.5% at 0, 45 and 90 degrees to the rolling direction. The r-value is less accurate: at 0 degrees it is 1.84 instead of 1.91, mostly because the strain calculation smooths the displacements.
 
 More times are in [Speed of the solver](docs/speed.md).
 

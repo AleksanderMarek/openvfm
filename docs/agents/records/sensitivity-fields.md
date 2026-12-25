@@ -115,11 +115,24 @@ Time of the 6 default starts on a 32-thread machine, one run: 71 s with 3.1, 22 
 
 ## Final data of the public dataset
 
-2026-12-25, `data/public_dataset_v1`, made by `scripts/dataset/make_dataset.py` at commit 404ebe6 (DIC on one thread, seeds 2, 3, 5), Ryzen 9 7950X. Command as above with the default divisor 1.5.
+2026-12-25, `data/public_dataset_whole`, made by `scripts/dataset/make_dataset.py` at commit 7ec6f4d (DIC on one thread, seeds 1; 2, 3, 4), Ryzen 9 7950X. Specimen `deep-notched-tall`, whole notch. DIC on 169 x 247 points, 30.9 mm high; identified without 8 rows at each loaded end (27.9 mm, 26347 points). Default divisor 1.5, total SBVFs, from F.
 
-- 12 of 12 starts (as above) at one material, 66 to 89 evaluations. Yield stress at p = 0.002 at 0, 45, 90 degrees 197.04, 204.20, 199.25, equibiaxial 222.91 MPa (true 195.7, 204.1, 198.6, 223.1); r 1.791, 1.346, 2.038 (true 1.907, 1.350, 2.048).
-- One start, 32 threads, idle, 7 repeats: 3.696 / 3.705 s; load 26 / 27 ms, prepare 23 / 39 ms, virtual mesh 11 / 11 ms. Six default starts, one run: 3.45 to 3.91 s each, 22.4 s.
-- 45 degrees alone: 1 of 6 starts converges, with a6 on a bound. Hill48 on the three: r 1.137, 1.122, 1.230, force within 0.28 to 0.44%.
-- Von Mises, largest error of Y0, K, n: exact 0.17% uniform, 0.23% total; noisy 1.82% and 0.88%.
-- **Repeats**: images and DIC made again from the dataset alone (`make_images.py <dataset>/settings.toml --dic`, no CalculiX) give identical files Ux, Uy, Uz, X, Y for all four tests. Same computer; another processor was not tried. Build 536 s, repeat 421 s.
-- r at 0 degrees is low with four sets of seeds (1.79 to 1.81), so probably a bias. Cause not tested.
+- 12 of 12 starts at one material, 21 to 65 evaluations. Yield stress at p = 0.002 at 0, 45, 90 degrees 195.83, 203.53, 197.73, equibiaxial 221.43 MPa (true 195.7, 204.1, 198.6, 223.1); r 1.840, 1.374, 2.036 (true 1.907, 1.350, 2.048). Force misfit 0.28 to 0.35%.
+- One start, 32 threads, idle, 7 repeats: 1.431 / 1.442 s; load 113 / 116 ms, prepare 45 / 59 ms, virtual mesh 14 / 14 ms. Six default starts, one run: 1.34 to 1.97 s each, 9.76 s.
+- 45 degrees alone: 6 of 6 starts stop at the same point, none meets the convergence criterion in 500 evaluations. 192.97, 203.09, 198.52, equibiaxial 218.79; r 1.758, 1.429, 2.055. Hill48 on the three: r 1.210, 1.092, 1.312.
+- Von Mises, RMS error of the flow curve (p 0.001 to 0.1818), uniform and total: exact 0.026, 0.020%; noisy 0.50, 0.34%. Y0, K, n noisy: 173.71, 500.5, 0.5110 and 174.02, 502.5, 0.5120.
+
+**Why r at 0 degrees is low: the strain fit, not noise.** Three tests, no noise, one start (300, 1000, 0.6, all alphas 1):
+
+| Strain from | Region, mm | r at 0, 45, 90 | Yield stress at 0, 45, 90, equibiaxial |
+|---|---|---|---|
+| exact F | 27.9 | 1.901, 1.350, 2.044 | 196.04, 204.13, 198.70, 223.18 |
+| linear fit, 8 rows measured beyond | 27.9 | 1.825, 1.333, 2.003 | 196.95, 204.21, 199.30, 223.95 |
+| linear fit, nothing beyond | 27.9 | 1.823, 1.329, 2.002 | 196.91, 204.23, 199.25, 223.98 |
+| linear fit, measured beyond | 17.5 | 1.759, 1.293, 1.929 | 197.64, 204.45, 200.23, 225.38 |
+| linear fit, nothing beyond | 17.5 | 1.753, 1.295, 1.930 | 197.50, 204.25, 200.04, 225.10 |
+| `--method quadratic`, measured beyond | 27.9 | 1.860, 1.348, 2.014 | 196.44, 203.90, 198.93, 223.53 |
+
+Rows beyond the region hardly matter; the whole notch halves the error of r at 0 degrees.
+
+**Before**: a first version (commit 404ebe6, the low region of 17.5 mm which cuts the notches, seeds 2, 3, 5) gave r 1.791, 1.346, 2.038 with 66 to 89 evaluations and 3.70 / 3.71 s for one start. Its von Mises test was another specimen. Remade from the dataset alone on the same computer, all its fields were identical.

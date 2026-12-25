@@ -61,6 +61,13 @@ Yld2000-2D has the exponent 6 and alpha 1 to 8 = 1.071, 1.000, 0.774, 0.899, 0.9
 | Yield stress at a plastic strain of 0.002, MPa | 195.7 | 204.1 | 198.6 | 223.1 |
 | r-value | 1.907 | 1.350 | 2.048 | |
 
+For von Mises, compare the flow curve and not only the parameters, because errors of Y0, K and n partly cancel. For plastic strains from 0.001 to 0.18, our program gave these RMS errors of the flow curve:
+
+| Data | Uniform virtual field | Sensitivity-based virtual fields |
+|---|---|---|
+| `von_mises/exact` | 0.03% | 0.02% |
+| `von_mises/noisy` | 0.50% | 0.34% |
+
 ## Use with the program
 
 These commands run in a clone of [vfm_rust](https://github.com/AleksanderMarek/vfm_rust). The first one fits the three Yld2000-2D tests together, starting from F. The second one fits the von Mises test.
