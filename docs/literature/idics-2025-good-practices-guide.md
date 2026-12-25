@@ -122,7 +122,7 @@ The guide expects both measures to be similar (p. 84). Here the spatial one is 1
 | Guide | This project | Status | Proposal |
 |---|---|---|---|
 | Predict bias before the test: pass known fields through subset, step size and window and compare with a limit (Example 2.2, p. 13-16) | The demonstrator does this with real DIC and as far as the flow curve | aligned, further than the guide | Offer it as a tool for a user's own specimen |
-| **VSG study**: several sizes, a line through the steepest strain, peak strain against noise floor, all three components (sec. 5.4.6, p. 87-93; Rec. 5.4, p. 88) | Widths were compared by flow curve (`docs/lessons/fit-width.md`, `examples/smoothing_study.rs`); two widths by strain in the demonstrator. Not as this plot, and not on DC04 | partly | One command: sigma against peak strain, noise and flow curve |
+| **VSG study**: several sizes, a line through the steepest strain, peak strain against noise floor, all three components (sec. 5.4.6, p. 87-93; Rec. 5.4, p. 88) | Widths were compared by flow curve (`docs/lessons/strain-fit.md`, `examples/smoothing_study.rs`); two widths by strain in the demonstrator. Not as this plot, and not on DC04 | partly | One command: sigma against peak strain, noise and flow curve |
 | Strain shape function and weights are free (App. C.3, p. 131); no order is preferred | Linear, Gaussian weights; `--method quadratic` near edges | aligned | Report both, though the guide's list has neither |
 | No central differences across an edge, only one-sided ones (App. C.6, p. 132) | Local fits use only points on the specimen | aligned | none |
 | Edges: the first point lies half a subset inside (Example 2.2, p. 14); a small step size gets closer (p. 79) | Subsets with at least 60% on the specimen, extrapolated beyond (stereo), 40% in 2D | differs: virtual work needs every point of a section | Report the share of extrapolated points |
@@ -152,7 +152,7 @@ The user's principle: choose the fit for an experiment on simulated data of that
 - **In addition, the guide asks for a VSG study on the images of the real test** (sec. 5.4.6). It needs no known truth, and shows whether the peak strain still rises as the gauge shrinks. If so, the measured peak is a lower bound only (p. 92). A simulation cannot show whether it resembles the test. *Inference*: use both; if peak strain against gauge size differs between them, do not trust the simulated choice.
 - **It also wants the noise floor of the final settings** from static images of the same test (p. 84).
 - **A different fit near edges is not discussed.** It allows subset shape functions which vary over the image (p. 78) and different gauge sizes in different parts of a test (p. 93). *Inference*: nothing speaks against it, but the report must then give both gauges.
-- **Judging by the flow curve is our own addition.** It can hide errors which cancel ([fit width](../lessons/fit-width.md)), so look at strain bias and noise apart as well, as the guide does.
+- **Judging by the flow curve is our own addition.** It can hide errors which cancel ([strain fit](../lessons/strain-fit.md)), so look at strain bias and noise apart as well, as the guide does.
 
 ## Gaps, by worth to identification
 

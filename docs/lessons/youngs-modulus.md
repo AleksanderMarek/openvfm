@@ -1,13 +1,39 @@
-# A wrong E moves the hardening, and DIC data do not show which E is right
+# A wrong Young's modulus changes the hardening, and DIC data do not reveal it
 
-**Lesson.** On `full_data` with large deformation, 200500 instead of 205000 MPa (2.2%) moves H by 33 MPa with the uniform field, 11 with total fields and 136 with incremental ones. The fit to DIC data does not tell which value is right: the residual was lowest between 201400 and 202800, and H came closer to the truth with the wrong E, probably because two errors cancel. The displacements of the FE model settled it: 200500 leaves 65 N², 205000 leaves 38967.
+**In short.** If the Young's modulus is wrong, the identification still gives a plausible result, because the hardening parameters compensate for the mistake. Determine the elastic parameters separately, before the plastic identification.
 
-**When it holds**
+## The question
 
-- An error of about 1% in strain, area or force shifts the balance of the elastic steps like an error in E. So identify E separately, from elastic images or unloading.
-- In the demonstrator, a force 5% too high raises the flow curve by 4.9 to 6.4% and not evenly by 5%, because E is held.
-- One dataset, one material.
+Our main dataset comes from simulated images. The reports of 2020 used a Young's modulus of 205000 MPa for it. We were not sure that this was correct, and asked how much it matters.
 
-**Older tables**: those with E = 205000 on the image datasets, to compare with the 2020 reports, contain this error. It partly cancels that of smoothing.
+## What we did
 
-**Records**: [which E fits `full_data`](../agents/records/sensitivity-fields.md#which-e-fits-full_data), [the FE model has E = 200500](../agents/records/displacements-from-images.md#the-fe-model-behind-the-images-has-e--200500), [demonstrator](../agents/records/demonstrator.md)
+We identified the yield stress and the hardening modulus H with several values of the Young's modulus, first from the DIC data. Later we repeated it with the exact displacements of the FE model behind the images.
+
+## What we found
+
+**A small error matters.** The two candidates, 200500 and 205000 MPa, differ by 2.2%. How far this moves H depends on the virtual fields:
+
+| Virtual fields | Change of H |
+|---|---|
+| SBVFs, which give more weight to points whose stress reacts to the parameters | 11 MPa |
+| Uniform virtual field, which counts every point in proportion to its volume | 33 MPa |
+| Incremental SBVFs, which use only the change of the sensitivity in each load step | 136 MPa |
+
+H itself is about 1500 to 1600 MPa in these identifications.
+
+**The DIC data do not show which value is right.** The residual was smallest for values between about 201400 and 202800 MPa, so it pointed to neither candidate. The wrong value even gave an H closer to the truth. Probably two errors cancelled each other.
+
+**The displacements of the FE model gave the answer.** With 200500 MPa, the sum of squared residuals was 65 N². With 205000 MPa it was about 39000 N². The input file of the FE model confirms 200500 MPa.
+
+## What follows
+
+- Identify the Young's modulus and Poisson's ratio from elastic images or from elastic unloading. The user decided that they are never part of the plastic identification.
+- An error of about 1% in the strain, the area or the force acts like an error of the Young's modulus. Check these quantities, too.
+- **An error of the force does not simply scale the flow curve.** In our demonstrator, a force which was 5% too high raised the flow curve by 5% over most of its length, but by up to 6.4% near first yield. The fixed Young's modulus prevents an even change.
+
+## Limits
+
+This is one dataset and one material. Some older tables in the records still use 205000 MPa, so that they can be compared with the reports of 2020. They contain this error.
+
+**Records**: [which value fits the data](../agents/records/sensitivity-fields.md#which-e-fits-full_data), [the FE model has 200500](../agents/records/displacements-from-images.md#the-fe-model-behind-the-images-has-e--200500), [error of the force](../agents/records/demonstrator.md)

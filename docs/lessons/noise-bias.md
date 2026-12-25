@@ -1,19 +1,36 @@
-# Strain noise biases the parameters, and repeating the test does not show it
+# Noise in the strain shifts the parameters, and repeating the test does not show it
 
-**Lesson.** Noise shifts the parameters far more than it scatters them. At 200 microstrain, new in every step, the uniform field gives Y0 +7.4% and H -22.8%, with a scatter of 0.03 and 0.2%. Ten times the noise gives 40 to 170 times the bias. So reduce noise before the fit: more draws, tests or starts do not reveal the error.
+**In short.** Noise makes the identified yield stress too high and the hardening modulus too low. This shift is much larger than the scatter between repeated tests. Reduce the noise before the identification, because more tests or more starting points do not reveal the error.
 
-**Why.** The model stress becomes too low. Noise turns the stress around the yield surface or takes it inside, and the average of points on a convex surface lies inside it. False plastic strain does accumulate, but its hardening is small and acts the other way.
+## The question
 
-**Noise which changes between steps is worse** than noise which is the same in all steps, because plastic flow turns a single deflection back. With total fields, H is wrong by -17.2 and -6.8%. For incremental fields the two are equally bad (-33.6 and -33.2%).
+One might expect that noise only scatters the results around the true values. The average of several tests would then be correct. We asked whether this is true.
 
-**More load steps with independent noise give more bias**: -0.26% in H at 50 steps, -0.70% at 250 and -1.03% at 500 (uniform field, 20 microstrain). The number of noisy increments matters, not the number of steps.
+## What we did
 
-**What helps**
+We took the exact strain of a notched specimen of a von Mises material and added random noise. We identified the yield stress Y0 and the hardening modulus H, and repeated this with 20 different noise patterns. We used two kinds of noise:
 
-- **Images before loading.** They remove the noise of the reference image, which is in all steps. Ten of them cut the noise of F from 131 to 70e-6 at sigma 2, and H rose from 1490 to 1542 (uniform) and 1324 to 1543 (incremental), with the filter in time on. With weaker noise they hardly changed the mean, but narrowed the spread of H between three sets from 8.7 to 1.6 MPa (uniform).
-- [Smoothing](smoothing-edges.md), whose own bias has the opposite sign.
-- [Treating false elastic unloading](elastic-unloading.md), with strong noise.
+- **Noise which is new in every load step**, as from the electronics of a camera.
+- **Noise which is the same in every load step**, as from the reference image. DIC compares every image with this one, so its noise enters all results.
 
-**When it holds**: von Mises with linear hardening. For Hill48 the bias was seen (8% at best at 200 microstrain, unsmoothed), but the cause was not studied again.
+## What we found
 
-**Records**: [how noise causes bias](../agents/records/noise-bias.md), [perturbation study](../agents/records/sensitivity-fields.md#size-of-the-perturbation-dx), [images before loading](../agents/records/smoothing-and-local-fits.md#images-before-loading-remove-the-noise-of-the-reference), [camera noise](../agents/records/riley-images.md#camera-noise), [Hill48](../agents/records/hill48.md#what-identifies-the-parameters-synthetic-tests)
+**The results shift, but hardly scatter.** With noise of 200 microstrain, new in every load step, and the uniform virtual field, H was 23% too low. The scatter between the 20 patterns was only 0.2%.
+
+**The reason is the curved yield surface.** The stress of a yielding point lies on the yield surface. Noise in the strain moves it along the surface or inside it. The surface is curved outwards, so the average of such stresses lies inside it. The calculated stress is therefore too low on average, and the parameters compensate for this. Noise also creates some false plastic strain, but its effect is small and has the opposite direction.
+
+**New noise in every load step is usually worse.** If the noise stays the same, it moves the stress only once, and the plastic flow then brings the stress back. We compared the two with sensitivity-based virtual fields (SBVFs), which give more weight to points whose stress reacts to the parameters. The error of H was -17% with new noise and -7% with constant noise. Incremental SBVFs, which use only the change of the sensitivity in each load step, are an exception. For them both kinds are equally bad, with -33%.
+
+**More noisy images give a larger shift.** With ten times as many load steps, each with its own noise, the error of H grew from about 0.3% to 1.0%. The noise was weak in this case.
+
+## What helps
+
+- **Take images before loading.** The average of about ten images of the unloaded specimen shows the noise of the reference image. Subtract it from all displacements (`--unloaded`). We tried this on simulated images with new noise in every image, together with smoothing in time. The noise of the deformation gradient fell by about half. H rose from 1490 to 1542 MPa with the uniform virtual field, where 1600 MPa is true. With weaker noise the average result hardly changed, but repeated tests agreed better.
+- **Smooth the displacements.** The error of the [strain fit](smoothing-edges.md) has the opposite sign, so the two partly cancel. A good result can therefore be luck.
+- **Treat false elastic unloading**, if the noise is strong. The lesson [False elastic steps](elastic-unloading.md) explains this option and its danger.
+
+## Limits
+
+We explained the cause for von Mises with linear hardening. For the anisotropic Hill48 model we saw the same kind of shift, but we did not study its cause again.
+
+**Records**: [how noise causes the shift](../agents/records/noise-bias.md), [images before loading](../agents/records/smoothing-and-local-fits.md#images-before-loading-remove-the-noise-of-the-reference), [weaker noise](../agents/records/riley-images.md#camera-noise), [Hill48](../agents/records/hill48.md#what-identifies-the-parameters-synthetic-tests)

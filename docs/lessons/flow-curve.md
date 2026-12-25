@@ -1,15 +1,34 @@
-# One test determines the flow curve, not Y0, K and n
+# One test determines the flow curve, but not each of its parameters
 
-**Lesson.** With Ludwik hardening, K and n correlate by 0.99. Noise of 10 N on the force, 0.16% of the largest, moves K by 7% on `fe_ludwik_exact`, but the flow curve by only 0.2% at a plastic strain of 0.01. Compare flow curves over the strains which were reached, not parameters.
+**In short.** The Ludwik hardening law has three parameters, and different combinations of them give almost the same flow curve. Compare flow curves over the strain which was reached in the test. Do not compare single parameters.
 
-**When it holds**
+## The question
 
-- Exact data already show it: K is off by 1.8 to 3.3% and the flow curve by at most 0.44%.
-- A wrong n hides in the residual. With n held at 0.45 instead of 0.51 the uniform field leaves 4.1 N RMS and a flow curve within 1.9%. A load cell with an error of a few N cannot tell them apart.
-- **More strain helps.** `full_data`, with a median plastic strain of 0.026 against 0.006 at the end, determines all three about four times better.
-- The condition number alone does not rank the virtual fields: incremental ones have the best and not the smallest errors.
-- The wrong law can be seen with exact data: linear hardening on these data leaves 28406 N², against 3.4 with Ludwik. With realistic images it is harder to notice, see the [demonstrator](../demonstrator.md#10-realistic-images).
+The Ludwik law describes the yield stress as Y0 + K p^n, where p is the plastic strain. We asked how well one notched test determines Y0, K and n.
 
-**Limits**: the errors above are for noise on the force, to first order. Strain noise also biases the parameters, see [noise](noise-bias.md).
+## What we did
+
+We used an exact simulated test, where strain and force have no noise. We calculated how much each parameter would change if every measured force had a random error of 10 N, which is 0.16% of the largest force. We also held n at a wrong value and fitted the other two parameters.
+
+## What we found
+
+- **K is uncertain, but the flow curve is not.** With the uniform virtual field, the error of the force scatters K by 7%. The flow curve changes by only 0.2% at a plastic strain of 0.01. The reason is that K and n change together: a higher K with a higher n gives nearly the same curve.
+- **Exact data show the same.** Small errors of the FE data move K by 2 to 3%, while the flow curve is wrong by at most 0.44%.
+- **The residual does not reveal a wrong n.** We set n to 0.45 instead of 0.51. The flow curve changed by at most 1.9%, and the residual was about 4 N. A real load cell often has a larger error.
+- **Larger strain helps.** On another specimen half of the points reached a plastic strain of 0.026, instead of 0.006. All three parameters were then about four times more certain.
+
+**A wrong hardening law can be seen, if the data are good.** Our data were made with Ludwik hardening. With linear hardening, the sum of squared residuals was 28406 N², against 3.4 N² with the Ludwik law. With realistic images this difference is [harder to notice](../demonstrator.md#10-realistic-images).
+
+## What follows
+
+- Compare two results by their flow curves, over the strain which the test reached.
+- Do not quote K or n alone, and do not extend the flow curve far beyond the measured strain. The curves separate there.
+- To determine the parameters better, reach larger strain in the test.
+
+## Limits
+
+These numbers describe small random errors of the force. Noise in the strain also [shifts the parameters](noise-bias.md), and this is a different effect.
+
+The common measure for such problems, the condition number of the least squares problem, did not predict which virtual fields give the smallest error.
 
 **Records**: [Ludwik hardening](../agents/records/ludwik-hardening.md)
