@@ -148,4 +148,4 @@ Rows beyond the region hardly matter; the whole notch halves the error of r at 0
 | F12 | 47 | 72 | 44 |
 | F21 | 49 | 94 | 46 |
 
-Displacement of one point, from differences of neighbours: 0.0082 (Ux) and 0.0086 (Uy) pixels, of which 0.005 new in every image. Median change of F22 per step 1150e-6. The 26e-6 of [load-steps.md](load-steps.md) is of the demonstrator, not of this dataset.
+Displacement of one point, linear trend in space removed: 0.0104 (Ux) and 0.0111 (Uy) pixels, change between steps 0.0092 and 0.0094. (Differences of neighbours give 0.008, too low, since their subsets overlap.) Two cameras; static 2D DIC with the same look has 0.014, real images 0.016 to 0.0175 ([realistic-images.md](realistic-images.md)). Median change of F22 per step 1150e-6. The 26e-6 of [load-steps.md](load-steps.md) is of the demonstrator, not of this dataset.

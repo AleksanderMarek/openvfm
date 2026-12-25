@@ -34,7 +34,7 @@ All tests use the same specimen: a sheet 45 mm wide, with a round notch of radiu
 
 In the noisy folders, F was calculated once from `Ux` and `Uy`. A plane was fitted to the displacements around each point, with Gaussian weights of standard deviation 2.65 points. No correction for bending was made. The logarithmic strain follows from F as ½ ln(F Fᵀ), with the matrix logarithm. The displacements are in axes which tilt with the sheet.
 
-For `von_mises/noisy`, we compared the result with the FE model. The displacement of a point has a random error of about 0.008 pixels, or 0.16 µm. After the plane fit, F has an RMS error of about 50 microstrain inside the specimen, and of 70 to 100 microstrain near the notches and side edges.
+For `von_mises/noisy`, we compared the result with the FE model. The displacement of a point has an RMS error of about 0.011 pixels, or 0.2 µm. After the plane fit, F has an RMS error of about 50 microstrain inside the specimen, and of 70 to 100 microstrain near the notches and side edges.
 
 The settings in each folder make the program start from F. The option `--from displacements` starts from `Ux` and `Uy` instead.
 
