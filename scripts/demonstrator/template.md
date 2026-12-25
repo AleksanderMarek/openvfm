@@ -23,7 +23,7 @@ The same smoothing puts the uniform field at {{curve.displacements_uniform:.2f}}
 
 ## Run it yourself
 
-It needs no data from the author, only the [setup in the README](../README.md#prerequisites-and-setup): Rust, uv and CalculiX.
+It needs no data from the author, only the [setup](setup.md): Rust, uv and CalculiX.
 
 ```sh
 export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
