@@ -70,6 +70,10 @@ Worst seed, uniform / total, on the demonstrator as they are and raised, then on
 - **The free surface** as "no shear along the edge", which holds for isotropic materials only, helps exact data and hardly the noise. The full condition (uniaxial stress) was not tried, nor were regularisation by equilibrium, correction of DIC at cut subsets, or other virtual fields.
 - **Why a quadratic**: this is known for local polynomials (Ruppert and Wand 1994, Annals of Statistics 22, 1346; cited from memory, the paper was not read again). For a first derivative an even order has the same order of bias at an edge as inside, an odd order loses one.
 
+## Removing points at free edges
+
+2026-12-23, demonstrator, from the text of issue 37 (first evidence, before the protocol; added here on 2026-12-25). Largest error of the flow curve in %, uniform / total: with exact F, dropping one ring of points at the outline gives +2.28 / +2.63. With the default fit, dropping two rings gives +3.62 / +4.28 from exact displacements and +3.93 / +4.37 from noise seed 1, against -1.62 / -0.75 and -1.34 / -0.71 with all points. Their part of the internal work is missing, so points at edges stay.
+
 ## Limits
 
 - One test specimen, three seeds, one pattern of speckles. The differences which decide, 0.03 and 0.17%, are smaller than the spread of the seeds, so for total fields with strong noise the two fits are equal and not ranked.

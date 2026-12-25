@@ -1,21 +1,50 @@
-# Whether a test has enough load steps shows only if the fit is repeated with half of them
+# To see whether a test has enough load steps, repeat the identification with half of them
 
-**Lesson.** The solver takes the strain path as straight within a step, which costs little with total fields: 14 steps were at most 0.24% off, 28 steps 0.1%. The uniform field with Hill48 needed about 50 steps for 0.4%. The steps were the same size in both cases, and changed the force alike. What differs is how well the fields determine the material. **So no limit on the strain increment works**; leave out every second step, fit again and compare.
+**In short.** The solver assumes that the strain changes along a straight line between two images. If there are too few load steps, this causes an error. The size of the steps does not show how large the error is. The method which works is to leave out every second load step, identify again and compare.
 
-**The rule**, for uniform and total fields: there are too few steps if there are fewer than 10, or if the result changes by more than 0.35% in stress or 0.035 in r. The change is about the size of the error itself, because the error falls like 1 / N. The true error was at most twice as large. On data not used to make the rule it found all 10 tests which were more than 0.5% off, all of them Hill48 with the uniform field, with 2 false alarms in 81.
+## The question
 
-**In the program**: `--check-steps` of the command line (off by default) makes the two extra fits and prints for each half the change of the flow curve, or of stress, r and equibiaxial stress for Hill48 and Yld2000-2D, with this rule beside it as guidance. It leaves steps out after F has been computed. With incremental fields it prints the numbers and says that they do not show that there are enough steps.
+A load step is one image with its force. A test has perhaps 20 to 50 of them. We wanted a simple rule which tells before the analysis whether this is enough, for example a largest allowed strain increment.
 
-**Which steps.** Spread them over the test, as images at a constant rate do. Of 12 steps, 2 to 4 up to a plastic strain of 0.2% are enough. Many steps near yield and few later is the worst choice.
+## What we did
 
-**More steps are not always better.** Noise which is new in every image is integrated along the path. With strong noise (68e-6 in F) its error with total fields was 0.2 to 0.7% with 28 steps and 2.0 to 2.3% with 224. A second specimen seemed to prefer many steps, but only because its smoothing error has the opposite sign. No upper limit follows from this. A warning by the rule can therefore also mean many noisy steps.
+We simulated tests with up to 224 load steps and identified the parameters. Then we left out more and more load steps and observed how the result changed. We used exact strain, so noise played no role in this part.
 
-**When it does not hold**
+## What we found
 
-- **Incremental fields**: the rule misses 5 of 12, and their results jump with the choice of steps.
-- **Unloading or paths which turn sharply** were not tested. All tests load monotonically.
-- **On the real DC04 tests the rule raises the alarm almost everywhere**: 5 of 38 sound fits pass with 24 to 47 steps, although as many steps cost 0.02% on a synthetic test. Halves move the result by up to 1.3%. With twice the steps it moves by 0.1 to 1.5%, mostly less than repeats differ, and repeats agree no better. The change depends on which image is taken, so it also measures noise and a model which does not hold. A flag there does not show that steps are missing, nor that there are enough.
+**No rule for the size of the steps works.** With sensitivity-based virtual fields (SBVFs), which give more weight to points whose stress reacts to the parameters, 14 load steps were enough. The error was at most 0.24%. The uniform virtual field, which counts every point in proportion to its volume, needed about 50 load steps with the anisotropic Hill48 model. The steps had the same size in both cases. The difference is how well the virtual fields determine the material.
 
-**Tried and dropped**: number of steps alone, largest strain or plastic increment, increment at first yield, turning of the path, change of stress or force with half the steps. To miss no bad test, each of them had to flag about half of the good ones or more.
+**A repetition with half of the steps works.** The result changes by about as much as the error itself. In our tests, the true error was at most twice this change. We therefore use the following rule. There may be too few load steps if one of these is true:
+
+- The test has fewer than 10 load steps.
+- The stress of the flow curve changes by more than 0.35% when every second load step is left out.
+- For an anisotropic material, an r-value changes by more than 0.035.
+
+We tested the rule on simulated tests which we had not used to make it. It found all 10 results with an error above 0.5%, and gave 2 false alarms for 81 good results. All 10 were of the same kind: Hill48 with the uniform virtual field.
+
+**The load steps should be spread over the whole test.** A few steps near the start of yielding are enough. Of 12 load steps, 2 to 4 should lie below a plastic strain of 0.2%. Many steps near yielding and few later was the worst choice. Images at a constant rate give a good distribution without further effort.
+
+**More load steps are not always better.** Noise which is new in every image adds up along the strain path. In one test with strong noise and SBVFs, noise added an error of at most 0.7% with 28 load steps. With 224 load steps it was about 2%. We do not give an upper limit, because the errors of noise and smoothing partly cancel and the balance depends on the specimen.
+
+## How to use it
+
+The option `--check-steps` makes the two extra identifications, one for each half of the load steps. It prints how much the result changes, and the limits of the rule beside it. It is off by default, by decision of the user. The limits are guidance and not a test which is passed or failed.
+
+## When it does not hold
+
+- **Real tests give an alarm almost always.** Of 38 plausible identifications of the DC04 tests, only 5 stayed below the limits. Tests with as many load steps were accurate in our simulations. With twice as many load steps, repeated tests did not agree better. Noise and a wrong material model also change the result when steps are left out. An alarm therefore does not prove that steps are missing, but it also does not show that there are enough.
+- **Incremental SBVFs**, which use only the change of the sensitivity in each load step. The rule missed 5 of 12 inaccurate results.
+- **Unloading and sharp turns of the strain path** were not tested.
+
+## What we tried and dropped
+
+We looked for a limit on a single quantity, without a repeated identification:
+
+- the number of load steps
+- the largest strain increment, plastic increment, or increment at first yield
+- the turning of the strain path
+- the change of the stress or of the force when every second step is left out
+
+To find every inaccurate test, each of these would have raised a false alarm for about half of the good tests or more.
 
 **Records**: [how many load steps are enough](../agents/records/load-steps.md), [the real tests](../../studies/dc04/log.md#load-steps-of-the-real-tests), [finer steps and noise](../agents/records/noise-bias.md#finer-load-steps-and-the-size-of-dx)
