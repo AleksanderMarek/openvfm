@@ -322,7 +322,7 @@ def test_d_specimen_goes_through_the_published_coordinates():
 
 
 @pytest.mark.parametrize("name", ["perforated-cross", "compliant"])
-def test_outlines_from_cad(name):
+def test_smooth_and_symmetric_outlines(name):
     """Parts meet without corners, which a wrong digit would make, and both axes are axes of
     symmetry."""
     outline = OUTLINES[name].sheet
@@ -344,7 +344,7 @@ def test_outlines_from_cad(name):
         assert np.allclose(row, outline.intervals(-y), atol=1e-6)
 
 
-# Of quarter models, read from the CAD of both shapes: size, points where parts meet, and
+# Of a quarter model, read from the CAD: size, points where parts meet, and
 # (radius, a point in the middle of the arc).
 CAD = {
     "compliant": (

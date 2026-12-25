@@ -1,20 +1,20 @@
 # Specimens for FE: outlines, regions, meshes
 
-2026-12-24, issue #46. The author of this project approved the outlines of the first four on 2026-12-24. Since then the perforated cross has its CAD values, the compliant specimen was added, and regions were made taller (issue #54). The author of this project approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). What each shape shows, in pictures: [gallery.md](gallery.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
+2026-12-24, issue #46. The author of this project approved the outlines of the first four on 2026-12-24. Since then the compliant specimen was added, and regions were made taller (issue #54). The author of this project approved the regions, the fields of view and the compliant specimen on 2026-12-24, with a pull of 1.75 mm for the hourglass. Runs: [log.md](log.md). What each shape shows, in pictures: [gallery.md](gallery.md). Why the first four is in [specimen-geometries.md](specimen-geometries.md); the code is `scripts/fe/shapes.py`, where every dimension has its source.
 
 ![All shapes at one scale](figures/overview.png)
 
 | | Spline notch | D | Hourglass | Perforated cross | Compliant | *Deep-notched* (`deep-notched-tall`) |
 |---|---|---|---|---|---|---|
 | Source | [Zhang 2022](https://doi.org/10.1016/j.ijsolstr.2022.111543), Fig. 3a | [Jones 2024](https://doi.org/10.1038/s41597-024-03949-y), [data, CC0](https://doi.org/10.25452/figshare.plus.25483534) | [Nishiwaki 2025](https://doi.org/10.1088/1742-6596/3104/1/012032), Fig. 2 | [Maček 2020](https://doi.org/10.3390/met10040542), Fig. 2 | [Barroqueiro 2020](https://doi.org/10.1016/j.ijmecsci.2020.105764), Fig. 11, scaled by 0.45 | 2020 paper |
-| Certainty | points printed, curve between them assumed: 0.07 mm mean, 0.2 mm at 95% | coordinates published | main dimensions printed, rest measured: 0.05 mm | CAD of the authors | CAD of the author of this project | printed |
+| Certainty | points printed, curve between them assumed: 0.07 mm mean, 0.2 mm at 95% | coordinates published | main dimensions printed, rest measured: 0.05 mm | main dimensions printed, rest measured: 0.05 mm, small fillets 0.1 mm | CAD of the author of this project | printed |
 | Model, mm (width x between held ends) | 30 x 138 | 82.6 x 110.1 | 40 x 70 | 30 x 70 | 65.7 x 140 | 45 x 75 |
-| Smallest radius, mm | 1.4 (tongue), 1.6 (lobes) | 2.54 | 1.0 (outer hole corners), 2, 3 | 0.5 (corners of the holes), 1 | 0.9 (slanted slots), 2.25, 2.7 | 11 |
+| Smallest radius, mm | 1.4 (tongue), 1.6 (lobes) | 2.54 | 1.0 (outer hole corners), 2, 3 | 0.41 (corners of the large holes), 0.48, 0.55, 0.85, 1 | 0.9 (slanted slots), 2.25, 2.7 | 11 |
 | Thickness in the source, mm | 1.2 | 1.5 | 1.0 | 0.68 | at least 4 at full size, so 1.8 here, against buckling | 1.5 |
 | Share of points within 1.3 mm of an edge | 22% | 11% | 32% | 34% | 21% | 12% |
-| Elements (CPS8R) | 13016 | 6862 | 9452 | 13376 | 13128 | 5918 |
+| Elements (CPS8R) | 13016 | 6862 | 9452 | 13568 | 13128 | 5918 |
 | Element sides in 90° of the smallest radius | 13 | 13 | 13 | 8 | 13 | 58 |
-| Smallest scaled Jacobian | 0.39 | 0.47 | 0.61 | 0.55 | 0.37 | 0.50 |
+| Smallest scaled Jacobian | 0.39 | 0.47 | 0.61 | 0.44 | 0.37 | 0.50 |
 | Pull, mm | 1.1 | 5.0 | 1.75 | 1.6 | 3.6 | 2.7 |
 
 ## Regions and fields of view
@@ -96,9 +96,9 @@ Measured in the figures against the width of 45 mm, within about 0.5 mm. **The n
 ![Perforated cross](figures/perforated-cross.png)
 ![Field of view](figures/perforated-cross-view.png)
 
-- From the CAD of the authors (quarter model, January 2020), which is not in this repository; the coordinates are in issue #54. The outline measured in the figure before was at most 0.087 mm off, 0.016 mm on average.
-- Smallest radius 0.5 mm, not 0.41 as measured; the tip of the small hole is R1, not 0.85; an arc of R60 joins R8 and R1.
-- **Assumed**: held at the ends of the drawing, 70 mm apart. The CAD ends there too, and the source says only that the clamped part is that of a standard tensile specimen. The large holes end 7 mm from there, so the grips matter; ask or test before a real one is cut.
+- From Fig. 2 of the paper, which is open access: the printed dimensions, and arcs which we fitted to the printed curves for the rest. We expect errors of 0.05 mm in positions, and 0.1 mm in the small fillets (0.41 to 0.55 mm).
+- **The results of the study were made with a slightly different outline**, from drawings which the authors gave us. The two outlines differ by 0.016 mm on average and by 0.087 mm at most, but some fillets differ more in radius: 0.41 against 0.5 mm in the large holes, and 0.85 against 1 mm at the tip of the small holes. A new run will therefore not give exactly the same numbers. We did not repeat the runs.
+- **Assumed**: held at the ends of the drawing, 70 mm apart. The source says only that the clamped part is that of a standard tensile specimen. The large holes end 7 mm from there, so the grips matter; ask or test before a real one is cut.
 - The region ends just inside the lower part of the large holes (from 13.7 mm), but the 8 rows to be removed contain that part: what stays ends at 13.2 mm, between small and large holes. Its rows are whole sections: four branches, the small holes, both outer bridges.
 - To hold the large holes as well, the region would be about 65 of the 70 mm, at 0.27 mm.
 

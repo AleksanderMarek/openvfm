@@ -80,5 +80,5 @@ Ranked by value.
 
 S. Kumar, D. T. Seidl, B. N. Granzow, J. Yang, J. N. Fuhg. *A comparative study of calibration techniques for finite strain elastoplasticity: Numerically-exact sensitivities for FEMU and VFM.*
 
-- Read: [arXiv:2503.19782v1](https://arxiv.org/abs/2503.19782), 25 March 2025, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), [local copy](../../reference/papers/kumar-2025-femu-vfm-exact-sensitivities.pdf).
+- Read: [arXiv:2503.19782v1](https://arxiv.org/abs/2503.19782), 25 March 2025, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), [local copy](https://arxiv.org/abs/2503.19782).
 - Published: *Computer Methods in Applied Mechanics and Engineering* 444, 118159 (2025), [doi:10.1016/j.cma.2025.118159](https://doi.org/10.1016/j.cma.2025.118159), under Elsevier's terms.

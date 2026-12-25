@@ -1,7 +1,7 @@
 """Specimens other than notched sheets, for a machine which pulls along y.
 
 Every dimension has its source here: [P] printed in the source, [C] published
-coordinates, [D] CAD of the authors or the user, [F] measured by us in a figure of the
+coordinates, [D] CAD of the author of this project, [F] measured by us in a figure of the
 source, with the error we expect, [A] our assumption. `studies/specimens/specimen-shapes.md` has drawings and comments. The
 measurements were made on 2026-12-24 in the figures of the open access PDFs, scaled by
 the printed dimensions.
@@ -118,12 +118,6 @@ def hourglass() -> Outline:
     return Outline(rounded(right + left), [hole, hole.moved(-1)])
 
 
-def on_circle(centre, radius, towards) -> tuple[float, float]:
-    centre = np.array(centre, float)
-    d = np.array(towards, float) - centre
-    return tuple(centre + radius * d / np.hypot(*d))
-
-
 def touching(c1, r1, c2, r2, near) -> np.ndarray:
     """The point at distances `r1` and `r2` from two centres which is nearer to `near`:
     the centre of a fillet of radius r between circles, for distances R + r or R - r."""
@@ -134,6 +128,12 @@ def touching(c1, r1, c2, r2, near) -> np.ndarray:
     h = np.sqrt(r1**2 - a**2) * np.array([-along[1], along[0]])
     both = c1 + a * along + h, c1 + a * along - h
     return min(both, key=lambda p: np.hypot(*(p - near)))
+
+
+def on_circle(centre, radius, towards) -> tuple[float, float]:
+    centre = np.array(centre, float)
+    d = np.array(towards, float) - centre
+    return tuple(centre + radius * d / np.hypot(*d))
 
 
 def perforated_cross() -> Outline:

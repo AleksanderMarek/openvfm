@@ -31,4 +31,4 @@ Gonçalves, Oliveira, Thuillier, Andrade-Campos, 2024. *Key performance indicato
 
 ## Reference
 
-International Journal of Mechanical Sciences 264 (2024) 108821. [doi:10.1016/j.ijmecsci.2023.108821](https://doi.org/10.1016/j.ijmecsci.2023.108821), CC BY 4.0. [Copy](../../reference/papers/goncalves-2024-key-performance-indicators.pdf).
+International Journal of Mechanical Sciences 264 (2024) 108821. [doi:10.1016/j.ijmecsci.2023.108821](https://doi.org/10.1016/j.ijmecsci.2023.108821), CC BY 4.0. [Copy](https://doi.org/10.1016/j.ijmecsci.2023.108821).

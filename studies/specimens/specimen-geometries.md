@@ -95,7 +95,7 @@ Read in full or nearly so, unless noted. DOIs were checked against Crossref.
 2. Germain et al. 2025, ESAFORM, [10.21741/9781644903599-169](https://doi.org/10.21741/9781644903599-169).
 3. Germain et al. 2025, IDDRG, [10.1051/matecconf/202540801075](https://doi.org/10.1051/matecconf/202540801075). [Note on 2 and 3](../../docs/literature/germain-2025-heterogeneous-tests-forming-validation.md).
 4. Zhang et al. 2022, [10.1016/j.ijmecsci.2021.106891](https://doi.org/10.1016/j.ijmecsci.2021.106891). Results and conclusions.
-5. Marek et al. 2020, [in this repository](../../reference/papers/marek-2020-experimental-validation.pdf). Relevant parts.
+5. Marek et al. 2020, [10.1007/s11340-019-00575-3](https://doi.org/10.1007/s11340-019-00575-3). Relevant parts.
 6. Maček et al. 2020, [10.3390/met10040542](https://doi.org/10.3390/met10040542).
 7. Nishiwaki, Tsutamori, Hu 2025, [10.1088/1742-6596/3104/1/012032](https://doi.org/10.1088/1742-6596/3104/1/012032).
 8. Jones et al. 2024, [10.1038/s41597-024-03949-y](https://doi.org/10.1038/s41597-024-03949-y); data, drawings and outlines, CC0, 287 GB in all: [10.25452/figshare.plus.25483534](https://doi.org/10.25452/figshare.plus.25483534).

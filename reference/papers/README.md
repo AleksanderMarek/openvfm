@@ -1,6 +1,6 @@
 # Papers
 
-Unchanged copies. The three papers by Marek et al. are publisher versions, open access under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The paper by Kumar et al. is the arXiv version, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Notes on papers are in [`docs/literature`](../../docs/literature/README.md).
+The papers behind this project. The files are not in the repository: the links lead to them, and all are open access. A copy with the name in the first column may lie in this folder, where git ignores it. Notes on papers are in [`docs/literature`](../../docs/literature/README.md).
 
 | File | Reference | Read it for |
 |---|---|---|

@@ -126,4 +126,4 @@ The folder `docs/agents` and the file `AGENTS.md` are written for coding agents.
 
 ## Licence
 
-The program is under the [MIT licence](LICENSE). This does not cover the folder `reference`, which holds papers under their own licences and older MATLAB code. The public dataset is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The program is under the [MIT licence](LICENSE). The original MATLAB code in [`reference/matlab`](reference/matlab/README.md) comes from the PhD of the author and is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The public dataset is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
