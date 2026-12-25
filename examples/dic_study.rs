@@ -201,7 +201,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("none".to_string(), None, Spacing::PerAxis),
         (
             "MATLAB, 2".to_string(),
-            Some(Smoothing::matlab(2.0)),
+            Some(Smoothing::off_centre(2.0)),
             Spacing::Mean,
         ),
     ];

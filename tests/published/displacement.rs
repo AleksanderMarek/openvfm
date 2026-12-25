@@ -105,7 +105,7 @@ fn compare(label: &str, field: &DeformationField) -> [[(f64, f64); 4]; 2] {
 }
 
 pub fn exported_coordinates_are_those_of_the_prepared_data() {
-    let field = computed(Smoothing::matlab(2.0), Spacing::Mean);
+    let field = computed(Smoothing::off_centre(2.0), Spacing::Mean);
     let coords = &images().measured.coords;
     for (a, b) in [(&field.x, &coords.x), (&field.y, &coords.y)] {
         for (a, b) in a.iter().zip(b) {
@@ -117,7 +117,7 @@ pub fn exported_coordinates_are_those_of_the_prepared_data() {
 }
 
 pub fn matlab_settings_reproduce_the_stored_gradient() {
-    let smoothing = Smoothing::matlab(2.0);
+    let smoothing = Smoothing::off_centre(2.0);
     assert_eq!(smoothing.window, 12);
     let [interior, _] = compare("MATLAB", &computed(smoothing, Spacing::Mean));
     assert!(interior.iter().all(|&(max, _)| max < 1e-13));
@@ -126,7 +126,7 @@ pub fn matlab_settings_reproduce_the_stored_gradient() {
 pub fn spacing_per_axis_and_edge_differences_are_small() {
     let [interior, edge] = compare(
         "per axis",
-        &computed(Smoothing::matlab(2.0), Spacing::PerAxis),
+        &computed(Smoothing::off_centre(2.0), Spacing::PerAxis),
     );
     assert!(interior.iter().all(|&(max, _)| max < 2e-6));
     // MATLAB fills edge points by interpolation across the convex hull, not by
@@ -143,7 +143,7 @@ pub fn centred_window_differs_by_the_half_point_shift() {
     // Averaging the MATLAB result over the four points around (row - 1/2,
     // col - 1/2) undoes most of its shift.
     let centred = computed(smoothing, Spacing::Mean).deformation;
-    let shifted = computed(Smoothing::matlab(2.0), Spacing::Mean).deformation;
+    let shifted = computed(Smoothing::off_centre(2.0), Spacing::Mean).deformation;
     let t = centred.ntime() - 1;
     let (a, b) = (&centred.time_steps[t].c22, &shifted.time_steps[t].c22);
     let (mut same_point, mut half_point) = (0.0, 0.0);
@@ -201,10 +201,10 @@ pub fn identification_from_displacements() {
     // Even with the MATLAB settings the result differs a little: the 216 edge
     // points are filled differently.
     for (label, smoothing, spacing) in [
-        ("MATLAB settings", Smoothing::matlab(2.0), Spacing::Mean),
+        ("MATLAB settings", Smoothing::off_centre(2.0), Spacing::Mean),
         (
             "per axis, window 12",
-            Smoothing::matlab(2.0),
+            Smoothing::off_centre(2.0),
             Spacing::PerAxis,
         ),
         (
@@ -221,7 +221,7 @@ pub fn identification_from_displacements() {
 /// Outline points of the trimmed grid are those without all four neighbours in
 /// the untrimmed one.
 pub fn areas_agree_with_the_stored_ones() {
-    let field = computed(Smoothing::matlab(2.0), Spacing::Mean);
+    let field = computed(Smoothing::off_centre(2.0), Spacing::Mean);
     let raw = &images().raw;
     let trim = Trim {
         rows: 1..108,
@@ -271,7 +271,7 @@ pub fn identification_from_displacements_coordinates_force_and_thickness() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/full_data_displacement");
     let force = Force::from_csv(&folder.join("FGlob.csv")).unwrap();
     let options = GradientOptions {
-        smoothing: Some(Smoothing::matlab(2.0)),
+        smoothing: Some(Smoothing::off_centre(2.0)),
         spacing: Spacing::Mean,
         trim: Some(Trim {
             rows: 1..108,

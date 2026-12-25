@@ -348,7 +348,7 @@ fn bad_input_is_an_error_without_a_panic() {
         fails(&with(&args), expected);
     }
     fails(
-        &with(&["--window", "matlab", "--smoothing", "none"]),
+        &with(&["--window", "off-centre", "--smoothing", "none"]),
         "needs smoothing",
     );
     fails(
@@ -427,8 +427,8 @@ fn the_default_method_is_the_linear_fit_with_all_modes() {
             "centred window of 13 points, sigma 2;",
         ),
         (
-            &["--window", "matlab"],
-            "MATLAB window of 12 points, sigma 2;",
+            &["--window", "off-centre"],
+            "off-centre window of 12 points, sigma 2;",
         ),
         (&["--smoothing", "none"], "smoothing: none;"),
     ] {

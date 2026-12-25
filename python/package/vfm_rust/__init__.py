@@ -26,7 +26,6 @@ from ._core import (
 from ._enums import (
     BendingCorrection,
     Formulation,
-    GaussianWindow,
     HardeningLaw,
     Modes,
     Smoothing,
@@ -42,7 +41,6 @@ __all__ = [
     "Deformation",
     "Fit",
     "Formulation",
-    "GaussianWindow",
     "HardeningLaw",
     "Material",
     "Modes",

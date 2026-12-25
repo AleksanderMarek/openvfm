@@ -57,7 +57,7 @@ for smoothing in (1.5, 2.65, 4):
 
 | | |
 |---|---|
-| `deformation(x, y, ux, uy, thickness=...)` | F, areas and noise. `method`, `smoothing`, `window`, `modes`, `bending_correction`, `trim`, `ends`; the defaults are those of the command line |
+| `deformation(x, y, ux, uy, thickness=...)` | F, areas and noise. `method`, `smoothing`, `modes`, `bending_correction`, `trim`, `ends`; the defaults are those of the command line |
 | `Deformation.problem(force, ...)` | prepares a test; `formulation`, `unloading`, and `material_angle` for anisotropy |
 | `Problem.large_deformation(f, x, y, area, force, ...)`, `Problem.small_strain(strain, ...)` | the same from your own F or strain |
 | `Problem.set_fields(...)` | a `VirtualFields`: the uniform virtual field or sensitivity-based virtual fields (SBVFs); or your own virtual fields |
@@ -76,14 +76,13 @@ for smoothing in (1.5, 2.65, 4):
 
 ## Choices
 
-Where an argument is a choice between fixed names, give a member of an enum, for example `vfm.HardeningLaw.LUDWIK`. Your editor lists the members and shows what each one means. The matching string, here `"ludwik"`, works too. A string which matches no member is a `ValueError`, whose message lists the strings.
+Where an argument is a choice between fixed names, give a member of an enum, for example `vfm.HardeningLaw.LUDWIK`. Your editor lists the members and shows what each one means. The matching string, here `"ludwik"`, works too, although type checkers accept the members only. A string which matches no member is a `ValueError`, whose message lists the strings.
 
 | Enum | Argument | Members |
 |---|---|---|
 | `YieldCriterion` | `criterion` of `Material` | `VON_MISES` (default), `HILL48`, `YLD2000_ROLLING`, `YLD2000` |
 | `HardeningLaw` | `hardening` of `Material` | `LINEAR` (default), `LUDWIK`, `SWIFT`, `VOCE` |
 | `StrainMethod` | `method` of `deformation` | `LINEAR_FIT` (default), `QUADRATIC_FIT_NEAR_EDGES`, `QUADRATIC_FIT_AT_NOTCHES`, `GAUSSIAN_AVERAGE` |
-| `GaussianWindow` | `window` of `deformation` | `CENTRED` (default), `MATLAB` |
 | `Formulation` | `formulation` of `Deformation.problem` | `LARGE_DEFORMATION` (default), `SMALL_STRAIN` |
 | `VirtualFields` | `fields` of `set_fields` | `UNIFORM` (default), `TOTAL_SBVF`, `INCREMENTAL_SBVF` |
 | `Unloading` | `unloading`, where a test is prepared | `NONE` (default), `HOLD`, `EXTRAPOLATE`, `HOLD_UNTIL_YIELD` |

@@ -139,7 +139,7 @@ pub(super) struct DataArgs {
     pub(super) material_angle: Option<f64>,
     /// The outer `None`, here and below, is for an option which was not given.
     pub(super) sigma: Option<Option<f64>>,
-    pub(super) matlab_window: Option<bool>,
+    pub(super) off_centre_window: Option<bool>,
     pub(super) method: Option<MethodName>,
     pub(super) modes: Option<Modes>,
     pub(super) unloaded: Option<PathBuf>,
@@ -154,7 +154,7 @@ impl DataArgs {
         let displacement_options = [
             ("--thickness", self.thickness.is_some()),
             ("--smoothing", self.sigma.is_some()),
-            ("--window", self.matlab_window.is_some()),
+            ("--window", self.off_centre_window.is_some()),
             ("--method", self.method.is_some()),
             ("--modes", self.modes.is_some()),
             ("--unloaded", self.unloaded.is_some()),
@@ -344,14 +344,14 @@ impl DataArgs {
 
     fn method(&self) -> Result<Method, String> {
         // Without --method, the options which only the Gaussian has choose it.
-        let gaussian = self.matlab_window.is_some() || self.sigma == Some(None);
+        let gaussian = self.off_centre_window.is_some() || self.sigma == Some(None);
         let name = self.method.unwrap_or(if gaussian {
             MethodName::Gaussian
         } else {
             MethodName::Linear
         });
         if name != MethodName::Gaussian {
-            if self.matlab_window.is_some() {
+            if self.off_centre_window.is_some() {
                 return Err("--window is for --method gaussian".to_string());
             }
             let sigma = self.sigma.unwrap_or(Some(LINEAR_SIGMA));
@@ -364,17 +364,17 @@ impl DataArgs {
             });
         }
         let sigma = self.sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
-        let matlab = self.matlab_window.unwrap_or(false);
-        if matlab && sigma.is_none() {
+        let off_centre = self.off_centre_window.unwrap_or(false);
+        if off_centre && sigma.is_none() {
             return Err("--window needs smoothing".to_string());
         }
         Ok(Method::Gaussian {
-            smoothing: sigma.map(if matlab {
-                Smoothing::matlab
+            smoothing: sigma.map(if off_centre {
+                Smoothing::off_centre
             } else {
                 Smoothing::centred
             }),
-            spacing: if matlab {
+            spacing: if off_centre {
                 Spacing::Mean
             } else {
                 Spacing::PerAxis

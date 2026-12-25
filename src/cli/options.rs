@@ -118,8 +118,9 @@ Displacements only:
                   grid points; none, gaussian only, for differences alone
                   [default: 2 for gaussian, 2.65 for the others]
   --window W      smoothing window of the gaussian method: centred, 2 ceil(3 S) + 1
-                  points, or matlab, the even window of floor(6 S) points and the
-                  grid spacing of the MATLAB original [default: centred]
+                  points; or off-centre, floor(6 S) points and one grid spacing for
+                  both axes, only to reproduce results of the MATLAB original,
+                  shifted by half a point if that number is even [default: centred]
   --modes N       modes in time to keep: auto, those which stand out from noise (at
                   least 20 load steps), a number, or all [default: all]
   --unloaded DIR  Ux/ and Uy/, X.csv and Y.csv of images taken before loading, with
@@ -217,7 +218,7 @@ pub(super) fn parse_args(
             "--thickness" => data.thickness = Some(parse_thickness(&value()?)?),
             "--material-angle" => data.material_angle = Some(parse_angle(&value()?)?),
             "--smoothing" => data.sigma = Some(parse_sigma(&value()?)?),
-            "--window" => data.matlab_window = Some(parse_window(&value()?)?),
+            "--window" => data.off_centre_window = Some(parse_window(&value()?)?),
             "--method" => data.method = Some(parse_method(&value()?)?),
             "--modes" => data.modes = Some(parse_modes(&value()?)?),
             "--unloaded" => data.unloaded = Some(value()?.into()),
@@ -322,12 +323,14 @@ fn parse_sigma(text: &str) -> Result<Option<f64>, String> {
     }
 }
 
-/// `true` for the MATLAB window.
+/// `true` for the off-centre window.
 fn parse_window(text: &str) -> Result<bool, String> {
     match text {
         "centred" => Ok(false),
-        "matlab" => Ok(true),
-        _ => Err(format!("unknown window '{text}': use centred or matlab")),
+        "off-centre" => Ok(true),
+        _ => Err(format!(
+            "unknown window '{text}': use centred or off-centre"
+        )),
     }
 }
 

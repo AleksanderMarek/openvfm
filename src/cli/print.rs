@@ -223,7 +223,7 @@ fn print_source(raw: &Raw) {
         } => format!(
             "{} window of {} points, sigma {}",
             if spacing == Spacing::Mean {
-                "MATLAB"
+                "off-centre"
             } else {
                 "centred"
             },

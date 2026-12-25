@@ -58,19 +58,6 @@ impl Choice for MethodName {
     ];
 }
 
-/// The window of the Gaussian.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Window {
-    Centred,
-    Matlab,
-}
-
-impl Choice for Window {
-    const CLASS: &str = "GaussianWindow";
-    const ARGUMENT: &str = "window";
-    const MEMBERS: &[(&str, Self)] = &[("CENTRED", Self::Centred), ("MATLAB", Self::Matlab)];
-}
-
 /// `smoothing` without a width.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Unsmoothed;
@@ -128,7 +115,6 @@ pub struct Deformation {
 fn parse_method(
     method: Option<MethodName>,
     smoothing: Option<&Bound<'_, PyAny>>,
-    window: Option<Window>,
 ) -> PyResult<Method> {
     let error = |text: String| Err(PyValueError::new_err(text));
     // The outer None if it was not given, the inner one for Smoothing.NONE.
@@ -139,8 +125,7 @@ fn parse_method(
     let sigma = smoothing
         .map(|s| number_or(s, width, |_: Unsmoothed| None))
         .transpose()?;
-    let only_gaussian = window.is_some() || sigma == Some(None);
-    let method = method.unwrap_or(if only_gaussian {
+    let method = method.unwrap_or(if sigma == Some(None) {
         MethodName::Gaussian
     } else {
         MethodName::Linear
@@ -148,27 +133,15 @@ fn parse_method(
     let of_width = match method {
         MethodName::Gaussian => {
             let sigma = sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
-            let matlab = window == Some(Window::Matlab);
-            if matlab && sigma.is_none() {
-                return error("the MATLAB window needs smoothing".to_string());
-            }
-            let (kind, spacing): (fn(f64) -> Smoothing, _) = if matlab {
-                (Smoothing::matlab, Spacing::Mean)
-            } else {
-                (Smoothing::centred, Spacing::PerAxis)
-            };
             return Ok(Method::Gaussian {
-                smoothing: sigma.map(kind),
-                spacing,
+                smoothing: sigma.map(Smoothing::centred),
+                spacing: Spacing::PerAxis,
             });
         }
         MethodName::Linear => Method::Linear,
         MethodName::Quadratic => Method::Quadratic,
         MethodName::ByEdge => Method::ByEdge,
     };
-    if window.is_some() {
-        return error(format!("window is for {}", MethodName::Gaussian.written()));
-    }
     match sigma.unwrap_or(Some(FIT_SIGMA)) {
         Some(sigma) => Ok(of_width(sigma)),
         None => error(format!("{} needs a width as smoothing", method.written())),
@@ -288,12 +261,11 @@ fn run(
 ///
 /// The options and their defaults are those of the command line:
 ///
-/// method: a StrainMethod. LINEAR_FIT by default, or GAUSSIAN_AVERAGE if window is given
-/// or smoothing is Smoothing.NONE.
+/// method: a StrainMethod. LINEAR_FIT by default, or GAUSSIAN_AVERAGE if
+/// smoothing is Smoothing.NONE.
 /// smoothing: standard deviation of the Gaussian weights in grid points. Left out or None,
 /// it is the default of the method: 2.65 for the fits, 2 for GAUSSIAN_AVERAGE.
 /// Smoothing.NONE takes differences alone, for GAUSSIAN_AVERAGE only.
-/// window: a GaussianWindow, for GAUSSIAN_AVERAGE; CENTRED by default.
 /// modes: modes in time to keep: a number, Modes.ALL (default) or Modes.AUTOMATIC (at
 /// least 20 steps). For GAUSSIAN_AVERAGE, noise and modes_kept are known only if it is
 /// given.
@@ -309,7 +281,7 @@ fn run(
 ///     ux + rng.normal(0, 0.0005, ux.shape)
 #[pyfunction]
 #[pyo3(signature = (x, y, ux, uy, *, thickness, uz=None, method=None, smoothing=None,
-    window=None, modes=None,
+    modes=None,
     bending_correction=Correction(Bending::default()), trim=None, ends=0, unloaded=None))]
 #[expect(clippy::too_many_arguments, reason = "keywords in Python")]
 pub fn deformation(
@@ -322,7 +294,6 @@ pub fn deformation(
     uz: Option<&Bound<'_, PyAny>>,
     method: Option<Chosen<MethodName>>,
     smoothing: Option<&Bound<'_, PyAny>>,
-    window: Option<Chosen<Window>>,
     modes: Option<&Bound<'_, PyAny>>,
     bending_correction: Correction,
     trim: Option<&Bound<'_, PyTuple>>,
@@ -334,7 +305,7 @@ pub fn deformation(
             "thickness must be positive, not {thickness}"
         )));
     }
-    let method = parse_method(method.map(|m| m.0), smoothing, window.map(|w| w.0))?;
+    let method = parse_method(method.map(|m| m.0), smoothing)?;
     let modes = modes.map(parse_modes).transpose()?;
     let Correction(bending) = bending_correction;
     let mut measured = displacements([x, y], [ux, uy], uz)?;

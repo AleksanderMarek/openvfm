@@ -56,18 +56,7 @@ class StrainMethod(StrEnum):
     """The curved surface near notches and holes only, a plane elsewhere."""
     GAUSSIAN_AVERAGE = "gaussian"
     """A Gaussian average smooths the displacements, then finite differences give F. It is
-    the default if `window` is given or `smoothing` is Smoothing.NONE."""
-
-
-class GaussianWindow(StrEnum):
-    """The window of StrainMethod.GAUSSIAN_AVERAGE."""
-
-    CENTRED = "centred"
-    """Centred on the point, 2 ceil(3 sigma) + 1 points wide. Each difference is divided by
-    the distance along its own axis. The default."""
-    MATLAB = "matlab"
-    """As the MATLAB original, for comparison with its results: floor(6 sigma) points, which
-    shifts results by half a point if that is even, and one grid pitch for both axes."""
+    the default if `smoothing` is Smoothing.NONE."""
 
 
 class Formulation(StrEnum):

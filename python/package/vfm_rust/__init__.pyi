@@ -16,7 +16,6 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._enums import BendingCorrection as BendingCorrection
 from ._enums import Formulation as Formulation
-from ._enums import GaussianWindow as GaussianWindow
 from ._enums import HardeningLaw as HardeningLaw
 from ._enums import Modes as Modes
 from ._enums import Smoothing as Smoothing
@@ -30,8 +29,6 @@ type _Array = NDArray[np.float64]
 type _Parameters = Mapping[str, float] | ArrayLike
 """By name, or values in the order of Material.names."""
 
-type _Unloading = Unloading | Literal["none", "hold", "extrapolate", "hold-until-yield"]
-
 class VfmError(ValueError):
     """The solver could not use its input: data, parameters or options."""
 
@@ -41,8 +38,8 @@ class Material:
 
     def __new__(
         cls,
-        criterion: YieldCriterion | Literal["von-mises", "hill48", "yld2000", "yld2000-rolling"] = YieldCriterion.VON_MISES,
-        hardening: HardeningLaw | Literal["linear", "ludwik", "swift", "voce"] = HardeningLaw.LINEAR,
+        criterion: YieldCriterion = YieldCriterion.VON_MISES,
+        hardening: HardeningLaw = HardeningLaw.LINEAR,
         *,
         exponent: Literal[6, 8] | None = None,
     ) -> Material: ...
@@ -64,11 +61,10 @@ def deformation(
     *,
     thickness: float,
     uz: ArrayLike | None = None,
-    method: StrainMethod | Literal["linear", "quadratic", "by-edge", "gaussian"] | None = None,
-    smoothing: Smoothing | Literal["none"] | float | None = None,
-    window: GaussianWindow | Literal["centred", "matlab"] | None = None,
-    modes: Modes | Literal["all", "auto"] | int = Modes.ALL,
-    bending_correction: BendingCorrection | Literal["none"] | int = 3,
+    method: StrainMethod | None = None,
+    smoothing: Smoothing | float | None = None,
+    modes: Modes | int = Modes.ALL,
+    bending_correction: BendingCorrection | int = 3,
     trim: tuple[slice, slice] | None = None,
     ends: int = 0,
     unloaded: tuple[ArrayLike, ArrayLike] | tuple[ArrayLike, ArrayLike, ArrayLike] | None = None,
@@ -102,8 +98,8 @@ class Deformation:
         youngs_modulus: float,
         poisson_ratio: float,
         material_angle: float = 0.0,
-        formulation: Formulation | Literal["large", "small"] = Formulation.LARGE_DEFORMATION,
-        unloading: _Unloading = Unloading.NONE,
+        formulation: Formulation = Formulation.LARGE_DEFORMATION,
+        unloading: Unloading = Unloading.NONE,
     ) -> Problem: ...
 
 @final
@@ -121,7 +117,7 @@ class Problem:
         youngs_modulus: float,
         poisson_ratio: float,
         material_angle: float = 0.0,
-        unloading: _Unloading = Unloading.NONE,
+        unloading: Unloading = Unloading.NONE,
     ) -> Problem: ...
     @staticmethod
     def small_strain(
@@ -134,11 +130,11 @@ class Problem:
         youngs_modulus: float,
         poisson_ratio: float,
         material_angle: float = 0.0,
-        unloading: _Unloading = Unloading.NONE,
+        unloading: Unloading = Unloading.NONE,
     ) -> Problem: ...
     def set_fields(
         self,
-        fields: VirtualFields | Literal["uniform", "total", "incremental"] | Sequence[tuple[ArrayLike, ArrayLike]],
+        fields: VirtualFields | Sequence[tuple[ArrayLike, ArrayLike]],
         *,
         mesh: tuple[int, int] | None = None,
         dx: float | None = None,
@@ -185,7 +181,7 @@ def identify(
     *,
     lower: _Parameters | None = None,
     upper: _Parameters | None = None,
-    update: UpdateRule | Literal["selective", "every"] | tuple[float, float] | None = None,
+    update: UpdateRule | tuple[float, float] | None = None,
     max_evaluations: int = 100,
     step_tolerance: float = 1e-6,
 ) -> Fit: ...

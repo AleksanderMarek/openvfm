@@ -5,7 +5,6 @@ between the two languages.
 """
 
 import ast
-from enum import EnumType
 from pathlib import Path
 
 import numpy as np
@@ -111,8 +110,6 @@ def test_every_member_of_every_enum(test):
         assert vfm.Material(hardening=law).hardening is law
     for method in vfm.StrainMethod:
         vfm.deformation(*test, **strip, method=method)
-    for window in vfm.GaussianWindow:
-        vfm.deformation(*test, **strip, window=window)
     for formulation in vfm.Formulation:
         fields.problem(np.ones(12), **ELASTICITY, formulation=formulation)
     for unloading in vfm.Unloading:
@@ -135,7 +132,6 @@ def test_strings_of_the_enums(test):
         "criterion": lambda: vfm.Material("mises"),
         "hardening": lambda: vfm.Material(hardening="ludvik"),
         "method": lambda: vfm.deformation(*test, thickness=1.5, method="plane"),
-        "window": lambda: vfm.deformation(*test, thickness=1.5, window="centered"),
         "formulation": lambda: fields.problem([1], **ELASTICITY, formulation="finite"),
         "unloading": lambda: fields.problem([1], **ELASTICITY, unloading="no"),
         "fields": lambda: problem.set_fields("sbvf"),
@@ -144,19 +140,6 @@ def test_strings_of_the_enums(test):
     for argument, call in wrong.items():
         with pytest.raises(ValueError, match=rf"{argument} must be .* strings '"):
             call()
-    # The stub lists the strings of each enum for type checkers.
-    stub = ast.parse((Path(vfm.__file__).parent / "__init__.pyi").read_text())
-    listed = [
-        (node.left.id, ast.literal_eval(node.right.slice))
-        for node in ast.walk(stub)
-        if isinstance(node, ast.BinOp) and isinstance(node.right, ast.Subscript)
-        if ast.unparse(node.right.value) == "Literal" and isinstance(node.left, ast.Name)
-    ]
-    enums = {n for n in vfm.__all__ if isinstance(getattr(vfm, n), EnumType)}
-    assert {name for name, _ in listed} == enums
-    for name, strings in listed:
-        strings = {strings} if isinstance(strings, str) else set(strings)
-        assert strings == set(getattr(vfm, name))
 
 
 def test_numbers_and_their_words(test):

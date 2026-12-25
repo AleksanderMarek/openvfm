@@ -99,7 +99,7 @@ fn rigid_motion_with_large_rotation_gives_the_rotation() {
             let data = synthetic(downwards, |x, y| (c * x - s * y + 5.0, s * x + c * y - 2.0));
             let field = deformation_gradient(&data, &GradientOptions::default()).unwrap();
             assert!(worst(&field, rotation, |_, _| true) < 1e-12);
-            for smoothing in [Smoothing::centred(1.0), Smoothing::matlab(1.0)] {
+            for smoothing in [Smoothing::centred(1.0), Smoothing::off_centre(1.0)] {
                 let options = options(Some(smoothing), Spacing::PerAxis);
                 let field = deformation_gradient(&data, &options).unwrap();
                 let inside = |r, c| full_support(smoothing.window, r, c);
@@ -122,7 +122,7 @@ fn linear_field_is_exact_at_interior_edges_and_notch() {
 
         // Smoothing keeps the gradient where the window is complete, and biases
         // it nearer to the edges.
-        for smoothing in [Smoothing::centred(2.0), Smoothing::matlab(1.0)] {
+        for smoothing in [Smoothing::centred(2.0), Smoothing::off_centre(1.0)] {
             let options = options(Some(smoothing), Spacing::PerAxis);
             let field = deformation_gradient(&data, &options).unwrap();
             let inside = |r, c| full_support(smoothing.window, r, c);
@@ -642,7 +642,7 @@ fn matlab_gradient(data: &Displacements, step: usize, at: (usize, usize)) -> Opt
 
 #[test]
 fn matlab_settings_reproduce_the_matlab_algorithm() {
-    let smoothing = Smoothing::matlab(2.0);
+    let smoothing = Smoothing::off_centre(2.0);
     assert_eq!(smoothing.window, 12);
     // Rows closer than columns, so that the mean pitch is neither of them.
     let mut data = sheet::sheet().measured;
@@ -725,7 +725,7 @@ fn centred_window_differs_by_the_half_point_shift() {
     assert_eq!(Smoothing::centred(2.0).window, 13);
     let (centred, inside) = gradient(Smoothing::centred(1.0));
     assert!(worst(&centred, exact, inside) < 1e-11);
-    let (matlab, inside) = gradient(Smoothing::matlab(1.0));
+    let (matlab, inside) = gradient(Smoothing::off_centre(1.0));
     assert!(worst(&matlab, shifted, inside) < 1e-11);
     assert!(worst(&matlab, exact, inside) > 1e-3);
 }
@@ -773,7 +773,7 @@ fn identification_from_displacements() {
 
     // A window as wide as the notch is deep lowers the strain there, so stress has to rise
     // faster with it.
-    let matlab = Some(Smoothing::matlab(2.0));
+    let matlab = Some(Smoothing::off_centre(2.0));
     let mean = run("MATLAB settings", matlab, Spacing::Mean);
     let per_axis = run("per axis, window 12", matlab, Spacing::PerAxis);
     let centred = run("window 13", Some(Smoothing::centred(2.0)), Spacing::PerAxis);

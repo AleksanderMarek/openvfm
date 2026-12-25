@@ -55,12 +55,12 @@ fn assert_gives(args: &[&str], y0: f64, h: f64) {
 }
 
 pub fn matchid_displacements() {
-    let args = ["full_data_displacement", "--window", "matlab"];
+    let args = ["full_data_displacement", "--window", "off-centre"];
     assert_gives(&args, 210.53, 1527.7);
 }
 
 pub fn clean_images() {
-    assert_gives(&["image_clean", "--window", "matlab"], 210.68, 1522.0);
+    assert_gives(&["image_clean", "--window", "off-centre"], 210.68, 1522.0);
     assert_gives(&["image_clean"], 210.73, 1518.4);
     assert_gives(&["image_clean", "--trim", "none"], 214.21, 1416.6);
     let linear = "image_clean --method linear --smoothing 2.7 --modes auto --youngs-modulus 200500";

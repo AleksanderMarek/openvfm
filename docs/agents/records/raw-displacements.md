@@ -1,6 +1,6 @@
 # From raw displacements to F and areas
 
-2026-12-23, issue 17. The command line reproduces the values of `dic_study` and `tests/displacement.rs` for both windows, both formulations and all three kinds of fields.
+2026-12-23, issue 17. "MATLAB window" below is `--window off-centre` since 2026-12-25 (before: `--window matlab`). The command line reproduces the values of `dic_study` and `tests/displacement.rs` for both windows, both formulations and all three kinds of fields.
 
 ## Ragged outlines: the image datasets without a trim
 

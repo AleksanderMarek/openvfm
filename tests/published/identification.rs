@@ -399,7 +399,7 @@ fn assert_displacements_give(name: &str, y0: f64, h: f64) {
         .join("data")
         .join(name);
     let options = GradientOptions {
-        smoothing: Some(Smoothing::matlab(2.0)),
+        smoothing: Some(Smoothing::off_centre(2.0)),
         spacing: Spacing::Mean,
         trim: Some(Trim {
             rows: 1..108,

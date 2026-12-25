@@ -186,9 +186,9 @@ impl Smoothing {
         }
     }
 
-    /// The window of the MATLAB original, `floor(6 sigma)` points, which is even
-    /// for whole `sigma`. For comparison with its results.
-    pub fn matlab(sigma: f64) -> Self {
+    /// A window of `floor(6 sigma)` points, as in the MATLAB original. It is even for whole
+    /// `sigma`, so it cannot be centred. Only to reproduce results of that program.
+    pub fn off_centre(sigma: f64) -> Self {
         Self {
             sigma,
             window: (6.0 * sigma).floor() as usize,
