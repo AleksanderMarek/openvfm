@@ -245,6 +245,8 @@ Every use from code goes through `vfm_rust::fast`. `cargo doc --open` shows exam
 | [`docs/literature`](docs/literature/README.md) | notes on papers |
 | [`AGENTS.md`](AGENTS.md) | rules for agents, facts about the data, and decisions on the formulation |
 
+**To read the documentation in a browser**, with the Python API: `uv run --project python --group docs mkdocs serve` ([details](python/README.md#documentation)).
+
 ## Tests
 
 ```sh

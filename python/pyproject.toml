@@ -15,6 +15,10 @@ module-name = "vfm_rust"
 
 [dependency-groups]
 dev = ["pytest==9.2.0"]
+docs = [
+    "mkdocs==1.6.1",
+    "mkdocs-material==9.8.3",
+]
 
 [tool.uv]
 # Build again when the solver or the interface changes.

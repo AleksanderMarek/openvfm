@@ -74,6 +74,17 @@ for smoothing in (1.5, 2.65, 4):
 - Wrong arguments raise `ValueError`, `TypeError` or `KeyError`; what the solver refuses raises `VfmError`, a `ValueError`.
 - The lock of Python is released while the solver runs. A `Problem` with sensitivity-based fields is changed by a fit, so use one for each thread.
 
+## Documentation
+
+A site with this page, the API with every docstring, and the documents of `docs/`. From the root of the repository:
+
+```sh
+uv run --project python --group docs mkdocs serve             # http://127.0.0.1:8000, Ctrl+C stops
+uv run --project python --group docs mkdocs build --strict    # HTML in target/docs-site
+```
+
+The built pages open from disk too, without search. Both commands build the module first. After a change to the Rust code, start `serve` again.
+
 ## Work on it
 
 ```sh
