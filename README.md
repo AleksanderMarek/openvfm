@@ -78,7 +78,7 @@ cd openvfm
 cargo build --release
 ```
 
-Then try the program on our [public dataset](scripts/dataset/dataset.md). These are simulated tests, so the correct answer is known:
+Then try the program on our public dataset, which is [on Zenodo](https://doi.org/10.5281/zenodo.25641009). Its [description](scripts/dataset/dataset.md) lists the files and the true parameters. These are simulated tests, so the correct answer is known:
 
 ```sh
 python3 scripts/dataset/download.py    # about 200 MB, into data/
@@ -126,4 +126,4 @@ The folder `docs/agents` and the file `AGENTS.md` are written for coding agents.
 
 ## Licence
 
-The program is under the [MIT licence](LICENSE). The original MATLAB code in [`reference/matlab`](reference/matlab/README.md) comes from the PhD of the author and is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The public dataset is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The program is under the [MIT licence](LICENSE). The original MATLAB code in [`reference/matlab`](reference/matlab/README.md) comes from the PhD of the author and is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The public dataset is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). If you use it, please cite it: A. Marek, *Virtual tests for the Virtual Fields Method*, version 1.0, Zenodo, 2026, [10.5281/zenodo.25641009](https://doi.org/10.5281/zenodo.25641009).

@@ -1,6 +1,6 @@
 # By hand only ("Run workflow" under Actions), no schedule: useful when CalculiX, the FE
-# scripts, scripts/dic, pyvale or the package for Python change, and before a release. The
-# job for the public dataset fails until the dataset is published.
+# scripts, scripts/dic, pyvale or the package for Python change, and before a release.
+# The job for the public dataset downloads it from Zenodo.
 name: CalculiX, DIC, Python and public dataset
 
 on:

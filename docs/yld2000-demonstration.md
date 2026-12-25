@@ -26,7 +26,7 @@ python3 scripts/dataset/download.py
 cargo run --release -- data/vfm_dataset_1.0/yld2000 --yield yld2000 --hardening ludwik --fields total
 ```
 
-The first command downloads about 200 MB. The second one prints the yield stress and the r-value for every 15 degrees. Compare these and not the parameters, because different sets of parameters can describe the same material.
+The first command downloads about 200 MB from [Zenodo](https://doi.org/10.5281/zenodo.25641009). The second one prints the yield stress and the r-value for every 15 degrees. Compare these and not the parameters, because different sets of parameters can describe the same material.
 
 ## What we found
 

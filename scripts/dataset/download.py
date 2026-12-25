@@ -23,8 +23,8 @@ from pathlib import Path
 VERSION = "1.0"
 FOLDER = f"vfm_dataset_{VERSION}"
 SUMS = "SHA256SUMS"
-# Folder of the zips on Zenodo. Empty until the dataset is published.
-SOURCE = ""
+# The files of version 1.0 on Zenodo, https://doi.org/10.5281/zenodo.25641009
+SOURCE = "https://zenodo.org/records/25641009/files"
 # SHA-256 of each zip, from `pack.py`.
 PARTS = {
     "von_mises": "04f7e6dea126ab1d5d8a25fdda432497e7053c1edf2305883a915052fddeb465",  # 95 MB
@@ -127,8 +127,6 @@ def main(arguments: list[str] | None = None) -> None:
     for part in present:
         print(f"{part}: all files are correct")
     missing = [p for p in parts if p not in present]
-    if missing and not args.source:
-        raise SystemExit("the dataset is not published yet; give its zips by --source")
     for part in missing:
         install(args.source, part, PARTS[part], args.data)
 
