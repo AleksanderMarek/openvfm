@@ -56,7 +56,7 @@ class StrainMethod(StrEnum):
     """The curved surface near notches and holes only, a plane elsewhere."""
     GAUSSIAN_AVERAGE = "gaussian"
     """A Gaussian average smooths the displacements, then finite differences give F. It is
-    the default if `window` is given or `smoothing` is "none"."""
+    the default if `window` is given or `smoothing` is Smoothing.NONE."""
 
 
 class GaussianWindow(StrEnum):

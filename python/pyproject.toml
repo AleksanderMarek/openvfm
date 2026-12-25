@@ -15,6 +15,7 @@ dependencies = ["numpy>=2"]
 # would be imported in place of the installed package.
 python-source = "package"
 module-name = "vfm_rust._core"
+exclude = ["**/__pycache__/**"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0"]
