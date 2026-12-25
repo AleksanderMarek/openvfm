@@ -38,6 +38,7 @@ FIRST = [
     {"Glossary": "glossary.md"},
     "conventions.md",
     "data-preparation.md",
+    "yld2000-demonstration.md",
     "demonstrator.md",
     "architecture.md",
 ]

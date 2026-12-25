@@ -107,6 +107,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 
 - **The core keeps few software tests** (the user's rule): small ones for reading data and settings, and one short fit for each yield criterion on the made-up specimen. No matrix of models and options. Full-scale checks of a model belong to `studies/`.
 - **New tests need no `data/`**: use `common::Specimen` (`tests/common/mod.rs`), a notched specimen made from a formula, or a small fixture. All of `tests/fixtures` stays below 300 KB, and expected values come from an independent version, never from the Rust output.
+- **Checks on the public dataset** (`tests/public.rs`, `data/vfm_dataset_1.0` from `scripts/dataset/download.py`): exact strain has a limit against the truth, noisy data only against our published numbers. `docs/yld2000-demonstration.md` is its page, `scripts/dataset/demonstration.py` draws the figure. The dataset has its own version; never change a published one.
 - **Checks of published numbers** go in `tests/published`, through its `checks!` table, which skips and counts those without data. `VFM_REQUIRE_DATA=1 cargo test --release` makes missing data an error: use it where the datasets exist, or a skip can pass for a success.
 
 ## Constraints

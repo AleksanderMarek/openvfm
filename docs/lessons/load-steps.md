@@ -32,6 +32,8 @@ The solver calculates the stress from strain increments, the changes of the stra
 
 This noise does not average out completely. A plastic material remembers its strain path, and the noise makes this path longer than it really was. The error is therefore a bias: it moves the parameters in one direction.
 
+The [paper of 2019](https://doi.org/10.1007/s12289-018-1428-1) passed only some of the load steps to the identification. The main reason was the calculation time, but the paper also names this second effect: larger strain increments reduce the influence of the noise.
+
 Two simulations show the size of the effect:
 
 - **Von Mises with linear hardening and the uniform virtual field.** We added noise of 20 microstrain, new in every load step, to a strain history without other errors. The hardening modulus H was 0.26% too low with 50 load steps, 0.70% with 250 and 1.03% with 500.

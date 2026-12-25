@@ -63,6 +63,7 @@ The computer is a desktop with a Ryzen 9 7950X processor, which has 16 cores, 32
 | Part | Time |
 |---|---|
 | One identification, from one starting point | 1.43 / 1.44 s |
+| The same with one thread (three runs) | 16.23 / 16.23 s |
 | Six starting points, one run | 1.3 to 2.0 s each, 9.8 s together |
 
 Reading the files and preparing the data took less than 0.2 s. Several starting points are not part of an identification. They only show whether the result depends on the start ([record](agents/records/sensitivity-fields.md#final-data-of-the-public-dataset)).

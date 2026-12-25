@@ -78,13 +78,26 @@ cd vfm_rust
 cargo build --release
 ```
 
-Then identify the parameters of your own test. Put the coordinates, the displacements and the force in one folder, as described in [Use of the command line](docs/usage.md):
+Then try the program on our [public dataset](scripts/dataset/dataset.md). These are simulated tests, so the correct answer is known:
+
+```sh
+python3 scripts/dataset/download.py    # about 200 MB, into data/
+cargo run --release -- data/vfm_dataset_1.0/von_mises/noisy --hardening ludwik --fields total
+```
+
+The program prints the yield stress `Y0` and the two hardening parameters `K` and `n`, with their errors against the truth. A more demanding example fits an anisotropic model with 10 parameters to three tests at once:
+
+```sh
+cargo run --release -- data/vfm_dataset_1.0/yld2000 --yield yld2000 --hardening ludwik --fields total
+```
+
+[An anisotropic material from three notched tests](docs/yld2000-demonstration.md) explains this example and its result.
+
+**With your own test**, put the coordinates, the displacements and the force in one folder, as described in [Use of the command line](docs/usage.md):
 
 ```sh
 cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3 --fields total
 ```
-
-If you have no data, begin with the [demonstrator](docs/demonstrator.md). It simulates a complete test, from the finite element model through the camera images to the material parameters, and compares the result with the truth.
 
 ## Documentation
 
@@ -94,7 +107,8 @@ If you have no data, begin with the [demonstrator](docs/demonstrator.md). It sim
 | identify parameters from the command line | [Use of the command line](docs/usage.md) |
 | identify parameters from Python | [Python package](python/README.md) |
 | prepare your own measurements | [Preparing measured data](docs/data-preparation.md) |
-| see a complete example | [Demonstrator](docs/demonstrator.md) |
+| see what the program finds for an anisotropic material | [Three notched tests](docs/yld2000-demonstration.md) |
+| follow one test through the whole chain, from the finite element model to the parameters | [Demonstrator](docs/demonstrator.md) |
 | understand how the project got here, and what is not solved | [History](docs/history.md) and [open problems](docs/open-problems/strain-near-edges.md) |
 | know what we learned about accuracy, noise and speed | [Lessons](docs/lessons/README.md) |
 | look up a unit, an axis or a sign | [Conventions](docs/conventions.md) |

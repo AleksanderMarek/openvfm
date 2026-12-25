@@ -16,6 +16,14 @@ Most tests need no data. They use a small notched specimen made from a formula i
 VFM_REQUIRE_DATA=1 cargo test --release
 ```
 
+`tests/public.rs` does the same with the [public dataset](../scripts/dataset/dataset.md), which everybody can download:
+
+```sh
+python3 scripts/dataset/download.py
+VFM_REQUIRE_DATA=1 cargo test --release --test public
+```
+
+With exact strain, the program must find the true flow curve within 0.2%. With noisy data, it must give the numbers which we published. The second check shows that the program works as it did, and not that the result is accurate.
 
 ## CI
 
@@ -37,4 +45,4 @@ CI uses Rust 1.100.1 and no data, so the checks of published numbers are reporte
 VFM_BACKEND=portable cargo test --release            # or avx2, avx512
 ```
 
-The tests which run CalculiX, and those of `scripts/dic` and `python`, run only by hand: "CalculiX, DIC and Python tests" under Actions, "Run workflow" ([`manual.yml`](../.github/workflows/manual.yml)). CI sets no limits on speed.
+The tests which run CalculiX, those of `scripts/dic` and `python`, and the checks on the public dataset run only by hand: "CalculiX, DIC, Python and public dataset" under Actions, "Run workflow" ([`manual.yml`](../.github/workflows/manual.yml)). CI sets no limits on speed.
