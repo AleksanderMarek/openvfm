@@ -593,7 +593,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pillow" },
     { name = "scipy" },
-    { name = "vfm-rust" },
+    { name = "openvfm" },
 ]
 
 [package.metadata]
@@ -602,11 +602,11 @@ requires-dist = [
     { name = "numpy" },
     { name = "pillow" },
     { name = "scipy" },
-    { name = "vfm-rust", directory = "../../python" },
+    { name = "openvfm", directory = "../../python" },
 ]
 
 [[package]]
-name = "vfm-rust"
+name = "openvfm"
 version = "0.1.0"
 source = { directory = "../../python" }
 dependencies = [

@@ -90,7 +90,7 @@ jobs:
           version: 0.14.0
           python-version: "3.12"
           enable-cache: false
-      - run: cargo clippy --locked -p vfm_rust_python -- -D warnings
+      - run: cargo clippy --locked -p openvfm_python -- -D warnings
       - run: uv run --locked --project python pytest -rs python
 
   public:

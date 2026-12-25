@@ -7,17 +7,17 @@ use std::sync::OnceLock;
 
 use common::Specimen;
 use common::sbvf::Reference;
-use vfm_rust::constitutive::hardening::{
+use openvfm::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
-use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::hill_plasticity::HillPlasticity;
+use openvfm::fast::{
     Backend, Bounds, Elasticity, FastError, FastHill, FastModel, FastVonMises, HardeningParameters,
     HillParams, LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
     SensitivityFields, SensitivityKind, StressHistory, SwiftParams, UpdateRule, YieldStresses,
     identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::{Force, Tensor2D, TimeSeries, VirtualGradient};
+use openvfm::{Force, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;

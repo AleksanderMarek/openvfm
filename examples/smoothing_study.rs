@@ -29,15 +29,15 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ndarray::Array2;
-use vfm_rust::fast::{Elasticity, Problem, SensitivityKind};
-use vfm_rust::models::Coords;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{
+use openvfm::fast::{Elasticity, Problem, SensitivityKind};
+use openvfm::models::Coords;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
-use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
-use vfm_rust::strain::modes::{Modes, ModesFound, keep_modes};
-use vfm_rust::{Force, GradientSeries, VirtualGradient};
+use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
+use openvfm::strain::modes::{Modes, ModesFound, keep_modes};
+use openvfm::{Force, GradientSeries, VirtualGradient};
 
 #[allow(dead_code)]
 mod study;

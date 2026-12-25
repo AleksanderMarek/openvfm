@@ -4,13 +4,13 @@ mod common;
 
 use common::sheet;
 use ndarray::Array2;
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
-use vfm_rust::strain::displacement::{
+use openvfm::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
+use openvfm::strain::displacement::{
     Cut, DeformationField, DisplacementError, Displacements, GradientOptions, Outline, Smoothing,
     Spacing, Trim, cell_areas, cell_areas_within, deformation_gradient, specimen_fields,
     without_ends,
 };
-use vfm_rust::{Coords, Force, GradientSeries};
+use openvfm::{Coords, Force, GradientSeries};
 
 const PITCH: (f64, f64) = (0.2, 0.15);
 /// Grid with a notch in the left side and a hole.

@@ -74,4 +74,4 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 - **How much bending should be removed?** The bending is calculated from a polynomial. Orders 2 and 3 give the same parameters, but order 4 changes the stress by up to 3% with SBVFs. Order 3 is the default, and we do not know which order is right.
 - **What happens at the loaded ends?** If we leave out rows there, one test changes by more than repeated tests differ. In simulated tests this hardly matters. We did not look for the reason.
 - **Would a better model work?** The Yld2000-2D model has more parameters. We tried it on one real test at 45 degrees, and the fit did not converge.
-- **Which tests determine which parameters?** The author wants to start this general question in a different way ([issue 26](https://github.com/AleksanderMarek/vfm_rust/issues/26)).
+- **Which tests determine which parameters?** The author wants to start this general question in a different way ([issue 26](https://github.com/AleksanderMarek/openvfm/issues/26)).

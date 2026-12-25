@@ -27,7 +27,7 @@ fn available(check: usize) -> bool {
 }
 
 fn output(folder: &str, options: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+    let out = Command::new(env!("CARGO_BIN_EXE_vfm"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .arg(format!("data/{DATASET}/{folder}"))
         .args("--hardening ludwik --repeats 1".split(' '))

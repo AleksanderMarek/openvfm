@@ -12,7 +12,7 @@ use vfm::fast::{Backend, FastError};
 use vfm::strain::displacement::DisplacementError;
 
 create_exception!(
-    vfm_rust,
+    openvfm,
     VfmError,
     PyValueError,
     "The solver could not use its input: data, parameters or options."
@@ -69,7 +69,7 @@ fn internal_error(panic: &(dyn Any + Send)) -> PyErr {
     let message = (panic.downcast_ref::<String>().map(String::as_str))
         .or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or("no message");
-    PyRuntimeError::new_err(format!("internal error in vfm_rust: {message}"))
+    PyRuntimeError::new_err(format!("internal error in openvfm: {message}"))
 }
 
 /// Run `work` on the threads of this package, without the lock of Python. A panic, which

@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use vfm_rust::Coords;
-use vfm_rust::fast::{
+use openvfm::Coords;
+use openvfm::fast::{
     Elasticity, FastModel, Parameters, Problem, SensitivityFields, SensitivityKind,
     SensitivityOptions,
 };

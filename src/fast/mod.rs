@@ -19,11 +19,11 @@
 //! not depend on it, except for the angle of the rolling direction.
 //!
 //! ```no_run
-//! # fn main() -> Result<(), vfm_rust::fast::FastError> {
-//! # let (f, fields, new_fields, area, force): (vfm_rust::GradientSeries,
-//! #     Vec<vfm_rust::VirtualGradient>, Vec<vfm_rust::VirtualGradient>,
-//! #     ndarray::Array2<f64>, vfm_rust::Force) = todo!();
-//! use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
+//! # fn main() -> Result<(), openvfm::fast::FastError> {
+//! # let (f, fields, new_fields, area, force): (openvfm::GradientSeries,
+//! #     Vec<openvfm::VirtualGradient>, Vec<openvfm::VirtualGradient>,
+//! #     ndarray::Array2<f64>, openvfm::Force) = todo!();
+//! use openvfm::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
 //!
 //! // Or `Problem::small_strain`, with a strain history. The rest is the same.
 //! let mut problem =
@@ -41,10 +41,10 @@
 //! Anisotropy needs several tests with different material angles, and bounds:
 //!
 //! ```no_run
-//! # fn main() -> Result<(), vfm_rust::fast::FastError> {
-//! # let (at_0, at_45, at_90): (vfm_rust::fast::Problem, vfm_rust::fast::Problem,
-//! #     vfm_rust::fast::Problem) = todo!();
-//! use vfm_rust::fast::{Bounds, HillParams, LmOptions, SwiftParams, YieldStresses, identify_tests};
+//! # fn main() -> Result<(), openvfm::fast::FastError> {
+//! # let (at_0, at_45, at_90): (openvfm::fast::Problem, openvfm::fast::Problem,
+//! #     openvfm::fast::Problem) = todo!();
+//! use openvfm::fast::{Bounds, HillParams, LmOptions, SwiftParams, YieldStresses, identify_tests};
 //!
 //! let tests = [
 //!     at_0,

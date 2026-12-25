@@ -1,4 +1,4 @@
-# vfm_rust for Python
+# openvfm for Python
 
 The solver from NumPy arrays, without files: displacements to F, preparation, identification, stress.
 
@@ -7,7 +7,7 @@ The solver from NumPy arrays, without files: displacements to F, preparation, id
 It needs [Rust](https://rustup.rs) 1.89 or newer and Python 3.12 or newer. In your own uv project:
 
 ```sh
-uv add numpy "vfm-rust @ /path/to/vfm_rust/python"
+uv add numpy "openvfm @ /path/to/openvfm/python"
 ```
 
 A build takes 2 to 3 minutes. uv repeats it when the Rust code has changed. A wheel for other machines (x86-64 Linux, Python 3.12 and later, with or without AVX-512) comes from `uvx maturin build --release` in this folder, in `../target/wheels`.
@@ -18,7 +18,7 @@ A made-up test: displacements, noise, the force of a known material, and the fit
 
 ```python
 import numpy as np
-import vfm_rust as vfm
+import openvfm as vfm
 
 # Reference coordinates in mm, [rows, columns]; NaN outside the specimen.
 x, y = np.meshgrid(np.arange(60) * 0.2, -np.arange(120) * 0.2)
@@ -66,7 +66,7 @@ for smoothing in (1.5, 2.65, 4):
 | `Material(criterion, hardening)` | a `YieldCriterion` with a `HardeningLaw`; flow curve, yield stress and r-value against angle |
 | `set_threads(n)` | for all calls; use 1 with many processes |
 
-`help(vfm_rust.identify)` and the others have the arguments with their units.
+`help(openvfm.identify)` and the others have the arguments with their units.
 
 - Arrays are `[step, row, column]`, F is `[..., 2, 2]` with `F[..., 0, 1]` = dx/dY, strain and stress are `[..., 3]` with 11, 22, 12 and tensor shear. The rest is in [`docs/conventions.md`](../docs/conventions.md).
 - **Give a start and bounds.** Unlike the command line, there are no default ones.
@@ -119,7 +119,7 @@ The built pages open from disk too, without search. Both commands build the modu
 ```sh
 uv run --project python pytest python                             # from the root; builds first
 uv run --project python python/against_command_line.py            # the same parameters as the command line?
-cargo clippy --locked -p vfm_rust_python -- -D warnings
+cargo clippy --locked -p openvfm_python -- -D warnings
 ```
 
 `cargo build` and `cargo test` in the root leave this crate out and need no Python.

@@ -1,15 +1,15 @@
 //! The materials as the command line has them: a yield criterion with a hardening law. Von
 //! Mises is the law alone; see `laws.rs`.
 
-use vfm_rust::constitutive::hardening::Hardening;
-use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
-use vfm_rust::constitutive::yld2000::Yld2000;
-use vfm_rust::fast::{
+use openvfm::constitutive::hardening::Hardening;
+use openvfm::constitutive::hill_plasticity::HillCoefficients;
+use openvfm::constitutive::yld2000::Yld2000;
+use openvfm::fast::{
     Bounds, HillParams, LinearHardeningParams, LudwikParams, Parameters, SwiftParams, VoceParams,
     YieldStresses, Yld2000Law, Yld2000Rolling,
 };
-use vfm_rust::io::datasets::Truth;
-use vfm_rust::strain::load_steps::{CURVES_FROM, curve_change};
+use openvfm::io::datasets::Truth;
+use openvfm::strain::load_steps::{CURVES_FROM, curve_change};
 
 use super::laws::Law;
 use super::options::LawName;

@@ -59,7 +59,7 @@ From (210, 1600), small strain. `cargo run --release --example bench_fast -- qui
 
 ## Rust 1.100.1 in place of 1.91.1
 
-2026-12-24, issue 35. Both toolchains in alternation on an idle machine, same source and packages, 6 rounds of 20 repeats, `vfm_rust <dataset> --fields <f> --threads <1|8>`. Sum over the three starts.
+2026-12-24, issue 35. Both toolchains in alternation on an idle machine, same source and packages, 6 rounds of 20 repeats, `openvfm <dataset> --fields <f> --threads <1|8>`. Sum over the three starts.
 
 | Dataset, fields | Threads | 1.91.1 | 1.100.1 |
 |---|---|---|---|

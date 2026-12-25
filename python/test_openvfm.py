@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import vfm_rust as vfm
+import openvfm as vfm
 
 ELASTICITY = {"youngs_modulus": 200_000, "poisson_ratio": 0.3}
 

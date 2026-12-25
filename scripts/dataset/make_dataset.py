@@ -21,7 +21,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SOLVER = ROOT / "target/release/vfm_rust"
+SOLVER = ROOT / "target/release/vfm"
 # Working folder of CalculiX, in the folder of --fe.
 MODELS = {
     "von_mises": "von_mises/work",

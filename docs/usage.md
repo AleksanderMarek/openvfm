@@ -129,4 +129,4 @@ The program uses every folder which contains data. It names the folders which it
 cargo run --release --example view -- full_data
 ```
 
-To call the solver from your own Rust code, use the module `vfm_rust::fast`. `cargo doc --open` shows examples.
+To call the solver from your own Rust code, use the module `openvfm::fast`. `cargo doc --open` shows examples.

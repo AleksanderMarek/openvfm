@@ -2,7 +2,7 @@
 #   uv run --project python --group docs mkdocs build --strict
 #   uv run --project python --group docs mkdocs serve
 # Pages, navigation and links to files outside the site: scripts/docs/hooks.py.
-site_name: VFM in Rust
+site_name: OpenVFM
 docs_dir: docs
 site_dir: target/docs-site
 use_directory_urls: false

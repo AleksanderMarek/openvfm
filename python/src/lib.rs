@@ -1,4 +1,4 @@
-//! The Python package `vfm_rust`: thin classes over the solver, with NumPy arrays.
+//! The Python package `openvfm`: thin classes over the solver, with NumPy arrays.
 //!
 //! - `material`: the choice of yield criterion and hardening law at run time;
 //! - `deformation`: from displacements to the deformation gradient;
@@ -7,7 +7,7 @@
 //! - `choice`: what the members of the enums stand for;
 //! - `arrays`, `run`: conversion of arrays, threads and errors.
 //!
-//! `package/vfm_rust` is the Python side: the enums and, in `__init__.pyi`, the type hints.
+//! `package/openvfm` is the Python side: the enums and, in `__init__.pyi`, the type hints.
 //! Change them together with this crate.
 
 mod arrays;
@@ -20,7 +20,7 @@ mod run;
 
 use pyo3::prelude::*;
 
-/// The compiled part of the package, which `package/vfm_rust` exports.
+/// The compiled part of the package, which `package/openvfm` exports.
 #[pymodule(name = "_core")]
 mod module {
     #[pymodule_export]

@@ -103,7 +103,7 @@ impl<'py> FromPyObject<'_, 'py> for Correction {
 ///
 /// Its arrays cannot be written to; take a .copy() to change one, and go on with
 /// Problem.large_deformation().
-#[pyclass(frozen, module = "vfm_rust")]
+#[pyclass(frozen, module = "openvfm")]
 pub struct Deformation {
     fields: SpecimenFields,
     modes: Option<ModesFound>,

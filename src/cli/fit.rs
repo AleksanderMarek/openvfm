@@ -3,14 +3,14 @@
 use std::error::Error;
 use std::time::Instant;
 
-use vfm_rust::TimeSeries;
-use vfm_rust::fast::{
+use openvfm::TimeSeries;
+use openvfm::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, LmOptions, PackedStrain, Parameters, Problem,
     SensitivityFields, SensitivityOptions, StressHistory, Unloading, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{DataKind, Formulation, Truth, stress_errors};
-use vfm_rust::models::Coords;
+use openvfm::io::datasets::{DataKind, Formulation, Truth, stress_errors};
+use openvfm::models::Coords;
 
 use super::check::check_steps;
 use super::materials::{Material, Task, with_material};

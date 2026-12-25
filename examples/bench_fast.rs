@@ -5,13 +5,13 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, Problem,
     SensitivityFields, SensitivityOptions, StressHistory,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements};
-use vfm_rust::io::loaders::LoadError;
+use openvfm::io::datasets::{Dataset, Measurements};
+use openvfm::io::loaders::LoadError;
 
 /// Run `f` for `warmup + repeats` times and print min and median of the repeats.
 fn bench<R>(name: &str, repeats: usize, mut f: impl FnMut() -> R) {

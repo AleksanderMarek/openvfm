@@ -40,7 +40,7 @@ from report import make_report, record_realistic, record_repeat  # noqa: E402
 
 STAGES = "fe", "images", "dic", "vfm", "report"
 # Of the Rust code, which compiles to one program.
-BINARY = ROOT / "target/release/vfm_rust"
+BINARY = ROOT / "target/release/vfm"
 
 
 # --- Settings ----------------------------------------------------------------------------

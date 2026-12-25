@@ -25,7 +25,7 @@ from pathlib import Path
 
 import matplotlib
 import numpy as np
-import vfm_rust as vfm
+import openvfm as vfm
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -287,7 +287,7 @@ def read_states(
     fe_stress: bool = False,
     **options,
 ) -> States:
-    """`options` go to `vfm_rust.deformation` for displacements."""
+    """`options` go to `openvfm.deformation` for displacements."""
     x, y = (read_grid(folder / f"{n}.csv") for n in ("X", "Y"))
     if (folder / "F").is_dir():
         count = steps_in(folder / "F/c11")

@@ -29,15 +29,15 @@ use std::time::Instant;
 
 use nalgebra::DMatrix;
 use ndarray::Array2;
-use vfm_rust::constitutive::yld2000::Yld2000;
-use vfm_rust::fast::{
+use openvfm::constitutive::yld2000::Yld2000;
+use openvfm::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, HillParams, LinearHardeningParams, LmOptions,
     LudwikParams, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
     StressHistory, UpdateRule, YieldStresses, Yld2000Law, Yld2000Params, Yld2000Rolling,
     identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements};
-use vfm_rust::{Coords, Force, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
+use openvfm::io::datasets::{Dataset, Measurements};
+use openvfm::{Coords, Force, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
 
 type Failure = Box<dyn std::error::Error>;
 

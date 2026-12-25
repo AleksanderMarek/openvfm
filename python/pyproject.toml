@@ -3,7 +3,7 @@ requires = ["maturin>=1.17,<2"]
 build-backend = "maturin"
 
 [project]
-name = "vfm-rust"
+name = "openvfm"
 version = "0.1.0"
 description = "Virtual fields method: material parameters from full-field displacements and force"
 readme = "README.md"
@@ -15,7 +15,7 @@ dependencies = ["numpy>=2"]
 # The package of Python, with the compiled module in it. Not next to this file, or the folder
 # would be imported in place of the installed package.
 python-source = "package"
-module-name = "vfm_rust._core"
+module-name = "openvfm._core"
 exclude = ["**/__pycache__/**"]
 
 [dependency-groups]

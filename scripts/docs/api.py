@@ -1,6 +1,6 @@
-"""The API reference of `vfm_rust` as one Markdown page.
+"""The API reference of `openvfm` as one Markdown page.
 
-Signatures and types come from the stub `__init__.pyi` in `python/package/vfm_rust`, the
+Signatures and types come from the stub `__init__.pyi` in `python/package/openvfm`, the
 docstrings from the compiled module (the `///` comments of `python/src`), or from the stub
 where the module has none. The enums come from `_enums.py` next to the stub. A name, or an
 argument, which only one of the stub and the module has is an error.
@@ -13,7 +13,7 @@ import inspect
 import re
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[2] / "python" / "package" / "vfm_rust"
+PACKAGE = Path(__file__).resolve().parents[2] / "python" / "package" / "openvfm"
 STUB = PACKAGE / "__init__.pyi"
 
 
@@ -150,7 +150,7 @@ def _class(node, runtime):
 
 
 def page():
-    import vfm_rust
+    import openvfm
 
     tree = ast.parse(STUB.read_text(encoding="utf-8"))
     functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
@@ -165,29 +165,29 @@ def page():
     }
     _same("enums", imported, {n.name for n in enums})
     _same(
-        "vfm_rust",
+        "openvfm",
         {n.name for n in [*functions, *enums, *classes]},
-        _public(vfm_rust.__all__),
+        _public(openvfm.__all__),
     )
 
     out = [
         "# Python API",
-        "`import vfm_rust`. Made from the stub and the docstrings of `python/`.",
-        _prose(vfm_rust.__doc__),
+        "`import openvfm`. Made from the stub and the docstrings of `python/`.",
+        _prose(openvfm.__doc__),
     ]
     for node in functions:
-        function = getattr(vfm_rust, node.name)
+        function = getattr(openvfm, node.name)
         texts, names = _arguments(node, method=False)
         _same(node.name, set(names), _runtime_arguments(function, method=False))
         out += [
             f"## {node.name}()",
-            _signature(f"vfm_rust.{node.name}", texts, ast.unparse(node.returns)),
+            _signature(f"openvfm.{node.name}", texts, ast.unparse(node.returns)),
             _prose(function.__doc__ or ast.get_docstring(node), names),
         ]
     for node in enums:
-        out += _enum(node, getattr(vfm_rust, node.name))
+        out += _enum(node, getattr(openvfm, node.name))
     for node in classes:
-        out += _class(node, getattr(vfm_rust, node.name))
+        out += _class(node, getattr(openvfm, node.name))
 
     out.append("## Types used above")
     for node, after in zip(tree.body, [*tree.body[1:], None]):

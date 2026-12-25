@@ -7,18 +7,18 @@ use std::sync::OnceLock;
 
 use common::Specimen;
 use ndarray::Array2;
-use vfm_rust::constitutive::Unloading;
-use vfm_rust::constitutive::hardening::{
+use openvfm::constitutive::Unloading;
+use openvfm::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
-use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::fast::{
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::fast::{
     Backend, Bounds, Elasticity, FastError, FastModel, LinearHardeningParams, LmOptions,
     LudwikParams, PackedStrain, Parameters, Problem, SensitivityFields, SensitivityKind,
     StressHistory, SwiftParams, UpdateRule, Yld2000Law, Yld2000Params, Yld2000Rolling,
     identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::{Force, Tensor2D, TimeSeries, VirtualGradient};
+use openvfm::{Force, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;

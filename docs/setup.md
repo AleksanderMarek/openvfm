@@ -16,8 +16,8 @@ On Debian or Ubuntu, then Rust from [rustup.rs](https://rustup.rs):
 
 ```sh
 sudo apt install git curl build-essential
-git clone https://github.com/AleksanderMarek/vfm_rust.git
-cd vfm_rust
+git clone https://github.com/AleksanderMarek/openvfm.git
+cd openvfm
 cargo build --release
 ```
 

@@ -2,7 +2,7 @@
 
 use std::error::Error;
 
-use vfm_rust::fast::{Bounds, FastError, Fit, Problem};
+use openvfm::fast::{Bounds, FastError, Fit, Problem};
 
 use super::check::largest_plastic_strain;
 use super::fit::ReadTest;

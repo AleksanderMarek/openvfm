@@ -1,8 +1,8 @@
 //! The measure of plastic strain in the noise studies. The displacements of `scripts/dic`
 //! are checked in `tests/published`.
 
-use vfm_rust::TimeSeries;
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, PackedStrain};
+use openvfm::TimeSeries;
+use openvfm::fast::{Elasticity, LinearHardeningParams, PackedStrain};
 
 // Only one of its functions is used here.
 #[allow(dead_code)]

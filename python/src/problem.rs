@@ -88,7 +88,7 @@ enum Fields {
 /// Problem.large_deformation() or Problem.small_strain().
 ///
 /// It has the uniform virtual field at first; set_fields() replaces it.
-#[pyclass(module = "vfm_rust")]
+#[pyclass(module = "openvfm")]
 pub struct Problem {
     prepared: Prepared,
     coords: Coords,

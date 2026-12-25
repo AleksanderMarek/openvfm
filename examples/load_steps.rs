@@ -32,22 +32,22 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
-use vfm_rust::fast::{
+use openvfm::constitutive::hill_plasticity::HillCoefficients;
+use openvfm::fast::{
     Bounds, Elasticity, FastModel, Fit, HillParams, LmOptions, LudwikParams, Parameters, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
     Yld2000Params, Yld2000Rolling, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::DisplacementTest;
-use vfm_rust::models::Gradient2D;
-use vfm_rust::reference::kinematics::log_strain;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::load_steps::{
+use openvfm::io::datasets::DisplacementTest;
+use openvfm::models::Gradient2D;
+use openvfm::reference::kinematics::log_strain;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::load_steps::{
     FEWEST_STEPS, LARGEST_CHANGE, curve_change, every, halves, percentile,
 };
-use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
-use vfm_rust::strain::modes::Modes;
-use vfm_rust::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
+use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
+use openvfm::strain::modes::Modes;
+use openvfm::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
 
 type Failure = Box<dyn std::error::Error>;
 type Hill = HillParams<LudwikParams>;

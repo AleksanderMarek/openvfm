@@ -9,7 +9,7 @@ from pathlib import Path
 
 import matplotlib
 import numpy as np
-import vfm_rust as vfm
+import openvfm as vfm
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path += [str(ROOT / "scripts" / part) for part in ("stress_states", "fe")]

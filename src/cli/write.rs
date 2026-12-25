@@ -4,9 +4,9 @@ use std::error::Error;
 use std::path::Path;
 
 use ndarray::Array2;
-use vfm_rust::TimeSeries;
-use vfm_rust::fast::{Elasticity, FastModel, Fit, Problem, StressHistory, Unloading};
-use vfm_rust::reference::kinematics;
+use openvfm::TimeSeries;
+use openvfm::fast::{Elasticity, FastModel, Fit, Problem, StressHistory, Unloading};
+use openvfm::reference::kinematics;
 
 use super::materials::Material;
 use super::read::{Input, Kinematics};

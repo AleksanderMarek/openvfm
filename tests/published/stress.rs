@@ -2,19 +2,19 @@
 
 use std::cell::RefCell;
 
-use vfm_rust::constitutive::hardening::{
+use openvfm::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
-use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::fast::{
+use openvfm::constitutive::hill_plasticity::HillPlasticity;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::fast::{
     Backend, Elasticity, FastModel, HillParams, LinearHardeningParams, LudwikParams, PackedStrain,
     Parameters, StressHistory, SwiftParams, YieldStresses, Yld2000Params,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements, stress_errors};
-use vfm_rust::reference::kinematics::log_strain;
-use vfm_rust::{GradientSeries, Tensor2D, TimeSeries};
+use openvfm::io::datasets::{Dataset, Measurements, stress_errors};
+use openvfm::reference::kinematics::log_strain;
+use openvfm::{GradientSeries, Tensor2D, TimeSeries};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;

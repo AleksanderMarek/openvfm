@@ -2,9 +2,9 @@
 //! same criterion, angle, shear and plastic strain. `tests/yld2000_umat_reference.py`
 //! writes the fixture and says how the UMAT, which is for solids, is held in plane stress.
 
-use vfm_rust::constitutive::hardening::LudwikHardening;
-use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::{Tensor2D, TimeSeries};
+use openvfm::constitutive::hardening::LudwikHardening;
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::{Tensor2D, TimeSeries};
 
 /// Alphas and exponent, as in the script.
 const MATERIALS: [([f64; 8], f64); 3] = [

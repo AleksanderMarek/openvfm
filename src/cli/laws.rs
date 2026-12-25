@@ -1,13 +1,13 @@
 //! The hardening laws as the command line has them: starting points, bounds and
 //! the columns of the tables.
 
-use vfm_rust::constitutive::hardening::{
+use openvfm::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening, VoceHardening,
 };
-use vfm_rust::fast::{
+use openvfm::fast::{
     Bounds, LinearHardeningParams, LudwikParams, Parameters, SwiftParams, VoceParams,
 };
-use vfm_rust::io::datasets::Truth;
+use openvfm::io::datasets::Truth;
 
 /// A hardening law on the command line.
 pub(super) trait Law: Parameters {

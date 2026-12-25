@@ -15,7 +15,7 @@ use crate::problem::Problem;
 use crate::run::compute;
 
 /// The result of identify().
-#[pyclass(frozen, module = "vfm_rust")]
+#[pyclass(frozen, module = "openvfm")]
 #[derive(Clone)]
 pub struct Fit {
     /// The material which was identified.

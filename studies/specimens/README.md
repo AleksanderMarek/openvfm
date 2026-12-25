@@ -56,7 +56,7 @@ The other three shapes are worse or not reliable. The perforated cross has an er
 
 **The cause is the strain calculation.** A plane cannot follow the strain near a small radius, where it changes quickly. Even with exact displacements, the largest strain in the perforated cross is 39% too low. In the deep-notched specimen it is only 5% too low. More angles do not help, because the same error occurs at every angle. A strain fit with a curved surface near the edges reduced the error of three of the five shapes, but none became as good as the deep-notched specimen.
 
-The compliant specimen has an additional problem. Its slots are narrow, so the strain fit reaches across them and combines the displacements of both sides. This creates strain which does not exist. The problem concerns every specimen with narrow slots, and [issue 61](https://github.com/AleksanderMarek/vfm_rust/issues/61) describes it.
+The compliant specimen has an additional problem. Its slots are narrow, so the strain fit reaches across them and combines the displacements of both sides. This creates strain which does not exist. The problem concerns every specimen with narrow slots, and [issue 61](https://github.com/AleksanderMarek/openvfm/issues/61) describes it.
 
 **Two tests instead of three.** The author asked whether two tests could be enough. The best pair was again the deep-notched specimen, at 30 and 60 degrees. Two different shapes at the same angle were not better.
 
@@ -75,5 +75,5 @@ The compliant specimen has an additional problem. Its slots are narrow, so the s
 ## Further reading
 
 - [Which specimen for a uniaxial machine](specimen-geometries.md): the study of the literature behind the choice of shapes.
-- [Tests with two loading axes](biaxial-tests.md): a study of the literature. No simulation was done. [Issue 48](https://github.com/AleksanderMarek/vfm_rust/issues/48) proposes one.
+- [Tests with two loading axes](biaxial-tests.md): a study of the literature. No simulation was done. [Issue 48](https://github.com/AleksanderMarek/openvfm/issues/48) proposes one.
 - [Outlines, dimensions and meshes](specimen-shapes.md) of the six shapes.

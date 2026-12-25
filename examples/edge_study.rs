@@ -34,26 +34,26 @@ use std::path::{Path, PathBuf};
 
 use nalgebra::{DMatrix, DVector};
 use ndarray::{Array2, s};
-use rayon::prelude::*;
-use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
-use vfm_rust::fast::{
+use openvfm::constitutive::hill_plasticity::HillCoefficients;
+use openvfm::fast::{
     Bounds, Elasticity, FastModel, HillParams, LinearHardeningParams, LmOptions, LudwikParams,
     Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
     UpdateRule, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{coords_and_force, deformation_from_folder};
-use vfm_rust::models::Coords;
-use vfm_rust::reference::kinematics::log_strain;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{
+use openvfm::io::datasets::{coords_and_force, deformation_from_folder};
+use openvfm::models::Coords;
+use openvfm::reference::kinematics::log_strain;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::{
     Cut, Displacements, Outline, cell_areas, cell_areas_within, without_ends,
 };
-use vfm_rust::strain::local_fit::{
+use openvfm::strain::local_fit::{
     EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields, fitted_fields_at_edges,
     fitted_fields_by_edge,
 };
-use vfm_rust::strain::modes::{Modes, keep_modes};
-use vfm_rust::{Force, Gradient2D, GradientSeries, VirtualGradient};
+use openvfm::strain::modes::{Modes, keep_modes};
+use openvfm::{Force, Gradient2D, GradientSeries, VirtualGradient};
+use rayon::prelude::*;
 
 const THICKNESS: f64 = 1.5;
 /// Within this distance of a free edge, in grid points, noise is raised.

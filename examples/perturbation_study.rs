@@ -21,13 +21,13 @@ use std::error::Error;
 use std::fmt::Write;
 use std::path::PathBuf;
 
-use rayon::prelude::*;
-use vfm_rust::TimeSeries;
-use vfm_rust::fast::{
+use openvfm::TimeSeries;
+use openvfm::fast::{
     FastError, FastVonMises, LinearHardeningParams, LmOptions, Problem, SensitivityFields,
     SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements};
+use openvfm::io::datasets::{Dataset, Measurements};
+use rayon::prelude::*;
 
 const DX: [f64; 9] = [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5];
 const ACTIVE: f64 = 0.1;

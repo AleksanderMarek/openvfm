@@ -11,20 +11,18 @@ use std::time::Instant;
 
 use nalgebra::DMatrix;
 use ndarray::Array2;
-use vfm_rust::constitutive::Unloading;
-use vfm_rust::constitutive::hardening::{Hardening, LudwikHardening, SwiftHardening};
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::Unloading;
+use openvfm::constitutive::hardening::{Hardening, LudwikHardening, SwiftHardening};
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{
     Backend, Bounds, Elasticity, FastError, FastModel, Fit, HardeningParameters, HillParams,
     LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, SwiftParams, UpdateRule,
     YieldStresses, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::Dataset;
-use vfm_rust::reference::kinematics::{
-    apply_elastic_volume_change, log_strain, spatial_log_strain,
-};
-use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
+use openvfm::io::datasets::Dataset;
+use openvfm::reference::kinematics::{apply_elastic_volume_change, log_strain, spatial_log_strain};
+use openvfm::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;

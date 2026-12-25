@@ -3,10 +3,8 @@
 mod common;
 
 use common::{Specimen, specimen};
-use vfm_rust::fast::{
-    Elasticity, FastVonMises, LinearHardeningParams, PackedStrain, StressHistory,
-};
-use vfm_rust::reference::kinematics::Polar;
+use openvfm::fast::{Elasticity, FastVonMises, LinearHardeningParams, PackedStrain, StressHistory};
+use openvfm::reference::kinematics::Polar;
 
 const ELASTICITY: Elasticity = Elasticity {
     youngs_modulus: 200_000.0,
@@ -80,7 +78,7 @@ fn strain_is_concentrated_with_shear_and_changing_rotation() {
     // So the formulations receive different strain, far beyond rounding.
     let (small, large) = (field.increments(false), field.increments(true));
     let shear = points.iter().map(|&(y, x)| {
-        let step = |s: &vfm_rust::TimeSeries| s.time_steps[9].at_point(y, x).2;
+        let step = |s: &openvfm::TimeSeries| s.time_steps[9].at_point(y, x).2;
         (step(&small) - step(&large)).abs()
     });
     assert!(range(shear).1 > 1e-3);

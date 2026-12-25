@@ -1,4 +1,4 @@
-# VFM in Rust
+# OpenVFM
 
 A Virtual Fields Method (VFM) solver that identifies constitutive parameters from full-field strain and force data. The goal is **runtime**: find out how fast agents can make stress reconstruction and parameter identification, on CPU first and GPU later, without losing accuracy.
 
@@ -69,7 +69,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 - **Realistic images**: `--realistic` for `images.py` and `stereo_images.py` and `run.py --realistic` for the demonstrator, matched to static photographs of 2018 (`data/photos`, private: commit numbers only, never images). Use `--noise 0.41 0.0385 SEED --vibration 0.02` with them. Virtual DIC noise is then 83 to 91% of the real one (ideal images: 45%), but only 68 to 81% near edges, where real light fades. Judge methods against noise on these, not on the ideal images. `image_statistics.py` and `static_noise.py` measure real and virtual images alike.
 - **Camera noise measured by the user**: Manta A = 0.504, B = 0.0155; Blackfly A = 0.111, B = 0.0111 (variance A + B x grey level, 8 bit, fitted to the curves in the user's `eq-net` repository). Prefer them to the assumed 0.065, 0.0255 of the older datasets.
 - `cargo run --release --example view -- <dataset>` writes an HTML page of full-field maps to `target/view/` (options as for identification, see `examples/view.rs`). `src/io/report.rs` collects and stores the values, `examples/view/template.html` draws them.
-- **From Python**: `python/` is the package `vfm_rust` (PyO3, NumPy arrays, no files), a crate which `cargo build` and `cargo test` in the root leave out. Use it for studies with many fits. `python/README.md` has an example, `python/against_command_line.py` checks that it gives the parameters of the command line; when the library changes, run both that and its tests.
+- **From Python**: `python/` is the package `openvfm` (PyO3, NumPy arrays, no files), a crate which `cargo build` and `cargo test` in the root leave out. Use it for studies with many fits. `python/README.md` has an example, `python/against_command_line.py` checks that it gives the parameters of the command line; when the library changes, run both that and its tests.
 - `scripts/stress_states/stress_states.py DATA --criterion ... --parameters ... --output FILE` draws the points of a test on the yield surface, as Fig. 26a of the 2020 paper, and gives the share of plastic work by kind of stress. For displacements or `F/`, measured ones included; stress comes from the solver at the given parameters.
 - `reference/papers` lists the papers behind the method (the PDFs are not in git, local copies may be there), with the published DC04 parameters in its `README.md`.
 - `reference/reports` holds the 2020 MATLAB identification results for `data/full_data`; compare against them when changing the formulation or virtual fields.
@@ -121,7 +121,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues in `AleksanderMarek/vfm_rust`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in `AleksanderMarek/openvfm`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

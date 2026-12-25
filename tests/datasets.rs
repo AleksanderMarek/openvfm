@@ -6,16 +6,16 @@ mod common;
 use std::fs;
 
 use common::{TempFolder, specimen};
-use vfm_rust::Force;
-use vfm_rust::fast::{
+use openvfm::Force;
+use openvfm::fast::{
     FastVonMises, Fit, LinearHardeningParams, LmOptions, LudwikParams, Problem, StressHistory,
 };
-use vfm_rust::io::datasets::{
+use openvfm::io::datasets::{
     Dataset, Datasets, Entry, FOLDER_FILE, Found, Layout, Measurements, Truth, coords_and_force,
     deformation_from_folder, find_tests, stress_errors,
 };
-use vfm_rust::io::loaders::LoadError;
-use vfm_rust::strain::displacement::Trim;
+use openvfm::io::loaders::LoadError;
+use openvfm::strain::displacement::Trim;
 
 const STARTS: [(f64, f64); 4] = [
     (210.0, 1600.0),

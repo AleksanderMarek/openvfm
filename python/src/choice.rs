@@ -1,5 +1,5 @@
 //! Choices between fixed names, which in Python are members of the string enums of
-//! `package/vfm_rust/_enums.py`, or their strings.
+//! `package/openvfm/_enums.py`, or their strings.
 //!
 //! The strings are written there only. A [`Choice`] says which value of Rust each member
 //! stands for, by the name of the member.
@@ -20,7 +20,7 @@ pub trait Choice: Copy + PartialEq + 'static {
     const MEMBERS: &[(&str, Self)];
 
     fn class(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-        py.import("vfm_rust._enums")?.getattr(Self::CLASS)
+        py.import("openvfm._enums")?.getattr(Self::CLASS)
     }
 
     fn name(self) -> &'static str {
@@ -44,7 +44,7 @@ pub trait Choice: Copy + PartialEq + 'static {
             Ok::<_, PyErr>(value.repr()?.to_string())
         });
         Ok(format!(
-            "{} must be {}a member of vfm_rust.{} or one of its strings {}; not {}",
+            "{} must be {}a member of openvfm.{} or one of its strings {}; not {}",
             Self::ARGUMENT,
             Self::NUMBER,
             Self::CLASS,

@@ -2,11 +2,11 @@
 
 use std::path::PathBuf;
 
-use vfm_rust::fast::{SensitivityKind, SensitivityOptions, Unloading, UpdateRule};
-use vfm_rust::io::datasets::{DataKind, Formulation};
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::Trim;
-use vfm_rust::strain::modes::Modes;
+use openvfm::fast::{SensitivityKind, SensitivityOptions, Unloading, UpdateRule};
+use openvfm::io::datasets::{DataKind, Formulation};
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::Trim;
+use openvfm::strain::modes::Modes;
 
 use super::materials::{CriterionName, with_material};
 use super::points::{Check, Written};
@@ -17,7 +17,7 @@ Identify Y0 and H of a von Mises material with linear hardening, or the paramete
 of Ludwik, Swift or Voce hardening. With --yield, those of Hill48 or Yld2000-2D as
 well, from one mechanical test or several together.
 
-Usage: vfm_rust [DATASET | FOLDER] [OPTIONS]
+Usage: vfm [DATASET | FOLDER] [OPTIONS]
 
 DATASET is one of those listed below, from datasets.toml. FOLDER holds raw DIC displacements on a
 grid aligned with the axes: X.csv and Y.csv (reference coordinates in mm), Ux/

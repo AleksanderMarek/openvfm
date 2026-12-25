@@ -5,16 +5,16 @@ mod common;
 use common::sheet;
 use nalgebra::{DMatrix, DVector};
 use ndarray::Array2;
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{DisplacementError, Displacements, Trim, without_ends};
-use vfm_rust::strain::local_fit::{
+use openvfm::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::{DisplacementError, Displacements, Trim, without_ends};
+use openvfm::strain::local_fit::{
     EDGE_WIDENING, EdgeKind, FitOptions, LocalFit, edge_kinds, fitted_fields,
     fitted_fields_at_edges, fitted_fields_by_edge, fitted_gradient, fitted_gradient_by_edge,
     suggested_width,
 };
-use vfm_rust::strain::modes::{Modes, keep_modes};
-use vfm_rust::{Gradient2D, GradientSeries};
+use openvfm::strain::modes::{Modes, keep_modes};
+use openvfm::{Gradient2D, GradientSeries};
 
 const SHAPE: (usize, usize) = (34, 40);
 
@@ -506,7 +506,7 @@ fn the_command_line_removes_rows_and_fits_by_edge_only_if_asked() {
     let force = Array2::from_shape_fn((steps, 1), |(t, _)| 200_000.0 * strain(t) * 7.8 * 1.5);
     write("FGlob.csv", &force);
     let run = |extra: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_vfm"))
             .arg(&folder)
             .args([
                 "--thickness",

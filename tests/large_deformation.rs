@@ -6,19 +6,19 @@ mod common;
 use std::sync::OnceLock;
 
 use common::{TempFolder, specimen};
-use vfm_rust::constitutive::ConstitutiveModel;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::ConstitutiveModel;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain,
     Problem, StressHistory,
 };
-use vfm_rust::io::datasets::{Dataset, Formulation, Measurements};
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::reference::kinematics::{
+use openvfm::io::datasets::{Dataset, Formulation, Measurements};
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::kinematics::{
     KinematicsError, apply_elastic_volume_change, log_strain, material_virtual_field,
 };
-use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::{
+use openvfm::reference::optimization::LevenbergMarquardtOptimizer;
+use openvfm::{
     Force, Gradient2D, GradientSeries, StrainInput, TimeSeries, VirtualField, VirtualGradient,
 };
 
@@ -238,7 +238,7 @@ fn small_strain_accepts_a_time_varying_non_symmetric_gradient() {
             time_steps: steps
                 .map(|g| {
                     let shear = 0.5 * (&g.c12 + &g.c21);
-                    vfm_rust::Tensor2D::from_components(g.c11.clone(), g.c22.clone(), shear)
+                    openvfm::Tensor2D::from_components(g.c11.clone(), g.c22.clone(), shear)
                 })
                 .collect(),
             shape: strain.shape,

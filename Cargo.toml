@@ -1,9 +1,20 @@
 [package]
-name = "vfm_rust"
+name = "openvfm"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
+description = "Fast virtual fields method: material parameters from full-field measurements"
+repository = "https://github.com/AleksanderMarek/openvfm"
+default-run = "vfm"
+
+[lib]
+name = "openvfm"
+
+# The command. Shorter than the name of the package.
+[[bin]]
+name = "vfm"
+path = "src/main.rs"
 
 # `python/` is the package for Python. Everything here leaves it out unless it is named,
 # so the solver needs neither Python nor PyO3.

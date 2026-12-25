@@ -18,7 +18,7 @@ import api  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
-GITHUB = "https://github.com/AleksanderMarek/vfm_rust"
+GITHUB = "https://github.com/AleksanderMarek/openvfm"
 
 # Pages for agents, relative to docs/.
 LEFT_OUT = ("agents/",)

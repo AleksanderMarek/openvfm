@@ -6,12 +6,12 @@ mod common;
 use std::sync::OnceLock;
 
 use common::{Specimen, specimen};
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{
     Backend, Elasticity, FastError, FastVonMises, LinearHardeningParams, LmOptions, PackedStrain,
     Problem, StressHistory,
 };
-use vfm_rust::{Coords, Force, Tensor2D, TimeSeries, VirtualField};
+use openvfm::{Coords, Force, Tensor2D, TimeSeries, VirtualField};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;

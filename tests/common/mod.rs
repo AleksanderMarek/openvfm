@@ -15,15 +15,15 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use ndarray::Array2;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, SensitivityKind, SensitivityOptions};
-use vfm_rust::io::datasets::{Dataset, Measurements};
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::reference::kinematics::{
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{Elasticity, LinearHardeningParams, SensitivityKind, SensitivityOptions};
+use openvfm::io::datasets::{Dataset, Measurements};
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::kinematics::{
     apply_elastic_volume_change, log_strain, material_virtual_field, spatial_log_strain,
 };
-use vfm_rust::vfs::create_uniform_c22_virtual_field;
-use vfm_rust::{
+use openvfm::vfs::create_uniform_c22_virtual_field;
+use openvfm::{
     Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualField, VirtualGradient,
 };
 

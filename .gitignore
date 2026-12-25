@@ -4,7 +4,7 @@
 .venv/
 __pycache__/
 # Where an editable install of python/ puts the compiled module
-/python/package/vfm_rust/*.so
+/python/package/openvfm/*.so
 .~lock.*#
 .claude/worktrees/
 # Most papers may not be redistributed. For one which may, check its licence and use git add -f

@@ -7,8 +7,8 @@ license = "MIT"
 dependencies = [
     "matplotlib",
     "numpy",
-    "vfm-rust",
+    "openvfm",
 ]
 
 [tool.uv.sources]
-vfm-rust = { path = "../../python" }
+openvfm = { path = "../../python" }

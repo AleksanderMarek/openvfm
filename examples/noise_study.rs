@@ -43,13 +43,13 @@
 use std::error::Error;
 
 use ndarray::Zip;
-use vfm_rust::fast::{
+use openvfm::fast::{
     FastError, FastVonMises, LinearHardeningParams, PackedStrain, Problem, SensitivityFields,
     SensitivityKind, SensitivityOptions, StressHistory, Unloading,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements};
-use vfm_rust::models::Tensor2D;
-use vfm_rust::{Force, TimeSeries, VirtualGradient};
+use openvfm::io::datasets::{Dataset, Measurements};
+use openvfm::models::Tensor2D;
+use openvfm::{Force, TimeSeries, VirtualGradient};
 
 mod study;
 use study::{Fields, fit, mean_plastic_strain};

@@ -11,16 +11,16 @@ use common::one_test::{
     one_and_three_tests, swift, synthetic_force,
 };
 use common::specimen;
-use vfm_rust::constitutive::hardening::{
+use openvfm::constitutive::hardening::{
     Hardening, LudwikHardening, PerfectlyPlastic, VoceHardening,
 };
-use vfm_rust::constitutive::hill_plasticity::{
+use openvfm::constitutive::hill_plasticity::{
     HillError, HillPlasticity, YIELD_TOLERANCE, YieldStresses,
 };
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::reference::kinematics::log_strain;
-use vfm_rust::reference::optimization::FreeParameters;
-use vfm_rust::{Force, Gradient2D, GradientSeries, StrainInput, StrainWithIncrement, TimeSeries};
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::reference::kinematics::log_strain;
+use openvfm::reference::optimization::FreeParameters;
+use openvfm::{Force, Gradient2D, GradientSeries, StrainInput, StrainWithIncrement, TimeSeries};
 
 type Tensor = (f64, f64, f64);
 
@@ -28,7 +28,7 @@ type Tensor = (f64, f64, f64);
 fn series(steps: impl IntoIterator<Item = Tensor>) -> TimeSeries {
     let mut out = TimeSeries::new(1, 1, 0);
     for (a, b, c) in steps {
-        let mut step = vfm_rust::Tensor2D::new(1, 1);
+        let mut step = openvfm::Tensor2D::new(1, 1);
         step.set_point(0, 0, a, b, c);
         out.time_steps.push(step);
     }

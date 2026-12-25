@@ -1,13 +1,13 @@
 //! The printed tables and lines.
 
-use vfm_rust::fast::{
+use openvfm::fast::{
     Bounds, Elasticity, Fit, LinearHardeningParams, LudwikParams, Parameters, Problem,
     UnloadingCount,
 };
-use vfm_rust::io::datasets::{Formulation, Truth};
-use vfm_rust::strain::displacement::Spacing;
-use vfm_rust::strain::local_fit::{EDGE_WIDENING, suggested_width};
-use vfm_rust::strain::modes::{MIN_STEPS, ModesFound};
+use openvfm::io::datasets::{Formulation, Truth};
+use openvfm::strain::displacement::Spacing;
+use openvfm::strain::local_fit::{EDGE_WIDENING, suggested_width};
+use openvfm::strain::modes::{MIN_STEPS, ModesFound};
 
 use super::fit::ReadTest;
 use super::laws::Law;

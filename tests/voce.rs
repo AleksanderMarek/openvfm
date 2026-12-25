@@ -10,22 +10,20 @@ use std::time::Instant;
 
 use nalgebra::DMatrix;
 use ndarray::Array2;
-use vfm_rust::constitutive::hardening::{Hardening, VoceHardening};
-use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::constitutive::yld2000::Yld2000Plasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::hardening::{Hardening, VoceHardening};
+use openvfm::constitutive::hill_plasticity::HillPlasticity;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::constitutive::yld2000::Yld2000Plasticity;
+use openvfm::fast::{
     Backend, Bounds, Elasticity, FastError, FastModel, Fit, HardeningParameters, HillParams,
     LinearHardeningParams, LmOptions, LudwikParams, PackedStrain, Parameters, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, SwiftParams, UpdateRule,
     VoceParams, YieldStresses, Yld2000Law, Yld2000Params, Yld2000Rolling, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::Dataset;
-use vfm_rust::reference::kinematics::{
-    apply_elastic_volume_change, log_strain, spatial_log_strain,
-};
-use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
+use openvfm::io::datasets::Dataset;
+use openvfm::reference::kinematics::{apply_elastic_volume_change, log_strain, spatial_log_strain};
+use openvfm::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
@@ -861,7 +859,7 @@ impl Folder {
     }
 
     fn run(&self, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+        Command::new(env!("CARGO_BIN_EXE_vfm"))
             .arg(&self.0)
             .args(["--smoothing", "none", "--hardening", "voce"])
             .args(["--youngs-modulus", "200000", "--poisson-ratio", "0.3"])

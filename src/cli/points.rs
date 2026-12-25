@@ -1,6 +1,6 @@
 //! Starting points and bounds as written on the command line.
 
-use vfm_rust::fast::Bounds;
+use openvfm::fast::Bounds;
 
 use super::materials::{Material, Task};
 

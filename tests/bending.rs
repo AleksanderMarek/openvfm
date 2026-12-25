@@ -1,14 +1,14 @@
 //! Bending and twist taken out of the deformation gradient.
 
 use ndarray::Array2;
-use vfm_rust::strain::bending::{Bending, Surfaces};
-use vfm_rust::strain::displacement::{
+use openvfm::strain::bending::{Bending, Surfaces};
+use openvfm::strain::displacement::{
     DeformationField, DisplacementError, Displacements, GradientOptions, Smoothing, Trim,
     specimen_fields,
 };
-use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
-use vfm_rust::strain::modes::Modes;
-use vfm_rust::{Gradient2D, GradientSeries};
+use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
+use openvfm::strain::modes::Modes;
+use openvfm::{Gradient2D, GradientSeries};
 
 const SHAPE: (usize, usize) = (41, 37);
 const PITCH: f64 = 0.25;

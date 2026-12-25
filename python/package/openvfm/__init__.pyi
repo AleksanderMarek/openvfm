@@ -2,7 +2,7 @@
 
 Units are mm, N and MPa. Arrays are [step, row, column]; 1 is x, along a row, 2 is y, along
 a column and the direction of the pull. NaN is outside the specimen. The docstrings, as
-help(vfm_rust.identify), have the meaning and the units of every argument.
+help(openvfm.identify), have the meaning and the units of every argument.
 
 A choice between fixed names is a member of an enum, as HardeningLaw.LUDWIK, or its
 string, "ludwik".

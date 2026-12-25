@@ -2,13 +2,13 @@
 
 use std::error::Error;
 
-use vfm_rust::StrainInput;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::Fit;
-use vfm_rust::models::Coords;
-use vfm_rust::reference::kinematics;
-use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::vfs::create_uniform_c22_virtual_field;
+use openvfm::StrainInput;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::Fit;
+use openvfm::models::Coords;
+use openvfm::reference::kinematics;
+use openvfm::reference::optimization::LevenbergMarquardtOptimizer;
+use openvfm::vfs::create_uniform_c22_virtual_field;
 
 use super::fit::{ReadTest, time};
 use super::materials::Material;

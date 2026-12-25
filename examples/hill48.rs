@@ -29,16 +29,16 @@ use std::path::Path;
 use std::time::Instant;
 
 use nalgebra::DMatrix;
-use vfm_rust::constitutive::hardening::LinearHardening;
-use vfm_rust::constitutive::hill_plasticity::HillPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::hardening::LinearHardening;
+use openvfm::constitutive::hill_plasticity::HillPlasticity;
+use openvfm::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, HillParams, LinearHardeningParams, LmOptions,
     LudwikParams, Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions,
     StressHistory, SwiftParams, Unloading, UpdateRule, YieldStresses, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements};
-use vfm_rust::{Force, GradientSeries, TimeSeries};
+use openvfm::io::datasets::{Dataset, Measurements};
+use openvfm::{Force, GradientSeries, TimeSeries};
 
 type Failure = Box<dyn std::error::Error>;
 type LinearHill = HillParams<LinearHardeningParams>;
@@ -107,7 +107,7 @@ enum Tests<M> {
 impl<M: Parameters> Tests<M> {
     fn new(
         problems: Vec<Problem>,
-        coords: &vfm_rust::Coords,
+        coords: &openvfm::Coords,
         kind: Option<SensitivityKind>,
     ) -> Result<Self, FastError> {
         let Some(kind) = kind else {

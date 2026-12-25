@@ -1,6 +1,6 @@
-# VFM in Rust
+# OpenVFM
 
-This program finds the parameters of a material model from full-field measurements of a mechanical test. It uses the virtual fields method (VFM), and it is fast: a simple model takes milliseconds, and an anisotropic model with 10 parameters takes a few seconds or less.
+OpenVFM is a fast program for material identification with the virtual fields method (VFM). It finds the parameters of a material model from full-field measurements of a mechanical test. A simple model takes milliseconds, and an anisotropic model with 10 parameters takes a few seconds or less.
 
 The project has two aims. The first is a fast and accurate solver for the VFM. The second is an experiment: we want to know how far coding agents can take such a program under the guidance of an expert.
 
@@ -73,8 +73,8 @@ More times are in [Speed of the solver](docs/speed.md).
 You need Linux and Rust. [Setup](docs/setup.md) has the details, and lists what the other parts of the project need.
 
 ```sh
-git clone https://github.com/AleksanderMarek/vfm_rust.git
-cd vfm_rust
+git clone https://github.com/AleksanderMarek/openvfm.git
+cd openvfm
 cargo build --release
 ```
 
@@ -122,7 +122,7 @@ You can read all pages in a browser, with the reference of the Python package:
 uv run --project python --group docs mkdocs serve    # then open http://127.0.0.1:8000
 ```
 
-The folder `docs/agents` and the file `AGENTS.md` are written for coding agents. Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).
+The folder `docs/agents` and the file `AGENTS.md` are written for coding agents. Planned work is in the [issues](https://github.com/AleksanderMarek/openvfm/issues).
 
 ## Licence
 

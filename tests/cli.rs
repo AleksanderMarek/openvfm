@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::{Specimen, TempFolder};
-use vfm_rust::constitutive::hardening::LinearHardening;
-use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::fast::{Elasticity, LinearHardeningParams};
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::load_steps::select;
-use vfm_rust::{Coords, Force, GradientSeries, TimeSeries};
+use openvfm::constitutive::hardening::LinearHardening;
+use openvfm::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::fast::{Elasticity, LinearHardeningParams};
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::load_steps::select;
+use openvfm::{Coords, Force, GradientSeries, TimeSeries};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
@@ -144,7 +144,7 @@ impl Drop for Folder {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+    Command::new(env!("CARGO_BIN_EXE_vfm"))
         .args(args)
         .args(["--repeats", "1", "--threads", "2"])
         .output()
@@ -827,7 +827,7 @@ fn a_complete_folder_is_identified_from_what_is_asked_for() {
 #[test]
 fn help_lists_the_datasets_of_the_file() {
     let text = output(&["--help"]);
-    let known = vfm_rust::io::datasets::Datasets::of_repository().unwrap();
+    let known = openvfm::io::datasets::Datasets::of_repository().unwrap();
     let first = &known.prepared[0].name;
     assert!(
         text.contains(&format!("Datasets (default {first}):")),

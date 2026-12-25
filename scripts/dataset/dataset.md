@@ -83,7 +83,7 @@ It prints nothing if all files are correct. If you downloaded only some of the z
 
 ## Use with the program
 
-These commands run in a clone of [vfm_rust](https://github.com/AleksanderMarek/vfm_rust). The first one fits the three Yld2000-2D tests together, starting from F. The second one fits the von Mises test.
+These commands run in a clone of [openvfm](https://github.com/AleksanderMarek/openvfm). The first one fits the three Yld2000-2D tests together, starting from F. The second one fits the von Mises test.
 
 ```sh
 cargo run --release -- <dataset>/yld2000 --yield yld2000 --hardening ludwik --fields total

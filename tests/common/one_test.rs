@@ -2,15 +2,15 @@
 //! `tests/hill_plasticity.rs` and for `full_data` in `tests/published`.
 
 use nalgebra::DMatrix;
-use vfm_rust::constitutive::hardening::{Hardening, LinearHardening, SwiftHardening};
-use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::constitutive::{ConstitutiveModel, IdentifiableModel};
-use vfm_rust::io::datasets::Measurements;
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::reference::optimization::{
+use openvfm::constitutive::hardening::{Hardening, LinearHardening, SwiftHardening};
+use openvfm::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use openvfm::constitutive::{ConstitutiveModel, IdentifiableModel};
+use openvfm::io::datasets::Measurements;
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::optimization::{
     FreeParameters, LevenbergMarquardtOptimizer, OptimizationResult,
 };
-use vfm_rust::{Coords, Force, StrainInput, StrainWithIncrement, VirtualField};
+use openvfm::{Coords, Force, StrainInput, StrainWithIncrement, VirtualField};
 
 pub const E: f64 = 200_000.0;
 pub const NU: f64 = 0.3;

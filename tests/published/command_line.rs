@@ -3,7 +3,7 @@
 use std::process::{Command, Output};
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+    Command::new(env!("CARGO_BIN_EXE_vfm"))
         .args(args)
         .args(["--repeats", "1", "--threads", "2"])
         .output()

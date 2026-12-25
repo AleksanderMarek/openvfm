@@ -2,8 +2,8 @@
 
 use std::error::Error;
 
-use vfm_rust::fast::{Bounds, FastModel, Problem, SensitivityKind};
-use vfm_rust::strain::load_steps::{
+use openvfm::fast::{Bounds, FastModel, Problem, SensitivityKind};
+use openvfm::strain::load_steps::{
     self, CURVES_FROM, FEWEST_STEPS, LARGEST_CHANGE, LARGEST_CHANGE_OF_R,
 };
 

@@ -37,7 +37,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-import vfm_rust as vfm  # noqa: E402
+import openvfm as vfm  # noqa: E402
 from PIL import Image  # noqa: E402
 from scene import Camera, Scene, Solid  # noqa: E402
 from solve import ROOT, THEMES, Test, Theme, read, size  # noqa: E402

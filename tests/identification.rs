@@ -6,14 +6,14 @@ use std::sync::OnceLock;
 use std::thread;
 
 use common::specimen;
-use vfm_rust::constitutive::ConstitutiveModel;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::reference::optimization::{
+use openvfm::constitutive::ConstitutiveModel;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{Elasticity, LinearHardeningParams, LmOptions, Problem};
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::optimization::{
     IdentificationError, LevenbergMarquardtOptimizer, OptimizationResult,
 };
-use vfm_rust::{Coords, Force, StrainInput, StrainWithIncrement, VirtualField};
+use openvfm::{Coords, Force, StrainInput, StrainWithIncrement, VirtualField};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;

@@ -5,24 +5,24 @@ use std::path::Path;
 
 use ndarray::{Array2, s};
 
-use vfm_rust::fast::{FastError, Problem};
-use vfm_rust::io::datasets::{
+use openvfm::fast::{FastError, Problem};
+use openvfm::io::datasets::{
     DataKind, DisplacementTest, Formulation, Measurements, coords_and_force,
     deformation_from_folder,
 };
-use vfm_rust::models::Coords;
-use vfm_rust::reference::kinematics;
-use vfm_rust::strain::bending::BendingFound;
-use vfm_rust::strain::displacement::{
+use openvfm::models::Coords;
+use openvfm::reference::kinematics;
+use openvfm::strain::bending::BendingFound;
+use openvfm::strain::displacement::{
     DisplacementError, Displacements, GradientOptions, SpecimenFields, Trim, kept_ranges,
     specimen_fields, without_ends,
 };
-use vfm_rust::strain::load_steps;
-use vfm_rust::strain::local_fit::{
+use openvfm::strain::load_steps;
+use openvfm::strain::local_fit::{
     FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges, fitted_fields_by_edge,
 };
-use vfm_rust::strain::modes::{Modes, ModesFound, keep_modes};
-use vfm_rust::{Force, GradientSeries, TimeSeries, VirtualGradient};
+use openvfm::strain::modes::{Modes, ModesFound, keep_modes};
+use openvfm::{Force, GradientSeries, TimeSeries, VirtualGradient};
 
 use super::fit::time;
 use super::materials::Material;

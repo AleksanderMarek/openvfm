@@ -2,9 +2,9 @@
 //! coefficients, angle, shear and plastic strain. `tests/hill_umat_reference.py` writes
 //! the fixture and says how the UMAT, which is for solids, is held in plane stress.
 
-use vfm_rust::constitutive::hardening::LudwikHardening;
-use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::{Tensor2D, TimeSeries};
+use openvfm::constitutive::hardening::LudwikHardening;
+use openvfm::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use openvfm::{Tensor2D, TimeSeries};
 
 /// Y0, K, n, s22, s33, s12, as in the script.
 const MATERIALS: [[f64; 6]; 2] = [

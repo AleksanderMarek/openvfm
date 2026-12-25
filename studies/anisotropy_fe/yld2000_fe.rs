@@ -33,21 +33,21 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ndarray::{Array2, s};
-use vfm_rust::constitutive::hill_plasticity::HillCoefficients;
-use vfm_rust::constitutive::yld2000::Yld2000;
-use vfm_rust::fast::{
+use openvfm::constitutive::hill_plasticity::HillCoefficients;
+use openvfm::constitutive::yld2000::Yld2000;
+use openvfm::fast::{
     Bounds, Elasticity, FastError, FastModel, Fit, HillParams, LmOptions, LudwikParams, Parameters,
     Problem, SensitivityFields, SensitivityOptions, StressHistory, UpdateRule, YieldStresses,
     Yld2000Params, Yld2000Rolling, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::DisplacementTest;
-use vfm_rust::io::loaders::read_2d_array_from_csv;
-use vfm_rust::reference::kinematics::Polar;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{Trim, without_ends};
-use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
-use vfm_rust::strain::modes::Modes;
-use vfm_rust::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
+use openvfm::io::datasets::DisplacementTest;
+use openvfm::io::loaders::read_2d_array_from_csv;
+use openvfm::reference::kinematics::Polar;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::{Trim, without_ends};
+use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields, fitted_fields_at_edges};
+use openvfm::strain::modes::Modes;
+use openvfm::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
 
 type Failure = Box<dyn std::error::Error>;
 type Hill = HillParams<LudwikParams>;

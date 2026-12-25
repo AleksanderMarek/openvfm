@@ -1,4 +1,4 @@
-"""The choices between fixed names, as vfm_rust exports them.
+"""The choices between fixed names, as openvfm exports them.
 
 A member is also the string of its value, and the arguments take either. The solver is
 told which value of Rust each member stands for by its name, see python/src/choice.rs.

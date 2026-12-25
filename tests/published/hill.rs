@@ -3,16 +3,16 @@
 
 use std::sync::OnceLock;
 
-use vfm_rust::constitutive::ConstitutiveModel;
-use vfm_rust::constitutive::hardening::{Hardening, LudwikHardening};
-use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::io::datasets::{Dataset, Measurements};
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::reference::kinematics::{
+use openvfm::constitutive::ConstitutiveModel;
+use openvfm::constitutive::hardening::{Hardening, LudwikHardening};
+use openvfm::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use openvfm::io::datasets::{Dataset, Measurements};
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::kinematics::{
     apply_elastic_volume_change, log_strain, material_virtual_field,
 };
-use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::{
+use openvfm::reference::optimization::LevenbergMarquardtOptimizer;
+use openvfm::{
     Coords, Force, Gradient2D, GradientSeries, StrainInput, TimeSeries, VirtualGradient,
 };
 
@@ -45,7 +45,7 @@ fn data() -> &'static Data {
             .strain
             .time_steps
             .iter()
-            .map(|e| vfm_rust::Tensor2D::from_components(thin(&e.c11), thin(&e.c22), thin(&e.c12)))
+            .map(|e| openvfm::Tensor2D::from_components(thin(&e.c11), thin(&e.c22), thin(&e.c12)))
             .collect();
         let shape = time_steps[0].shape();
         let ntime = time_steps.len();

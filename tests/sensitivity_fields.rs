@@ -7,13 +7,13 @@ use std::sync::OnceLock;
 
 use common::sbvf::Reference;
 use common::specimen;
-use vfm_rust::fast::{
+use openvfm::fast::{
     Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule,
 };
-use vfm_rust::io::datasets::Measurements;
-use vfm_rust::vfs::{Target, VirtualMesh};
-use vfm_rust::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
+use openvfm::io::datasets::Measurements;
+use openvfm::vfs::{Target, VirtualMesh};
+use openvfm::{Coords, Force, Gradient2D, GradientSeries, VirtualGradient};
 
 type Matrix = nalgebra::Matrix2<f64>;
 

@@ -7,16 +7,16 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug unit tests in library 'vfm_rust'",
+            "name": "Debug unit tests in library 'openvfm'",
             "cargo": {
                 "args": [
                     "test",
                     "--no-run",
                     "--lib",
-                    "--package=vfm_rust"
+                    "--package=openvfm"
                 ],
                 "filter": {
-                    "name": "vfm_rust",
+                    "name": "openvfm",
                     "kind": "lib"
                 }
             },
@@ -26,15 +26,15 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug executable 'vfm_rust'",
+            "name": "Debug executable 'openvfm'",
             "cargo": {
                 "args": [
                     "build",
-                    "--bin=vfm_rust",
-                    "--package=vfm_rust"
+                    "--bin=openvfm",
+                    "--package=openvfm"
                 ],
                 "filter": {
-                    "name": "vfm_rust",
+                    "name": "openvfm",
                     "kind": "bin"
                 }
             },
@@ -44,16 +44,16 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug unit tests in executable 'vfm_rust'",
+            "name": "Debug unit tests in executable 'openvfm'",
             "cargo": {
                 "args": [
                     "test",
                     "--no-run",
-                    "--bin=vfm_rust",
-                    "--package=vfm_rust"
+                    "--bin=openvfm",
+                    "--package=openvfm"
                 ],
                 "filter": {
-                    "name": "vfm_rust",
+                    "name": "openvfm",
                     "kind": "bin"
                 }
             },

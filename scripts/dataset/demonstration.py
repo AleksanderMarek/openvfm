@@ -46,7 +46,7 @@ def truth(angle: float) -> tuple[float, float]:
 
 def fitted(criterion: str) -> np.ndarray:
     """Angle, yield stress and r of the best fit, from the table of the program."""
-    command = ["target/release/vfm_rust", DATA, "--yield", criterion]
+    command = ["target/release/vfm", DATA, "--yield", criterion]
     command += ["--hardening", "ludwik", "--fields", "total"]
     done = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
     print(done.stdout)

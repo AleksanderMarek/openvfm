@@ -1,4 +1,4 @@
-"""Compare vfm_rust with the command line, on the datasets of datasets.toml which are here.
+"""Compare openvfm with the command line, on the datasets of datasets.toml which are here.
 
     uv run --project python python/against_command_line.py [DATASET ...] [--threads N] [--times]
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-import vfm_rust as vfm
+import openvfm as vfm
 
 ROOT = Path(__file__).resolve().parents[1]
 

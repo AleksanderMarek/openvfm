@@ -5,26 +5,24 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use ndarray::Array2;
-use vfm_rust::constitutive::Unloading;
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::fast::{
+use openvfm::constitutive::Unloading;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::fast::{
     Bounds, Elasticity, Fit, LinearHardeningParams, LmOptions, LudwikParams, Problem,
     SensitivityFields, SensitivityKind, SensitivityOptions, UpdateRule, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{Dataset, Formulation, Measurements};
-use vfm_rust::io::report::{self, ViewOptions};
-use vfm_rust::reference::kinematics::{log_strain, material_virtual_field};
-use vfm_rust::reference::optimization::LevenbergMarquardtOptimizer;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{
+use openvfm::io::datasets::{Dataset, Formulation, Measurements};
+use openvfm::io::report::{self, ViewOptions};
+use openvfm::reference::kinematics::{log_strain, material_virtual_field};
+use openvfm::reference::optimization::LevenbergMarquardtOptimizer;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::{
     Displacements, GradientOptions, Smoothing, Spacing, Trim, specimen_fields,
 };
-use vfm_rust::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
-use vfm_rust::strain::modes::Modes;
-use vfm_rust::{
-    Force, GradientSeries, StrainInput, StrainWithIncrement, Tensor2D, VirtualGradient,
-};
+use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
+use openvfm::strain::modes::Modes;
+use openvfm::{Force, GradientSeries, StrainInput, StrainWithIncrement, Tensor2D, VirtualGradient};
 
 use super::common;
 use common::sbvf::Reference;

@@ -34,7 +34,7 @@ from specimen import SHAPES, grid, polar
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-BINARY = ROOT / "target/release/vfm_rust"
+BINARY = ROOT / "target/release/vfm"
 
 # The recorded command of data/fe_hole_notches, and what each variant changes.
 SHAPE = "hole-notches"

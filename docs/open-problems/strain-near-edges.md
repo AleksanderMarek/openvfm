@@ -19,7 +19,7 @@ The two kinds of error can cancel. A result close to the true value does not pro
 
 We are confident about this explanation, because we can compare the strain with the exact strain of the FE model. We have tested it on synthetic data only. The lesson [on the strain fit](../lessons/strain-fit.md) gives advice for the choice of the settings.
 
-Narrow slots cause a separate error. The window then reaches across the slot and mixes displacements of two parts which are not connected. We know the cause and have an idea for the repair ([issue 61](https://github.com/AleksanderMarek/vfm_rust/issues/61)).
+Narrow slots cause a separate error. The window then reaches across the slot and mixes displacements of two parts which are not connected. We know the cause and have an idea for the repair ([issue 61](https://github.com/AleksanderMarek/openvfm/issues/61)).
 
 ## What we tried
 
@@ -33,16 +33,16 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 
 ## When we stop
 
-The author set this limit on 2026-12-25: we accept the present accuracy, and choose the fit for each experiment on simulated data of that experiment. Other general methods may exist. [Issue 62](https://github.com/AleksanderMarek/vfm_rust/issues/62) collects them for the future, and work on them starts only with the agreement of the author.
+The author set this limit on 2026-12-25: we accept the present accuracy, and choose the fit for each experiment on simulated data of that experiment. Other general methods may exist. [Issue 62](https://github.com/AleksanderMarek/openvfm/issues/62) collects them for the future, and work on them starts only with the agreement of the author.
 
 ## Issues
 
 | Issue | What it adds | State |
 |---|---|---|
-| [#57](https://github.com/AleksanderMarek/vfm_rust/issues/57) | The decision to keep the linear strain fit as the default | closed |
-| [#60](https://github.com/AleksanderMarek/vfm_rust/issues/60) | A tool which chooses the fit from a simulation of the user's own test | open |
-| [#61](https://github.com/AleksanderMarek/vfm_rust/issues/61) | Repair of the fit across narrow slots | open |
-| [#27](https://github.com/AleksanderMarek/vfm_rust/issues/27) | How to choose smoothing before a test is analysed | open |
-| [#30](https://github.com/AleksanderMarek/vfm_rust/issues/30) | A window which adapts to the strain | open, parked until #27 |
-| [#62](https://github.com/AleksanderMarek/vfm_rust/issues/62) | Methods which were not tried yet | open, for the future |
-| [#37](https://github.com/AleksanderMarek/vfm_rust/issues/37) | The comparison of fits near edges | closed |
+| [#57](https://github.com/AleksanderMarek/openvfm/issues/57) | The decision to keep the linear strain fit as the default | closed |
+| [#60](https://github.com/AleksanderMarek/openvfm/issues/60) | A tool which chooses the fit from a simulation of the user's own test | open |
+| [#61](https://github.com/AleksanderMarek/openvfm/issues/61) | Repair of the fit across narrow slots | open |
+| [#27](https://github.com/AleksanderMarek/openvfm/issues/27) | How to choose smoothing before a test is analysed | open |
+| [#30](https://github.com/AleksanderMarek/openvfm/issues/30) | A window which adapts to the strain | open, parked until #27 |
+| [#62](https://github.com/AleksanderMarek/openvfm/issues/62) | Methods which were not tried yet | open, for the future |
+| [#37](https://github.com/AleksanderMarek/openvfm/issues/37) | The comparison of fits near edges | closed |

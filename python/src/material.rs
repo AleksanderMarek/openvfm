@@ -64,7 +64,7 @@ impl Choice for Hardening {
 ///
 /// Wherever parameters are wanted, give a dictionary with all `names`, or the values in
 /// that order.
-#[pyclass(frozen, eq, from_py_object, module = "vfm_rust")]
+#[pyclass(frozen, eq, from_py_object, module = "openvfm")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Material {
     pub criterion: Criterion,

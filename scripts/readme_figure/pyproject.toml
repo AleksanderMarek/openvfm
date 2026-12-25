@@ -9,8 +9,8 @@ dependencies = [
     "numpy",
     "pillow",
     "scipy",
-    "vfm-rust",
+    "openvfm",
 ]
 
 [tool.uv.sources]
-vfm-rust = { path = "../../python" }
+openvfm = { path = "../../python" }

@@ -3,14 +3,14 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use vfm_rust::fast::Elasticity;
-use vfm_rust::io::datasets::{
+use openvfm::fast::Elasticity;
+use openvfm::io::datasets::{
     DataKind, Dataset, Datasets, DisplacementDataset, Entry, Found, Layout, Truth, find_tests,
 };
-use vfm_rust::io::loaders::LoadError;
-use vfm_rust::strain::bending::Bending;
-use vfm_rust::strain::displacement::{Smoothing, Spacing, Trim};
-use vfm_rust::strain::modes::Modes;
+use openvfm::io::loaders::LoadError;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::{Smoothing, Spacing, Trim};
+use openvfm::strain::modes::Modes;
 
 /// Default widths of the two methods, in grid points.
 const LINEAR_SIGMA: f64 = 2.65;

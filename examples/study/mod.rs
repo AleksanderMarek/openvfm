@@ -1,10 +1,10 @@
 //! Shared by the noise studies.
 
-use vfm_rust::fast::{
+use openvfm::fast::{
     Elasticity, FastError, FastVonMises, Fit, LinearHardeningParams, LmOptions, PackedStrain,
     Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory, UpdateRule,
 };
-use vfm_rust::models::Coords;
+use openvfm::models::Coords;
 
 pub const START: LinearHardeningParams = LinearHardeningParams {
     y0: 120.0,

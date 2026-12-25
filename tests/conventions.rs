@@ -7,19 +7,19 @@ use std::process::Command;
 
 use nalgebra::Matrix2;
 use ndarray::Array2;
-use vfm_rust::constitutive::hardening::{Hardening, LinearHardening, VoceHardening};
-use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::constitutive::vm_plasticity::VMPlasticity;
-use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
-use vfm_rust::fast::{
+use openvfm::constitutive::hardening::{Hardening, LinearHardening, VoceHardening};
+use openvfm::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::fast::{
     Elasticity, FastModel, HillParams, LinearHardeningParams, LudwikParams, PackedStrain,
     Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
     SwiftParams, Unloading, Yld2000Params, Yld2000Rolling,
 };
-use vfm_rust::reference::cost_func::compute_residuals;
-use vfm_rust::reference::kinematics::{log_strain, material_virtual_field, spatial_log_strain};
-use vfm_rust::strain::displacement::{Displacements, GradientOptions, specimen_fields};
-use vfm_rust::{
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::kinematics::{log_strain, material_virtual_field, spatial_log_strain};
+use openvfm::strain::displacement::{Displacements, GradientOptions, specimen_fields};
+use openvfm::{
     Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualField, VirtualGradient,
 };
 
@@ -609,7 +609,7 @@ fn w_is_positive_towards_the_cameras_and_bending_is_removed() {
 
 /// `(Y0, H)` from the command line with small strain.
 fn identify(folder: &Path) -> (f64, f64) {
-    let out = Command::new(env!("CARGO_BIN_EXE_vfm_rust"))
+    let out = Command::new(env!("CARGO_BIN_EXE_vfm"))
         .arg(folder)
         .args(["--youngs-modulus", "200000", "--poisson-ratio", "0.3"])
         .args(["--thickness", "2", "--formulation", "small"])

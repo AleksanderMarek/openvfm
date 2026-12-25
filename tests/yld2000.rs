@@ -1,11 +1,11 @@
 //! Scalar reference of Yld2000-2D: against von Mises, an independent integration, closed
 //! forms and the conditions which define associated plasticity.
 
-use vfm_rust::constitutive::hardening::{
+use openvfm::constitutive::hardening::{
     Hardening, LinearHardening, LudwikHardening, SwiftHardening,
 };
-use vfm_rust::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
-use vfm_rust::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::constitutive::hill_plasticity::{HillPlasticity, YieldStresses};
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
 
 const E: f64 = 200_000.0;
 const NU: f64 = 0.3;
