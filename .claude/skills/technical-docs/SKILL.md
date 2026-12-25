@@ -52,6 +52,7 @@ The reader must understand each sentence on the first reading. The usual fault o
 |---|---|
 | sensitivity-based virtual fields (SBVFs) at first use, then SBVFs | sensitivity fields, total fields |
 | total SBVFs, incremental SBVFs, only where the two are compared. SBVFs alone means total, the default | total, incremental |
+| frozen SBVFs, with their explanation at first use | fixed fields, fixed virtual fields |
 | the uniform virtual field | uniform |
 | linear strain fit, quadratic strain fit near edges; at first use, say that they fit a plane or a curved surface to the displacements | the plane, planes, quadratics |
 | exact displacements from the FE model | exact |

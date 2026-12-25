@@ -100,4 +100,4 @@ More load steps are not always better, because noise which is new in every image
 
 1. **Compare [flow curves](lessons/flow-curve.md), yield stress and r-values**, over the strain which was measured. Do not compare single parameters, because several of them can change together without much effect.
 2. **Do not take a small residual as a proof of the material model.** A wrong yield criterion can reproduce the force of its own test within 0.3%. Predict the force of a test which was not used for the identification.
-3. **Compare different virtual fields.** Use SBVFs, and virtual fields which stay fixed during the identification. If the results differ by more than the noise explains, suspect the material model or the data.
+3. **Compare different virtual fields.** Use SBVFs, and frozen SBVFs, which are calculated once and do not change during the identification (at present only in the program of the DC04 study). If the results differ by more than the noise explains, suspect the material model or the data.

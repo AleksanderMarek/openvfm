@@ -46,7 +46,7 @@ We also fitted Yld2000-2D, the correct model, to the same tests. With exact data
 
 ## What is not proven
 
-**We had written down a rule before the fits.** One condition concerned the simulated differences between the angles. They had to reach at least half of the real size, for both types of virtual fields. With SBVFs they have 83% of the real size. The second type is called fixed virtual fields. We calculate them once, for a material without anisotropy, and do not update them. With these, the differences have only 48% of the real size. By our rule, the answer is therefore mixed.
+**We had written down a rule before the fits.** One condition concerned the simulated differences between the angles. They had to reach at least half of the real size, for both types of virtual fields. With SBVFs they have 83% of the real size. The second type is called frozen SBVFs. We calculate them once, for a material without anisotropy, and do not update them. With these, the differences have only 48% of the real size. By our rule, the answer is therefore mixed.
 
 An earlier comparison used provisional results of the real tests, and both types met the rule. The final results of the real tests changed this. We did not change the rule.
 
@@ -59,4 +59,4 @@ There are further limits:
 
 ## What is still open
 
-The comparison for the fixed virtual fields is not quite fair. The simulated results come from fixed virtual fields, but the real results come from SBVFs. A fair comparison needs real results from fixed virtual fields, with the bending of the sheet removed. Such results now exist for one way of processing the data, but we have not compared them by the rule.
+The comparison for the frozen SBVFs is not quite fair. The simulated results come from frozen SBVFs, but the real results come from SBVFs. A fair comparison needs real results from frozen SBVFs, with the bending of the sheet removed. Such results now exist for one way of processing the data, but we have not compared them by the rule.

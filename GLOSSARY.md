@@ -9,6 +9,8 @@ The words of this project. For the strain fit, avoid "planes" and "order" alone:
 - **Uniform virtual field**: the simplest choice. Every point counts in proportion to its volume.
 - **Sensitivity-based virtual fields (SBVFs)**: virtual fields which the program calculates. A point counts more if its stress reacts strongly to a change of a material parameter. There is one virtual field for each parameter.
 - **Total and incremental SBVFs**: total SBVFs use the reaction of the stress itself, incremental SBVFs its change within one load step. **SBVFs without another word are total SBVFs, the default choice.** Say "total" only where the two are compared. In the program: `--fields total` and `--fields incremental`.
+- **Frozen SBVFs**: SBVFs which are calculated once, before the identification, for a material without anisotropy. They do not change while the parameters change. Normal SBVFs are calculated again when the parameters change. Frozen SBVFs are not chosen by hand. The logs for agents and the DC04 program call them `fixed`.
+- **Manual virtual fields**: virtual fields which a person writes down as formulas, for example the three of the 2020 paper.
 - **Load step**: one image together with its measured force.
 - **Flow curve**: the yield stress as a function of the plastic strain.
 - **Exact data**: data which come directly from an FE model, without images, DIC or noise. Say what is exact: displacements, or strain.

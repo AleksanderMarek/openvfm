@@ -107,7 +107,7 @@ We then used the real tests of the 2020 paper. For one test at 45 degrees, our p
 | Too few load steps | We repeated the fits with half of the steps. | We could not show that steps are missing. |
 | The wrong material model | We simulated a material which follows Yld2000-2D, and fitted Hill48 to it. | With SBVFs, the angles disagree in the same way as in the real tests. |
 
-The wrong material model is therefore the best explanation, but it is not proven. With another type of virtual fields, the simulated disagreement was only about half as large as the real one. The details are in the studies of [DC04](../studies/dc04/README.md) and of the [simulated tests](../studies/anisotropy_fe/README.md).
+The wrong material model is therefore the best explanation, but it is not proven. With SBVFs which are calculated once and then kept unchanged (frozen SBVFs), the simulated disagreement was only about half as large as the real one. The details are in the studies of [DC04](../studies/dc04/README.md) and of the [simulated tests](../studies/anisotropy_fe/README.md).
 
 The Yld2000-2D model has more parameters. With exact data, one test at 45 degrees and SBVFs are enough to find them. With realistic noise, one angle is not enough, but three angles together are. The fit of the real test at 45 degrees does not converge, so we have no Yld2000-2D parameters for the real steel yet. ([record](agents/records/yld2000.md))
 

@@ -36,7 +36,7 @@ Finally, we used the parameters to predict other tests: notched specimens at ano
 
 **The bulge test is not predicted.** We compared the stress up to a plastic strain of 10%. The notched tests give a stress which is 7 to 9% too low. The simple tensile tests give a stress which is about 10% too high.
 
-**Each angle gives a different material.** The table shows the r-values from one test at each angle, after a correction for bending. If Hill48 were right, the first three rows would be equal.
+**Each angle gives a different material.** The table shows the r-values from one test at each angle, after a correction for bending with a polynomial of order 4. The default order is now 3. If Hill48 were right, the first three rows would be equal.
 
 | Parameters from | r at 0 degrees | r at 45 degrees | r at 90 degrees |
 |---|---|---|---|
@@ -54,7 +54,7 @@ We looked for the reason why the angles disagree and why the tests at 60 degrees
 | Possible cause | What we did | What we found |
 |---|---|---|
 | The method, or the angle of 60 degrees | We identified a known Hill48 material on the strain of the real tests, with noise. | All fits found the correct material, also at 60 degrees. This is not the cause. |
-| The virtual fields | We calculated SBVFs once, for a material without anisotropy, and did not update them. We call them fixed virtual fields. | With the bending removed, every fit reaches one reasonable result. The angles still disagree. |
+| The virtual fields | Normal SBVFs are calculated again when the parameters change during the identification. We calculated them only once instead, for a material without anisotropy, and then kept them unchanged. We call them frozen SBVFs. | With the bending removed, every fit reaches one reasonable result. The angles still disagree. |
 | Bending of the sheet | We calculated the bending from the displacement out of the plane and removed it. | One test at 60 degrees improved, but this depends on the settings. The angles still disagree. |
 | Strain errors at the edges | We used another strain fit near the edges, and we left out rows at both loaded ends. | The strain fit changed little. Without the rows, some good fits were lost. |
 | Too few images | We left out every second load step, and we also added images. | Good results changed by up to 1.5%, and a few were lost. We could not show that images are missing, nor that there are enough. |
@@ -63,7 +63,7 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 
 ## What is not proven
 
-- **We did not show that the model is the cause.** The simulated differences have the right direction. Their size depends on the type of virtual fields. With fixed virtual fields it is only half of the real size.
+- **We did not show that the model is the cause.** The simulated differences have the right direction. Their size depends on the type of virtual fields. With frozen SBVFs, which do not change during the identification, it is only about half of the real size.
 - **The failures at 60 degrees are not explained.** They did not occur in our simulated tests at 60 degrees.
 - **We do not know the true parameters.** We can compare tests with each other, but we cannot say which result is right.
 - **The evidence is small.** There are two or three good tests for each angle. For DN-30-2 and DN-60-2 the calibration of the two cameras is poor. We used it as it was measured and did not adjust it.
