@@ -9,7 +9,7 @@ use vfm_rust::fast::{
     SensitivityFields, SensitivityOptions, StressHistory, Unloading, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{Formulation, Truth, stress_errors};
+use vfm_rust::io::datasets::{DataKind, Formulation, Truth, stress_errors};
 use vfm_rust::models::Coords;
 
 use super::check::check_steps;
@@ -91,10 +91,11 @@ fn read_test<'a>(
 ) -> Result<ReadTest<'a>, Box<dyn Error>> {
     let formulation = options.formulation.unwrap_or_else(|| match &what.source {
         Source::Prepared(dataset) => dataset.default_formulation(),
-        Source::PreparedFolder(folder) if !folder.path.join("F").is_dir() => {
-            Formulation::SmallStrain
-        }
-        Source::PreparedFolder(..) => Formulation::LargeDeformation,
+        Source::PreparedFolder(folder) => match folder.data {
+            Some(DataKind::Strain) => Formulation::SmallStrain,
+            None if !folder.path.join("F").is_dir() => Formulation::SmallStrain,
+            _ => Formulation::LargeDeformation,
+        },
         Source::Displacements(_) => Formulation::LargeDeformation,
     });
     let loaded = read(&what.source, formulation, repeats);
@@ -191,12 +192,17 @@ fn run_material<M: Material>(options: &Options) -> Result<(), Box<dyn Error>> {
         problems.push(prepared.result);
     }
     let formulation = tests[0].formulation;
-    if tests.iter().any(|t| t.formulation != formulation) {
-        return Err(
-            "some of the mechanical tests have F/ and some have not: choose \
-                    --formulation small, or give all of them F/"
-                .into(),
-        );
+    let other = |t: &&ReadTest| t.formulation != formulation;
+    if let Some(differs) = tests.iter().find(other) {
+        return Err(format!(
+            "the mechanical tests differ in formulation: {} is identified from {} and {} from \
+             {}. Choose --formulation small, or --from F if all have F/",
+            tests[0].what.name,
+            tests[0].loaded.data.name(),
+            differs.what.name,
+            differs.loaded.data.name()
+        )
+        .into());
     }
 
     if let Some(group) = &options.data.group {

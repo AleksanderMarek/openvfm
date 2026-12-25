@@ -481,7 +481,7 @@ fn rejects_bad_input() {
 }
 
 #[test]
-fn default_formulation_follows_the_data() {
+fn default_formulation_follows_what_the_dataset_is_identified_from() {
     let d = data();
     for (name, expected) in [
         ("without_f", Formulation::SmallStrain),
@@ -489,7 +489,9 @@ fn default_formulation_follows_the_data() {
     ] {
         let folder = TempFolder::new(name);
         let large = expected == Formulation::LargeDeformation;
-        let like = Dataset::find("full_data").unwrap();
+        // One dataset identified from strain/, one from F/.
+        let like = if large { "full_data" } else { "exact_linear" };
+        let like = Dataset::find(like).unwrap();
         let dataset = specimen().as_dataset(&folder, &like, large);
         assert_eq!(dataset.default_formulation(), expected);
         let measured = dataset.load().unwrap();

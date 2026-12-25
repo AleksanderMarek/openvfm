@@ -3,11 +3,14 @@
 # export it with scripts/export_data and add an entry.
 #
 # The name of an entry is that of `cargo run --release -- <name>`. Without a name, the
-# first entry with data = "strain" is taken. Keys:
+# first entry which is not of displacements is taken. Keys:
 #
 #   description     one line, listed by --help
-#   data            "strain": prepared earlier, point areas with strain/, F/ or both;
-#                   "displacements": raw DIC displacements
+#   data            what to identify from, whatever else the folder holds:
+#                   "displacements": raw DIC displacements, Ux/ and Uy/
+#                   "F": the deformation gradient, F/, and point areas; small strain
+#                   takes ln V from it
+#                   "strain": strain/ and point areas, small strain only
 #   dir             the folder, relative to this file
 #   youngs_modulus  in MPa
 #   poisson_ratio
@@ -22,9 +25,11 @@
 #   origin          said if the folder is missing: how to make the files
 #
 # The same keys make the dataset.toml which a data folder can hold, so that
-# `cargo run --release -- <folder>` needs no options. There, data is optional (the files
-# show it), truth is optional, and dir and origin do not belong. Options on the command
-# line win. A dataset.toml has one more key:
+# `cargo run --release -- <folder>` needs no options. There, data is optional: without it,
+# the most raw data in the folder count. truth is optional too, and dir and origin do not
+# belong. Options on the command line win; --from wins over data. thickness and trim need
+# Ux/ and Uy/ in the folder. With data = "F" or "strain" there, thickness is not used and
+# trim cuts F or strain. A dataset.toml has one more key:
 #
 #   material_angle  degrees from the horizontal axis x to the rolling direction, positive
 #                   towards y; 90 minus the angle between the pull and the rolling
@@ -46,7 +51,7 @@ truth = { hardening = "linear", y0 = 210, h = 1600 }
 # Abaqus input behind the images has it, although the 2020 reports used 205000.
 [full_data]
 description = "synthetic image deformation, up to 5% strain"
-data = "strain"
+data = "F"
 dir = "data/full_data"
 youngs_modulus = 200_500
 poisson_ratio = 0.3
@@ -55,7 +60,7 @@ truth = { hardening = "linear", y0 = 210, h = 1600 }
 # Made with scripts/fe, as all fe_ datasets.
 [fe_hole_notches_exact]
 description = "exact strain, F and stress from CalculiX, hole and two notches"
-data = "strain"
+data = "F"
 dir = "data/fe_hole_notches_exact"
 youngs_modulus = 200_500
 poisson_ratio = 0.3
@@ -64,7 +69,7 @@ truth = { hardening = "linear", y0 = 210, h = 1600 }
 # The default material of scripts/fe with Ludwik hardening, about DC04 steel.
 [fe_ludwik_exact]
 description = "exact strain, F and stress from CalculiX, Ludwik hardening"
-data = "strain"
+data = "F"
 dir = "data/fe_ludwik_exact"
 youngs_modulus = 200_000
 poisson_ratio = 0.3

@@ -346,9 +346,9 @@ fn a_folder_can_describe_its_data() {
         "key 'origin' belongs to",
     );
     fails(
-        &format!("{least}data = \"strain\""),
-        true,
-        "key 'data' differs from the folder",
+        &format!("{least}thickness = 1.5"),
+        false,
+        "is for displacements, not prepared data",
     );
 }
 
@@ -374,10 +374,11 @@ fn folders_with_data_are_found_and_take_what_is_missing_from_above() {
     assert_eq!(skipped, std::slice::from_ref(&notes));
     let one = find_tests(&b).unwrap();
     assert!(matches!(one, Found::One(Layout::Prepared)));
-    // F/ is prepared data too, but not beside the displacements it came from.
+    // F/ is prepared data too. Displacements count before F/ and strain/.
     fs::create_dir_all(folder.0.join("notes/F")).unwrap();
     assert_eq!(Layout::of(&notes), Some(Layout::Prepared));
     fs::create_dir_all(a.join("F")).unwrap();
+    fs::create_dir_all(a.join("strain")).unwrap();
     assert_eq!(Layout::of(&a), Some(Layout::Displacements));
 
     let above = "youngs_modulus = 200000\npoisson_ratio = 0.3\nthickness = 1.5\n";

@@ -433,7 +433,9 @@ fn pitch(gaps: [Option<f64>; 2]) -> Option<f64> {
 }
 
 /// Ranges to keep of a grid of `shape`.
-pub(crate) fn kept_ranges(
+/// The rows and columns of a grid of `shape` which `trim` keeps; an error if it reaches
+/// outside.
+pub fn kept_ranges(
     trim: Option<&Trim>,
     shape: (usize, usize),
 ) -> Result<(Range<usize>, Range<usize>), DisplacementError> {

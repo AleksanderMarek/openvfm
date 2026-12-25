@@ -45,6 +45,21 @@ fn print_displacements(test: &ReadTest) {
     }
 }
 
+/// The trim of F or strain; that of displacements is printed with them.
+fn print_trim(test: &ReadTest) {
+    if let Some(trim) = &test.loaded.trim {
+        println!(
+            "{}: trim of {}: rows {}..{}, columns {}..{}",
+            test.what.name,
+            test.loaded.data.name(),
+            trim.rows.start,
+            trim.rows.end,
+            trim.cols.start,
+            trim.cols.end
+        );
+    }
+}
+
 /// The one mechanical test.
 pub(super) fn print_single<M: Material>(test: &ReadTest, problem: &Problem) {
     let source = &test.what.source;
@@ -67,7 +82,12 @@ pub(super) fn print_single<M: Material>(test: &ReadTest, problem: &Problem) {
         elasticity.poisson_ratio,
     );
     print_displacements(test);
-    println!("formulation: {}", formulation_name(test.formulation));
+    println!(
+        "formulation: {}, from {}",
+        formulation_name(test.formulation),
+        test.loaded.data.name()
+    );
+    print_trim(test);
     print_axes::<M>();
     if let (Some(angle), true) = (test.what.angle, M::ANISOTROPIC) {
         println!(
@@ -93,10 +113,7 @@ pub(super) fn print_several<M: Material>(group: &Group, tests: &[ReadTest], prob
     );
     for (test, problem) in tests.iter().zip(problems) {
         let source = &test.what.source;
-        let data = match source {
-            Source::Displacements(_) => "displacements",
-            _ => "prepared",
-        };
+        let data = test.loaded.data.name();
         let angle = test.what.angle;
         let written = |angle: Option<f64>| angle.map_or("-".to_string(), |a| a.to_string());
         let elasticity = source.elasticity();
@@ -120,6 +137,7 @@ pub(super) fn print_several<M: Material>(group: &Group, tests: &[ReadTest], prob
             print!("{}: ", test.what.name);
             print_displacements(test);
         }
+        print_trim(test);
     }
     match tests {
         [_] => println!("one mechanical test"),

@@ -62,10 +62,10 @@ Stored strain `c12` is **tensor shear**, half the engineering shear, as in MATLA
 
 | Formulation | Strain | From |
 |---|---|---|
-| Large deformation, the default if there is an `F` or displacements | ln U, material frame | `F` |
+| Large deformation, the default from displacements and from `F` | ln U, material frame | `F` |
 | Small strain, from raw displacements | ln V, fixed axes | `F` |
-| Small strain, from a prepared dataset | `strain/` as stored: ln V in `full_data` | the file |
-| Small strain, from a prepared dataset with `F/` and no `strain/` | ln V, fixed axes | `F` |
+| Small strain, from `F` (`--from F`, or a folder with `F/` and neither displacements nor `strain/`) | ln V, fixed axes | `F` |
+| Small strain, from `strain/` (`--from strain`, or a folder with `strain/` and no displacements) | `strain/` as stored: ln V in `full_data` | the file |
 
 ln U and ln V have the same principal values and differ by the rotation R. Increments are differences of total strain between load steps. *MATLAB* turns the increment of ln V to the material frame with the current rotation. This is the same only while R does not change: if it does, MATLAB's stress depends on the rotation, and the one here does not.
 

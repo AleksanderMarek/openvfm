@@ -4,7 +4,57 @@ use std::path::{Path, PathBuf};
 
 use crate::io::loaders::LoadError;
 
-/// The form of the data in a folder.
+/// What to identify from, as `--from` and the key `data` of a dataset say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataKind {
+    /// `Ux/` and `Uy/`.
+    Displacements,
+    /// The deformation gradient in `F/`.
+    Deformation,
+    /// The strain in `strain/`.
+    Strain,
+}
+
+impl DataKind {
+    /// `displacements`, `F`, `f` or `strain`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "displacements" => Some(Self::Displacements),
+            "F" | "f" => Some(Self::Deformation),
+            "strain" => Some(Self::Strain),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Displacements => "displacements",
+            Self::Deformation => "F",
+            Self::Strain => "strain",
+        }
+    }
+
+    /// An error if `folder` does not have what this kind reads.
+    pub fn check(self, folder: &Path) -> Result<(), LoadError> {
+        let folders: &[&str] = match self {
+            Self::Displacements => &["Ux", "Uy"],
+            Self::Deformation => &["F"],
+            Self::Strain => &["strain"],
+        };
+        match folders.iter().find(|name| !folder.join(name).is_dir()) {
+            Some(missing) => Err(LoadError::inconsistent(
+                folder,
+                format!(
+                    "no {missing}/, which is needed to identify from {}",
+                    self.name()
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The form of the data in a folder, if nothing says what to identify from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     /// Strain or deformation gradient and areas, prepared earlier: `strain/` or `F/`.
@@ -16,15 +66,13 @@ pub enum Layout {
 impl Layout {
     /// `None` for a folder without data. Files may still be missing: loading tells.
     ///
-    /// `F/` beside `Ux/` or `Uy/` and without `strain/` counts as displacements, which
-    /// are the measured data.
+    /// The most raw data count: a folder with `Ux/` or `Uy/` holds displacements,
+    /// whatever else it has.
     pub fn of(folder: &Path) -> Option<Self> {
         let has = |name: &str| folder.join(name).exists();
-        if folder.join("strain").is_dir() {
-            Some(Self::Prepared)
-        } else if has("Ux") || has("Uy") {
+        if has("Ux") || has("Uy") {
             Some(Self::Displacements)
-        } else if folder.join("F").is_dir() {
+        } else if folder.join("strain").is_dir() || folder.join("F").is_dir() {
             Some(Self::Prepared)
         } else {
             has("X.csv").then_some(Self::Displacements)

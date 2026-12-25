@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use vfm_rust::fast::{SensitivityKind, SensitivityOptions, Unloading, UpdateRule};
-use vfm_rust::io::datasets::Formulation;
+use vfm_rust::io::datasets::{DataKind, Formulation};
 use vfm_rust::strain::bending::Bending;
 use vfm_rust::strain::displacement::Trim;
 use vfm_rust::strain::modes::Modes;
@@ -26,11 +26,19 @@ Stereo DIC can add Uz/, the displacement towards the cameras.
 Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 --youngs-modulus and --poisson-ratio, and has no errors against truth, unless it has a
 dataset.toml with them, in the form of an entry of datasets.toml. Options win over it.
-A FOLDER with strain/ or F/ holds prepared data: X.csv, Y.csv, area.csv (with the
-thickness in it), FGlob.csv, and F/{c11,c12,c21,c22}/<step>.csv,
-strain/{c11,c22,c12}/<step>.csv or both. Large deformation reads F/. Small strain reads
-strain/, and takes ln V from F/ if there is no strain/. A folder with Ux/ or Uy/ and no
-strain/ holds displacements, even if it has F/.
+A FOLDER can hold prepared data instead of, or beside, the displacements: X.csv, Y.csv,
+area.csv (with the thickness in it), FGlob.csv, and F/{c11,c12,c21,c22}/<step>.csv,
+strain/{c11,c22,c12}/<step>.csv or both.
+
+What to identify from is --from, or else the key data of dataset.toml:
+  displacements   Ux/ and Uy/, from which F is calculated
+  F               F/, for large deformation and, as ln V, for small strain
+  strain          strain/, for small strain only
+It is an error if the folder does not have it. Without either, the most raw data count:
+the displacements if Ux/ or Uy/ is there; else large deformation reads F/, and small
+strain reads strain/, or takes ln V from F/ if there is no strain/. With F or strain, a
+trim in dataset.toml cuts these too, its thickness is not used, and the options for
+displacements below are errors.
 
 Several mechanical tests are fitted together if FOLDER has no data itself but holds
 folders which have, whatever their names:
@@ -75,9 +83,11 @@ skipped and named.
                   6 starts, those of the law with an isotropic and with another shape;
                   bounds of the law, for linear 10,0 and 2000,20000, then 10,10,5 and
                   2000,2000,1200 for hill48, 0.3 and 3 for yld2000]
+  --from D        what to identify from: displacements, F or strain; see above. For
+                  several mechanical tests, all of them [default: key data of
+                  dataset.toml; without it, the most raw data]
   --formulation F small (strain) or large (deformation gradient)
-                  [default: large for displacements and datasets with F,
-                  else small]
+                  [default: large for displacements and F, else small]
   --fields F      virtual fields: uniform, or sensitivity-based from the total or
                   incremental stress sensitivity [default: uniform]
   --unloading U   where a point which yielded in the previous step is elastic in
@@ -221,6 +231,7 @@ pub(super) fn parse_args(
             "--material-angle" => data.material_angle = Some(parse_angle(&value()?)?),
             "--smoothing" => data.sigma = Some(parse_sigma(&value()?)?),
             "--window" => data.off_centre_window = Some(parse_window(&value()?)?),
+            "--from" => data.from = Some(parse_from(&value()?)?),
             "--method" => data.method = Some(parse_method(&value()?)?),
             "--modes" => data.modes = Some(parse_modes(&value()?)?),
             "--unloaded" => data.unloaded = Some(value()?.into()),
@@ -294,6 +305,11 @@ pub(super) fn parse_args(
         check_steps,
         write,
     }))
+}
+
+fn parse_from(text: &str) -> Result<DataKind, String> {
+    DataKind::parse(text)
+        .ok_or_else(|| format!("--from must be displacements, F or strain, not {text}"))
 }
 
 fn parse_poisson(text: &str) -> Result<f64, String> {

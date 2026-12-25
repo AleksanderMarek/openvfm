@@ -35,7 +35,30 @@ The program prints the parameters and the remaining difference between internal 
 
 You can also give the values of `dataset.toml` as options, for example `--thickness 1.5`. An option has priority over the file.
 
-If you have calculated the strain with another program, you can give the strain instead of the displacements. `cargo run --release -- --help` describes the files, and lists all options.
+`cargo run --release -- --help` describes the files, and lists all options.
+
+## What the program identifies from
+
+You may have calculated the deformation gradient F or the strain with another program. These files can be in the same folder as the displacements, in `F/` and `strain/`. They need one more file, `area.csv`, with the volume of each point in mm³ (area times thickness).
+
+The option `--from` says whether the program starts from the displacements, from F or from the strain. It ignores the other two, even if the folder holds them.
+
+| Option | What the program reads | Formulation |
+|---|---|---|
+| `--from displacements` | `Ux/` and `Uy/`, from which it calculates F | large deformation, or small strain with `--formulation small` |
+| `--from F` | `F/` | large deformation, or small strain with `--formulation small` |
+| `--from strain` | `strain/` | small strain only, because the strain does not say how the material turned |
+
+```sh
+# use the F which is in the folder, although the displacements are there too
+cargo run --release -- path/to/test --from F
+```
+
+To make the choice permanent, write `data = "F"` in `dataset.toml`. An option has priority over the file. The program prints what it used, for example `formulation: large deformation, from F`.
+
+Without `--from` and without the key `data`, the program takes the most raw data in the folder. It uses the displacements if there are any. Otherwise large deformation reads `F/`, and small strain reads `strain/`, or calculates the strain from `F/` if there is no `strain/`.
+
+With `F` or `strain`, a `trim` in `dataset.toml` cuts these files too. The `thickness` is not used, because `area.csv` contains it. Options for displacements, such as `--thickness` or `--method`, stop the program with an error.
 
 ## Datasets of this project
 

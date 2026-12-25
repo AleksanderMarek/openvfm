@@ -3,17 +3,19 @@
 use std::error::Error;
 use std::path::Path;
 
+use ndarray::{Array2, s};
+
 use vfm_rust::fast::{FastError, Problem};
 use vfm_rust::io::datasets::{
-    DisplacementTest, Formulation, Measurements, coords_and_force, deformation_from_folder,
+    DataKind, DisplacementTest, Formulation, Measurements, coords_and_force,
+    deformation_from_folder,
 };
-use vfm_rust::io::loaders::LoadError;
 use vfm_rust::models::Coords;
 use vfm_rust::reference::kinematics;
 use vfm_rust::strain::bending::BendingFound;
 use vfm_rust::strain::displacement::{
-    DisplacementError, Displacements, GradientOptions, SpecimenFields, specimen_fields,
-    without_ends,
+    DisplacementError, Displacements, GradientOptions, SpecimenFields, Trim, kept_ranges,
+    specimen_fields, without_ends,
 };
 use vfm_rust::strain::load_steps;
 use vfm_rust::strain::local_fit::{
@@ -61,6 +63,34 @@ impl Input {
         })
     }
 
+    /// The rows and columns of `trim` alone, as for displacements, where F is calculated
+    /// on the whole grid and then cut.
+    fn trimmed(mut self, trim: &Trim) -> Result<Self, DisplacementError> {
+        let (rows, cols) = kept_ranges(Some(trim), self.coords.shape())?;
+        let cut = |a: &mut Array2<f64>| *a = a.slice(s![rows.clone(), cols.clone()]).to_owned();
+        let shape = (rows.len(), cols.len());
+        let Coords { x, y, area } = &mut self.coords;
+        [x, y, area].into_iter().for_each(cut);
+        match &mut self.kinematics {
+            Kinematics::SmallStrain(e) => {
+                for t in &mut e.time_steps {
+                    [&mut t.c11, &mut t.c22, &mut t.c12]
+                        .into_iter()
+                        .for_each(cut);
+                }
+                e.shape = shape;
+            }
+            Kinematics::LargeDeformation(f) => {
+                for t in &mut f.time_steps {
+                    let parts = [&mut t.c11, &mut t.c12, &mut t.c21, &mut t.c22];
+                    parts.into_iter().for_each(cut);
+                }
+                f.shape = shape;
+            }
+        }
+        Ok(self)
+    }
+
     fn shape(&self) -> ((usize, usize), usize) {
         match &self.kinematics {
             Kinematics::SmallStrain(e) => (e.shape, e.ntime()),
@@ -75,10 +105,30 @@ impl Input {
     }
 }
 
-fn load(folder: &Path, formulation: Formulation) -> Result<Input, LoadError> {
-    Ok(match formulation {
+/// F or strain, as asked. If nothing was asked for, large deformation reads `F/` and
+/// small strain `strain/`, or `F/` where there is no `strain/`.
+fn prepared_data(folder: &Path, asked: Option<DataKind>, formulation: Formulation) -> DataKind {
+    asked.unwrap_or_else(|| {
+        let strain_alone = folder.join("strain").is_dir() || !folder.join("F").is_dir();
+        match formulation {
+            Formulation::SmallStrain if strain_alone => DataKind::Strain,
+            _ => DataKind::Deformation,
+        }
+    })
+}
+
+fn load(
+    folder: &Path,
+    data: DataKind,
+    trim: Option<&Trim>,
+    formulation: Formulation,
+) -> Result<Input, Box<dyn Error + Send + Sync>> {
+    let input = match formulation {
         Formulation::SmallStrain => {
-            let data = Measurements::from_folder(folder)?;
+            let data = match data {
+                DataKind::Deformation => Measurements::from_deformation(folder),
+                _ => Measurements::from_strain(folder),
+            }?;
             Input {
                 coords: data.coords,
                 force: data.force,
@@ -86,6 +136,13 @@ fn load(folder: &Path, formulation: Formulation) -> Result<Input, LoadError> {
             }
         }
         Formulation::LargeDeformation => {
+            if data == DataKind::Strain {
+                return Err(format!(
+                    "{}: large deformation needs F, and strain/ has no rotation: use --from F",
+                    folder.display()
+                )
+                .into());
+            }
             let (coords, force) = coords_and_force(folder)?;
             let deformation = deformation_from_folder(folder, &coords, &force)?;
             Input {
@@ -94,7 +151,13 @@ fn load(folder: &Path, formulation: Formulation) -> Result<Input, LoadError> {
                 kinematics: Kinematics::LargeDeformation(deformation),
             }
         }
-    })
+    };
+    match trim {
+        Some(trim) => Ok(input
+            .trimmed(trim)
+            .map_err(|e| format!("{}: {e}", folder.display()))?),
+        None => Ok(input),
+    }
 }
 
 /// What the way from displacements to the input showed.
@@ -196,19 +259,29 @@ fn load_displacements(raw: &Raw) -> Result<DisplacementTest, Box<dyn Error>> {
 pub(super) struct Loaded {
     pub(super) input: Input,
     pub(super) load: (f64, f64),
+    /// What the input was made from.
+    pub(super) data: DataKind,
+    /// The trim which cut F or strain.
+    pub(super) trim: Option<Trim>,
     /// Only for displacements.
     pub(super) fields: Option<(FieldsFound, (f64, f64))>,
 }
 
 fn read_prepared(
     folder: &Path,
+    asked: Option<DataKind>,
+    trim: Option<&Trim>,
     formulation: Formulation,
     repeats: usize,
 ) -> Result<Loaded, Box<dyn Error>> {
-    let loaded = time(repeats, || load(folder, formulation))?;
+    let data = prepared_data(folder, asked, formulation);
+    let loaded =
+        time(repeats, || load(folder, data, trim, formulation)).map_err(|e| e as Box<dyn Error>)?;
     Ok(Loaded {
         input: loaded.result,
         load: (loaded.min, loaded.median),
+        data,
+        trim: trim.cloned(),
         fields: None,
     })
 }
@@ -224,9 +297,13 @@ pub(super) fn read(
             if !dataset.path().is_dir() {
                 dataset.load()?;
             }
-            read_prepared(&dataset.path(), formulation, repeats)
+            let (path, data) = (dataset.path(), Some(dataset.data));
+            read_prepared(&path, data, None, formulation, repeats)
         }
-        Source::PreparedFolder(folder) => read_prepared(&folder.path, formulation, repeats),
+        Source::PreparedFolder(folder) => {
+            let trim = folder.trim.as_ref();
+            read_prepared(&folder.path, folder.data, trim, formulation, repeats)
+        }
         Source::Displacements(raw) => {
             let test = time(repeats, || load_displacements(raw))?;
             let input = time(repeats, || fields(raw, &test.result, formulation))?;
@@ -235,6 +312,8 @@ pub(super) fn read(
             Ok(Loaded {
                 input,
                 load: (test.min, test.median),
+                data: DataKind::Displacements,
+                trim: None,
                 fields: Some((found, (min, median))),
             })
         }

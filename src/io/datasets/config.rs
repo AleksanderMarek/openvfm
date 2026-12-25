@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
-use super::{Dataset, DisplacementDataset, Truth};
+use super::{DataKind, Dataset, DisplacementDataset, Truth};
 use crate::fast::{Elasticity, LinearHardeningParams, LudwikParams, Parameters};
 use crate::io::loaders::LoadError;
 use crate::strain::displacement::Trim;
@@ -69,7 +69,8 @@ impl Datasets {
             section.only(&KEYS)?;
             let description = section.required("description", Section::text)?;
             let dir = root.join(section.required("dir", Section::text)?);
-            let displacements = section.required("data", Section::data)?;
+            let data = section.required("data", Section::data)?;
+            let displacements = data == DataKind::Displacements;
             let entry = section.entry(Some(displacements))?;
             let elasticity = Elasticity {
                 youngs_modulus: (entry.youngs_modulus)
@@ -95,6 +96,7 @@ impl Datasets {
                     name: name.clone(),
                     description,
                     dir,
+                    data,
                     elasticity,
                     truth,
                 });
@@ -121,25 +123,15 @@ pub struct Entry {
     pub trim: Option<Trim>,
     /// `None` if the parameters are not known.
     pub truth: Option<Truth>,
+    /// What to identify from, `None` for the most raw data in the folder.
+    pub data: Option<DataKind>,
 }
 
 impl Entry {
     /// The `dataset.toml` of `folder`, if it has one. `displacements` says whether the
-    /// folder holds raw displacements or prepared data.
+    /// folder has raw displacements; only then may it hold the keys which they need.
     pub fn of_folder(folder: &Path, displacements: bool) -> Result<Option<Self>, LoadError> {
-        Self::read(folder, |section| {
-            if section.data("data")?.is_some_and(|d| d != displacements) {
-                let found = if displacements {
-                    "displacements"
-                } else {
-                    "strain"
-                };
-                return Err(
-                    section.wrong("data", &format!("differs from the folder, with {found}"))
-                );
-            }
-            section.entry(Some(displacements))
-        })
+        Self::read(folder, |section| section.entry(Some(displacements)))
     }
 
     /// The `dataset.toml` of a folder which holds folders with data, if it has one: what
@@ -263,21 +255,19 @@ impl Section<'_> {
         Ok(Some(number))
     }
 
-    /// `true` for displacements.
-    fn data(&self, key: &str) -> Result<Option<bool>, LoadError> {
-        match self.text(key)?.as_deref() {
-            None => Ok(None),
-            Some("strain") => Ok(Some(false)),
-            Some("displacements") => Ok(Some(true)),
-            Some(other) => {
-                Err(self.wrong(key, &format!("is '{other}', not strain or displacements")))
-            }
-        }
+    fn data(&self, key: &str) -> Result<Option<DataKind>, LoadError> {
+        let Some(text) = self.text(key)? else {
+            return Ok(None);
+        };
+        let wrong = || self.wrong(key, &format!("is '{text}', not displacements, F or strain"));
+        DataKind::parse(&text).map(Some).ok_or_else(wrong)
     }
 
     /// `displacements` is `None` where it is not known, above the folders with data.
     fn entry(&self, displacements: Option<bool>) -> Result<Entry, LoadError> {
-        if displacements == Some(false) {
+        let data = self.data("data")?;
+        // Asked for displacements which are not there: that is the error to report.
+        if displacements == Some(false) && data != Some(DataKind::Displacements) {
             let given = DISPLACEMENT_KEYS
                 .iter()
                 .find(|k| self.table.contains_key(**k));
@@ -309,6 +299,7 @@ impl Section<'_> {
             )?,
             trim: trim.transpose()?,
             truth: self.truth()?,
+            data,
         })
     }
 

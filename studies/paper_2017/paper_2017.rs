@@ -27,7 +27,7 @@ use vfm_rust::fast::{
     SensitivityKind, SensitivityOptions, UpdateRule, identify_tests,
     identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{Dataset, Measurements};
+use vfm_rust::io::datasets::{DataKind, Dataset, Measurements};
 use vfm_rust::models::{Force, Tensor2D, TimeSeries, VirtualGradient};
 use vfm_rust::vfs::mesh::{ElementGradient, Location, Moments, Target, VirtualMesh};
 
@@ -39,6 +39,7 @@ fn paper() -> Dataset {
         name: "paper_2017_linear".to_string(),
         description: "double-notched specimen of the 2017 paper, from scripts/fe".to_string(),
         dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("data/paper_2017_linear"),
+        data: DataKind::Strain,
         elasticity: Elasticity {
             youngs_modulus: 199_000.0,
             poisson_ratio: 0.32,

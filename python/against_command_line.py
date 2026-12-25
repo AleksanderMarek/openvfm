@@ -47,10 +47,11 @@ def gradient(folder: Path) -> np.ndarray:
     return np.stack(parts, axis=-1).reshape(*parts[0].shape, 2, 2)
 
 
-def prepared(folder: Path, **settings) -> vfm.Problem:
+def prepared(folder: Path, data: str = "F", **settings) -> vfm.Problem:
+    """From F, or from strain/ for a dataset with data = "strain"."""
     grids = [grid(folder / f"{name}.csv") for name in ("X", "Y", "area")]
     force = np.loadtxt(folder / "FGlob.csv")
-    if (folder / "F").is_dir():
+    if data != "strain":
         f = gradient(folder / "F")
         return vfm.Problem.large_deformation(f, *grids, force, **settings)
     strain = np.stack([steps(folder / "strain" / c) for c in ("c11", "c22", "c12")], axis=-1)
@@ -86,8 +87,8 @@ def compare(name: str, entry: dict, threads: int) -> bool:
     folder = ROOT / entry["dir"]
     law = entry["truth"]["hardening"]
     settings = elasticity(entry)
-    if entry["data"] == "strain":
-        problem = prepared(folder, **settings)
+    if entry["data"] != "displacements":
+        problem = prepared(folder, entry["data"], **settings)
     else:
         arrays, options = displacements(folder, entry)
         force = np.loadtxt(folder / "FGlob.csv")

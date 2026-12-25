@@ -4,7 +4,7 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::{Specimen, TempFolder};
@@ -736,6 +736,92 @@ fn a_folder_of_prepared_strain_can_have_dataset_toml() {
     fs::remove_dir_all(written.join("strain")).unwrap();
     assert_eq!(fit(&prepared), expected);
     assert_eq!(fit(&small), small_from_strain);
+}
+
+/// `from` over `to`, one folder of grids.
+fn copy_grids(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let file = entry.unwrap().path();
+        if file.is_dir() {
+            copy_grids(&file, &to.join(file.file_name().unwrap()));
+        } else {
+            fs::copy(&file, to.join(file.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_complete_folder_is_identified_from_what_is_asked_for() {
+    // Displacements with H = 2000, F/ with about twice and strain/ with four times that.
+    let folder = Folder::new("complete");
+    let stresses = [100.0, 200.0, 260.0, 280.0, 300.0, 320.0];
+    for (name, hardening, part) in [("stiffer", 2.0 * H, "F"), ("stiffest", 4.0 * H, "strain")] {
+        let other = Folder::with(&format!("complete_{name}"), &stresses, |stress| {
+            f64::max(stress - Y0, 0.0) / hardening
+        });
+        let written = other.0.join("written");
+        let mut args = vec![other.path(), "--smoothing", "none"];
+        args.extend(["--write", written.to_str().unwrap()]);
+        args.extend(MATERIAL);
+        output(&args);
+        copy_grids(&written.join(part), &folder.0.join(part));
+        fs::copy(written.join("area.csv"), folder.0.join("area.csv")).unwrap();
+    }
+    let file = folder.0.join("dataset.toml");
+    let entry = DESCRIPTION.replace("truth", "# truth");
+    fs::write(&file, &entry).unwrap();
+    let run_from = |from: &[&str]| output(&[&[folder.path()], from].concat());
+    let h = |from: &[&str]| fit(&[&[folder.path()], from].concat()).1;
+
+    // Without a word, the displacements.
+    let displacements = ["--smoothing", "none"];
+    assert!(run_from(&displacements).contains("large deformation, from displacements"));
+    let from_u = h(&displacements);
+    assert!((from_u - H).abs() < 1.0, "{from_u}");
+    assert!(run_from(&["--from", "F"]).contains("large deformation, from F"));
+    let from_f = h(&["--from", "F"]);
+    assert!(from_f > 1.5 * from_u, "{from_f}");
+    let text = run_from(&["--from", "strain"]);
+    assert!(text.contains("small strain, from strain"), "{text}");
+    assert!(h(&["--from", "strain"]) > 1.5 * from_f);
+    // Small strain from F is ln V, whatever strain/ holds.
+    let small = h(&["--from", "f", "--formulation", "small"]);
+    assert!(small < 1.5 * from_f, "{small}");
+
+    // The key of the file, which the option beats.
+    fs::write(&file, format!("{entry}data = \"F\"\n")).unwrap();
+    assert_eq!(h(&[]), from_f);
+    assert_eq!(
+        h(&["--from", "displacements", "--smoothing", "none"]),
+        from_u
+    );
+    // A trim cuts F too.
+    fs::write(&file, format!("{entry}trim = \"1:15,0:9\"\n")).unwrap();
+    let text = run_from(&["--from", "F"]);
+    assert!(
+        text.contains("trim of F: rows 1..15, columns 0..9"),
+        "{text}"
+    );
+
+    let fails = |args: &[&str], expected: &str| {
+        let out = run(&[&[folder.path()], args].concat());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(stderr.contains(expected), "{stderr}");
+    };
+    fails(&["--from", "F", "--thickness", "2"], "is for displacements");
+    fails(
+        &["--from", "strain", "--formulation", "large"],
+        "use --from F",
+    );
+    fs::write(&file, &entry).unwrap();
+    for (from, missing) in [("F", "F"), ("strain", "strain"), ("displacements", "Uy")] {
+        fs::rename(folder.0.join(missing), folder.0.join("away")).unwrap();
+        fails(&["--from", from], &format!("no {missing}/"));
+        fails(&["--from", from], folder.path());
+        fs::rename(folder.0.join("away"), folder.0.join(missing)).unwrap();
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@ mod folders;
 use std::path::{Path, PathBuf};
 
 pub use config::{Datasets, Entry, FOLDER_FILE};
-pub use folders::{Found, Layout, find_tests};
+pub use folders::{DataKind, Found, Layout, find_tests};
 
 use crate::fast::{Elasticity, FastError, LinearHardeningParams, LudwikParams};
 use crate::io::loaders::LoadError;
@@ -106,6 +106,8 @@ pub struct Dataset<M = LinearHardeningParams> {
     pub name: String,
     pub description: String,
     pub dir: PathBuf,
+    /// What to identify from: [`DataKind::Deformation`] or [`DataKind::Strain`].
+    pub data: DataKind,
     pub elasticity: Elasticity,
     /// Parameters used to generate the data.
     pub truth: M,
@@ -140,6 +142,7 @@ fn find<M>(name: &str, law: &str, of_law: fn(Truth) -> Option<M>) -> Result<Data
                 name: d.name,
                 description: d.description,
                 dir: d.dir,
+                data: d.data,
                 elasticity: d.elasticity,
             })
         })
@@ -162,19 +165,17 @@ impl<M> Dataset<M> {
                 path,
             });
         }
-        Measurements::from_folder(&path)
+        match self.data {
+            DataKind::Deformation => Measurements::from_deformation(&path),
+            _ => Measurements::from_strain(&path),
+        }
     }
 
-    fn deformation_path(&self) -> PathBuf {
-        self.path().join("F")
-    }
-
-    /// Large deformation where the dataset has a deformation gradient.
+    /// Large deformation for a dataset with a deformation gradient.
     pub fn default_formulation(&self) -> Formulation {
-        if self.deformation_path().is_dir() {
-            Formulation::LargeDeformation
-        } else {
-            Formulation::SmallStrain
+        match self.data {
+            DataKind::Strain => Formulation::SmallStrain,
+            _ => Formulation::LargeDeformation,
         }
     }
 
@@ -265,26 +266,34 @@ pub struct Measurements {
 }
 
 impl Measurements {
-    /// The strain is that in `strain/`. A folder with `F/` only gives `ln V`, as the way
-    /// from displacements does.
+    /// From `strain/`, or from `F/` if there is no `strain/`.
     pub fn from_folder(folder: &Path) -> Result<Self, LoadError> {
-        let (coords, force) = coords_and_force(folder)?;
-        let strain_folder = folder.join("strain");
-        let strain = if !strain_folder.is_dir() && folder.join("F").is_dir() {
-            spatial_log_strain(&deformation_from_folder(folder, &coords, &force)?)
+        if !folder.join("strain").is_dir() && folder.join("F").is_dir() {
+            Self::from_deformation(folder)
         } else {
-            let strain = TimeSeries::from_folder(&strain_folder)?;
-            check_series(
-                &strain_folder,
-                strain.shape,
-                strain.ntime(),
-                &coords,
-                &force,
-            )?;
-            strain
-        };
+            Self::from_strain(folder)
+        }
+    }
+
+    /// The strain in `strain/`.
+    pub fn from_strain(folder: &Path) -> Result<Self, LoadError> {
+        let (coords, force) = coords_and_force(folder)?;
+        let path = folder.join("strain");
+        let strain = TimeSeries::from_folder(&path)?;
+        check_series(&path, strain.shape, strain.ntime(), &coords, &force)?;
         Ok(Self {
             strain,
+            coords,
+            force,
+        })
+    }
+
+    /// `ln V` from `F/`, as the way from displacements gives it.
+    pub fn from_deformation(folder: &Path) -> Result<Self, LoadError> {
+        let (coords, force) = coords_and_force(folder)?;
+        let deformation = deformation_from_folder(folder, &coords, &force)?;
+        Ok(Self {
+            strain: spatial_log_strain(&deformation),
             coords,
             force,
         })

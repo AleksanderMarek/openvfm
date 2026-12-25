@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use vfm_rust::fast::Elasticity;
 use vfm_rust::io::datasets::{
-    Dataset, Datasets, DisplacementDataset, Entry, Found, Layout, Truth, find_tests,
+    DataKind, Dataset, Datasets, DisplacementDataset, Entry, Found, Layout, Truth, find_tests,
 };
 use vfm_rust::io::loaders::LoadError;
 use vfm_rust::strain::bending::Bending;
@@ -52,6 +52,10 @@ pub(super) enum Source {
 /// Prepared data in a folder given on the command line.
 pub(super) struct Folder {
     pub(super) path: PathBuf,
+    /// [`DataKind::Deformation`] or [`DataKind::Strain`] if asked for.
+    pub(super) data: Option<DataKind>,
+    /// That of the dataset or `dataset.toml`.
+    pub(super) trim: Option<Trim>,
     description: Option<String>,
     elasticity: Elasticity,
     truth: Option<Truth>,
@@ -133,6 +137,8 @@ impl Source {
 #[derive(Default)]
 pub(super) struct DataArgs {
     pub(super) name: Option<String>,
+    /// `--from`.
+    pub(super) from: Option<DataKind>,
     pub(super) youngs_modulus: Option<f64>,
     pub(super) poisson_ratio: Option<f64>,
     pub(super) thickness: Option<f64>,
@@ -186,6 +192,25 @@ impl DataArgs {
             group: None,
         };
         if let Some(mut dataset) = known.prepared.iter().find(|d| d.name == name).cloned() {
+            let folder = dataset.path();
+            dataset.data = self.from.unwrap_or(dataset.data);
+            check_asked(Some(dataset.data), &folder)?;
+            if dataset.data == DataKind::Displacements {
+                if self.thickness.is_none() {
+                    return Err(format!(
+                        "'{name}' needs --thickness to be identified from displacements"
+                    ));
+                }
+                let said = Entry {
+                    description: Some(dataset.description),
+                    youngs_modulus: Some(dataset.elasticity.youngs_modulus),
+                    poisson_ratio: Some(dataset.elasticity.poisson_ratio),
+                    truth: Some(dataset.truth),
+                    ..Entry::default()
+                };
+                let layout = Layout::Displacements;
+                return Ok(one(self.test(name, &folder, layout, said, angle_needed)?));
+            }
             self.no_displacement_options(name)?;
             let elasticity = &mut dataset.elasticity;
             elasticity.youngs_modulus = self.youngs_modulus.unwrap_or(elasticity.youngs_modulus);
@@ -205,8 +230,12 @@ impl DataArgs {
                 material_angle: None,
                 trim: dataset.trim.clone(),
                 truth: Some(dataset.truth),
+                data: Some(DataKind::Displacements),
             };
             let folder = dataset.path();
+            if self.layout(Layout::Displacements, &said) == Layout::Prepared {
+                self.no_displacement_options(name)?;
+            }
             let mut test = self.test(name, &folder, Layout::Displacements, said, angle_needed)?;
             if let Source::Displacements(raw) = &mut test.source {
                 raw.dataset = Some(dataset);
@@ -234,7 +263,7 @@ impl DataArgs {
                     };
                     said = said.or_above(&above.unwrap_or_default());
                 }
-                if layout == Layout::Prepared {
+                if self.layout(layout, &said) == Layout::Prepared {
                     // After what is wrong with the settings.
                     self.elasticity(&said, "")?;
                     self.no_displacement_options(name)?;
@@ -255,16 +284,23 @@ impl DataArgs {
                 ));
             }
         }
-        if tests.iter().all(|(_, layout)| *layout == Layout::Prepared) {
-            self.no_displacement_options(name)?;
-        }
         let above = Entry::of_folder_above(path).map_err(text)?;
         let above = above.unwrap_or_default();
         let tests = (tests.iter())
             .map(|(folder, layout)| {
                 let own = Entry::of_folder(folder, *layout == Layout::Displacements);
                 let said = own.map_err(text)?.unwrap_or_default().or_above(&above);
-                self.test(&short_name(folder), folder, *layout, said, angle_needed)
+                Ok((folder, *layout, said))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let prepared =
+            |(_, layout, said): &(_, Layout, Entry)| self.layout(*layout, said) == Layout::Prepared;
+        if tests.iter().all(prepared) {
+            self.no_displacement_options(name)?;
+        }
+        let tests = (tests.into_iter())
+            .map(|(folder, layout, said)| {
+                self.test(&short_name(folder), folder, layout, said, angle_needed)
             })
             .collect::<Result<_, String>>()?;
         Ok(Selection {
@@ -275,6 +311,15 @@ impl DataArgs {
                 skipped: skipped.iter().map(|folder| short_name(folder)).collect(),
             }),
         })
+    }
+
+    /// The form in which a folder of this layout is read.
+    fn layout(&self, layout: Layout, said: &Entry) -> Layout {
+        match self.from.or(said.data) {
+            None => layout,
+            Some(DataKind::Displacements) => Layout::Displacements,
+            Some(_) => Layout::Prepared,
+        }
     }
 
     /// In a folder, with what its `dataset.toml` and the one above say.
@@ -293,9 +338,14 @@ impl DataArgs {
             format!("{name}: ")
         };
         let elasticity = self.elasticity(&said, &which)?;
-        let source = match layout {
+        // --from wins over the key of the file.
+        let asked = self.from.or(said.data);
+        check_asked(asked, folder)?;
+        let source = match self.layout(layout, &said) {
             Layout::Prepared => Source::PreparedFolder(Box::new(Folder {
                 path: folder.to_path_buf(),
+                data: asked,
+                trim: said.trim,
                 description: said.description,
                 elasticity,
                 truth: said.truth,
@@ -380,6 +430,15 @@ impl DataArgs {
                 Spacing::PerAxis
             },
         })
+    }
+}
+
+/// What was asked for must be in the folder. A folder which is not there is reported
+/// when it is read.
+fn check_asked(asked: Option<DataKind>, folder: &Path) -> Result<(), String> {
+    match asked {
+        Some(data) if folder.is_dir() => data.check(folder).map_err(|e| e.to_string()),
+        _ => Ok(()),
     }
 }
 
