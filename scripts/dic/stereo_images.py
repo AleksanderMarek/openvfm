@@ -3,7 +3,8 @@
     uv run --project scripts/dic scripts/dic/stereo_images.py \\
         --calculix data/hole_notches_fe --roi 22 --output data/hole_notches_stereo
 
-The model is one of scripts/fe, whose files `specimen.py --work <folder>` kept. It is
+The model is one of scripts/fe, whose files `specimen.py --work <folder>` kept, or the
+one file which `fe_model.py` makes of them. It is
 plane, so the displacement of the surface along z is made here: half the change of
 thickness at constant volume, and a rigid motion which grows with the load steps
 (`--shift`, `--tilt`), such as a grip causes.
@@ -74,7 +75,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--calculix", type=Path, required=True, metavar="FOLDER")
+    parser.add_argument(
+        "--calculix",
+        type=Path,
+        required=True,
+        metavar="SOURCE",
+        help="working folder of CalculiX, or the file of fe_model.py",
+    )
     parser.add_argument("--roi", type=float, required=True, help="height of grid, mm")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
@@ -88,7 +95,11 @@ def main() -> None:
         "per pixel",
     )
     parser.add_argument("--angle", type=float, default=20.0, help="between cameras")
-    parser.add_argument("--thickness", type=float, default=1.5, help="mm")
+    parser.add_argument(
+        "--thickness",
+        type=float,
+        help="mm [default: that of the FE model file; 1.5 with a working folder]",
+    )
     parser.add_argument("--shift", type=float, default=0.1, help="along z, mm")
     parser.add_argument(
         "--tilt", type=float, nargs=2, default=(0.2, 0.3), help="about x, y, degrees"
@@ -115,10 +126,13 @@ def main() -> None:
     height, width = model.shape
     centre = np.array([width - 1, height - 1]) / 2
     rig = Rig(model.shape, scale, tuple(centre * scale), args.angle)
+    thickness = args.thickness
+    if thickness is None:
+        thickness = model.thickness if args.calculix.is_file() else 1.5
     moved = surface(
         mesh,
         model.displacements,
-        args.thickness / scale,
+        thickness / scale,
         centre,
         args.shift / scale,
         args.tilt,

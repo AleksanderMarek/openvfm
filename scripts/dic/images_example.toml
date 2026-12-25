@@ -1,0 +1,48 @@
+# Settings of make_images.py. These values give the realistic images of the demonstrator
+# (docs/demonstrator.md) and, to the last few digits, the DIC fields of its first noise
+# seed. Make the FE model
+# file first, from a CalculiX working folder:
+#
+#     uv run --project scripts/dic scripts/dic/fe_model.py \
+#         data/demonstrator_realistic/fe/work data/fe_models/demonstrator.npz
+#
+# Lengths are in mm unless they say pixels. An unknown name is an error. A name which is
+# left out takes the default of stereo_images.py or stereo_correlate.py (see their --help).
+
+[images]                    # any of these may also stand in one [tests.<name>]
+roi = 18.0                  # height of the region which is measured
+margin = 60                 # pixels of image around the region, more than it moves
+shift = 0.1                 # motion of the sheet towards the cameras at the last step
+tilt = [0.2, 0.3]           # about x and y at the last step, degrees
+poses = 24                  # of the calibration plate
+pattern_seed = 1            # of the speckles and the poses
+threads = 4                 # to render
+# Also: scale (mm per pixel), step (pixels between points), angle (between the cameras,
+# degrees), camera = [width, height] with centre = [x, y], target, samples, background.
+
+[look]
+preset = "realistic"        # or "ideal"; single values such as blur = 0.66 override it
+
+[noise]                     # variance = a + b x grey level, 8 bits
+a = 0.41
+b = 0.0385
+vibration = 0.02            # pixels, random motion of every image along each axis
+seed = 1                    # of noise and vibration; also --noise-seed
+unloaded = 0                # image pairs before loading, to judge the noise
+
+[dic]                       # used with --dic
+calibration = "target"      # from the images of the plate; "exact" takes the true one
+subset = 21                 # pixels
+max_displacement = 100      # pixels, more than any point moves
+threads = 3
+# Also: leave_out (steps), keep_tilt = true.
+
+# One table per test. `model` is relative to the folder of this file.
+[tests.demonstrator]
+model = "../../data/fe_models/demonstrator.npz"
+
+# A second test with a setting of its own, as for the Yld2000-2D tests:
+# [tests."45"]
+# model = "../../data/fe_models/yld2000_45.npz"
+# roi = 17.6
+# margin = 100

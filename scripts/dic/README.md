@@ -8,6 +8,7 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - `fe_displacements.py`: the exact displacements of the FE model which deformed the MatchID images, on the same points, with a smooth interpolation between nodes.
 - `known_displacements.py`: error of renderer and DIC, apart, for shifts and stretches.
 - `stereo_images.py`, `stereo_correlate.py`, `known_motions.py`: the same with two cameras, see below. `stereo.py` has the parts.
+- `make_images.py`: stereo images, and DIC if asked, from one settings file and without CalculiX, see below. `fe_model.py` makes the small FE model file which it reads.
 - `dc04_stereo.py`: stereo DIC of the raw images of the measured DC04 tests, for the displacement out of the plane, with the calibration as measured. `--raw data/raw_experiments --tests data/dc04 --output data/dc04_w`.
 - `image_statistics.py`: contrast, histogram, gradient, light and pattern size of real or virtual images, and the noise of a camera from repeated images, apart from vibration.
 - `static_noise.py`: scatter of DIC on images of a specimen at rest, real or virtual, and virtual images of that kind.
@@ -15,6 +16,43 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - Tests: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 20 s.
 
 `docs/agents/records/displacements-from-images.md` and `docs/agents/records/riley-images.md` have the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
+
+## Making images again from a settings file
+
+A dataset can hold DIC fields without the camera images, which are large. Anybody can make the images again with one command. No CalculiX is needed, because each test comes with an **FE model file**. This one compressed file holds what the images need: the mesh, the displacements of its nodes and the force at every load step, the outline of the sheet and its thickness.
+
+```sh
+uv run --project scripts/dic scripts/dic/make_images.py <settings.toml> --output <folder> --dic
+```
+
+The settings file names the tests and their FE model files. It also sets the look of the specimen, the size of the images, the motion of the sheet, the camera noise, the seeds and the DIC settings. [`images_example.toml`](images_example.toml) explains each setting.
+
+For each test, the command writes these folders to `<folder>/<test>/`:
+
+| Folder | Content |
+|---|---|
+| `images/` | the images as the cameras record them, with noise and vibration, 8-bit PNG, for this or other DIC software |
+| `fields/` | only with `--dic`: X, Y, Ux, Uy, Uz and the force, which the Rust command line reads |
+| `rendered/` | the images without noise (16-bit TIFF), the exact displacements and the exact calibration. It is large and can be deleted afterwards |
+
+The images in `images/` are exactly those which the DIC of `--dic` correlates. Two seeds control what is random:
+
+- `--noise-seed N` gives new noise and vibration on the same speckle pattern.
+- `--pattern-seed N` gives a new speckle pattern and new poses of the calibration plate.
+
+`--tests 30 45` makes only the named tests. `--steps 0 27` keeps only two load steps, for a quick try. The noise of such a try differs from that of the same steps in a full run.
+
+To make an FE model file from a working folder of CalculiX (`specimen.py --work <working folder>` in `scripts/fe`):
+
+```sh
+uv run --project scripts/dic scripts/dic/fe_model.py <working folder> <file>.npz
+```
+
+`images.py` and `stereo_images.py` also take this file, with `--calculix <file>.npz`.
+
+**The images repeat exactly, and the fields almost.** Without noise, the images from the FE model file are the same, grey level for grey level, as those from the CalculiX working folder. The DIC of pyvale on several threads does not give the same last digits on every run. On the demonstrator, a repeated run differed from the first fields by less than 0.00001 mm RMS. The noise moves Ux and Uy by about 0.0004 mm RMS. With `threads = 1` in `[dic]`, two runs gave identical values, and the correlation took about twice as long.
+
+`stereo_correlate.py --save-images <folder>` stores the noisy images of any run of its own in the same way.
 
 ## From FE to parameters
 

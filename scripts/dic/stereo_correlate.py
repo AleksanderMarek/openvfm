@@ -12,6 +12,7 @@ The axes tilt with the sheet, see `stereo.level`, unless `--keep-tilt` is given.
 
 `--noise A B SEED` adds camera noise as `correlate.py` does, also to the images of the
 target. `--unloaded N FOLDER` measures N more pairs of the undeformed specimen.
+`--save-images FOLDER` keeps the images as they are correlated, with the noise, as PNG.
 """
 
 import argparse
@@ -23,9 +24,9 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import binary_erosion
 
-from camera import record
+from camera import Recording
 from correlate import write_grid
-from dic import Job, read_image
+from dic import Job
 from stereo import Marks, Target, calib, calibrate, correlate, level, on_grid
 
 NAMES = "Ux", "Uy", "Uz"
@@ -56,6 +57,8 @@ def main() -> None:
     )
     parser.add_argument("--unloaded", nargs=2, metavar=("N", "FOLDER"))
     parser.add_argument("--keep-tilt", action="store_true")
+    parser.add_argument("--subset", type=int, default=Job.subset, help="pixels")
+    parser.add_argument("--save-images", type=Path, metavar="FOLDER")
     parser.add_argument(
         "--max-displacement",
         type=int,
@@ -82,23 +85,23 @@ def main() -> None:
     force = (exact / "FGlob.csv").read_text()
     steps = len(force.split())
     setup = json.loads((args.images / "setup.json").read_text())
-    job = replace(Job.rendered(args.images), max_displacement=args.max_displacement)
+    job = replace(
+        Job.rendered(args.images),
+        max_displacement=args.max_displacement,
+        subset=args.subset,
+    )
     target = Target.sized(setup.get("target", 1.0))
     marks = Marks(np.array(setup["marks_pixels"]), np.array(setup["marks_mm"]))
 
-    def image(name: str, camera: int, number: int, kind: int) -> np.ndarray:
-        """`kind` keeps the noise of specimen, target and unloaded images apart."""
-        grey = read_image(args.images / f"{name}{camera}_{number:02d}.tiff") / 256
-        if args.noise is None:
-            return record(grey)
-        # An unloaded image is the first one with new noise.
-        random = np.random.default_rng([int(args.noise[2]), camera, kind, number])
-        return record(grey, args.noise[:2], random, args.vibration)
+    recording = Recording(args.images, args.noise, args.vibration)
+    extra = int(args.unloaded[0]) if args.unloaded else 0
+    if args.save_images:
+        recording.write(args.save_images, extra)
 
     calibration = calib.loadtxt(args.images / "calibration_exact.csv")
     if args.calibration == "target":
         poses = len(list(args.images.glob("target0_*.tiff")))
-        plates = [[image("target", c, n, 1) for n in range(poses)] for c in (0, 1)]
+        plates = [[recording.target(c, n) for n in range(poses)] for c in (0, 1)]
         start = time.monotonic()
         calibration, error, used = calibrate(np.array(plates), target, args.threads)
         print(
@@ -106,13 +109,11 @@ def main() -> None:
             f"{time.monotonic() - start:.0f} s"
         )
 
-    series = [[image("cam", c, t, 0) for t in range(steps + 1)] for c in (0, 1)]
-    extra = int(args.unloaded[0]) if args.unloaded else 0
-    for c in (0, 1):
-        grey = read_image(args.images / f"cam{c}_00.tiff") / 256
-        for n in range(extra):
-            random = np.random.default_rng([int(args.noise[2]), c, 2, n])
-            series[c].append(record(grey, args.noise[:2], random, args.vibration))
+    series = [
+        [recording.specimen(c, t) for t in range(steps + 1)]
+        + [recording.unloaded(c, n) for n in range(extra)]
+        for c in (0, 1)
+    ]
     images = np.array(series)
     start = time.monotonic()
     found = correlate(
