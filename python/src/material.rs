@@ -15,6 +15,7 @@ use vfm::fast::{
 };
 
 use crate::arrays::{self, Input};
+use crate::choice::{Choice, Chosen};
 use crate::run::compute;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,18 +34,32 @@ pub enum Hardening {
     Voce,
 }
 
+impl Choice for Criterion {
+    const CLASS: &str = "YieldCriterion";
+    const ARGUMENT: &str = "criterion";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("VON_MISES", Self::VonMises),
+        ("HILL48", Self::Hill48),
+        ("YLD2000", Self::Yld2000),
+        ("YLD2000_ROLLING", Self::Yld2000Rolling),
+    ];
+}
+
+impl Choice for Hardening {
+    const CLASS: &str = "HardeningLaw";
+    const ARGUMENT: &str = "hardening";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("LINEAR", Self::Linear),
+        ("LUDWIK", Self::Ludwik),
+        ("SWIFT", Self::Swift),
+        ("VOCE", Self::Voce),
+    ];
+}
+
 /// A yield criterion with a hardening law, without values of its parameters.
 ///
-/// criterion: "von-mises"; "hill48", with the yield stresses s22 (transverse direction),
-/// s33 (thickness, or equibiaxial) and s12 (shear) in MPa after the parameters of the law;
-/// "yld2000-rolling", Yld2000-2D with alphas a2 to a8, where the law is the flow curve
-/// along the rolling direction; or "yld2000", with a1 to a8. The last has one parameter too
-/// many for an identification, unless bounds hold one.
-///
-/// hardening, with Y in MPa and p the equivalent plastic strain:
-/// "linear", Y = Y0 + H p; "ludwik", Y = Y0 + K p^n; "swift", Y = K (e0 + p)^n;
-/// "voce", Y = Yinf - (Yinf - Y0) exp(-C p).
-///
+/// criterion: a YieldCriterion, VON_MISES by default.
+/// hardening: a HardeningLaw, LINEAR by default.
 /// exponent: of Yld2000-2D, 6 (default) or 8.
 ///
 /// Wherever parameters are wanted, give a dictionary with all `names`, or the values in
@@ -346,30 +361,14 @@ fn out_len(values: &[f64]) -> usize {
 #[pymethods]
 impl Material {
     #[new]
-    #[pyo3(signature = (criterion="von-mises", hardening="linear", *, exponent=None))]
-    fn new(criterion: &str, hardening: &str, exponent: Option<u8>) -> PyResult<Self> {
-        let criterion = match criterion {
-            "von-mises" => Criterion::VonMises,
-            "hill48" => Criterion::Hill48,
-            "yld2000" => Criterion::Yld2000,
-            "yld2000-rolling" => Criterion::Yld2000Rolling,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown criterion '{other}': use von-mises, hill48, yld2000-rolling or yld2000"
-                )));
-            }
-        };
-        let hardening = match hardening {
-            "linear" => Hardening::Linear,
-            "ludwik" => Hardening::Ludwik,
-            "swift" => Hardening::Swift,
-            "voce" => Hardening::Voce,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown hardening '{other}': use linear, ludwik, swift or voce"
-                )));
-            }
-        };
+    #[pyo3(signature = (criterion=Chosen(Criterion::VonMises), hardening=Chosen(Hardening::Linear),
+        *, exponent=None))]
+    fn new(
+        criterion: Chosen<Criterion>,
+        hardening: Chosen<Hardening>,
+        exponent: Option<u8>,
+    ) -> PyResult<Self> {
+        let (Chosen(criterion), Chosen(hardening)) = (criterion, hardening);
         let yld = matches!(criterion, Criterion::Yld2000 | Criterion::Yld2000Rolling);
         match exponent {
             Some(_) if !yld => Err(PyValueError::new_err("only Yld2000-2D has an exponent")),
@@ -390,24 +389,16 @@ impl Material {
         self.parameter_names().to_vec()
     }
 
+    /// The yield criterion.
     #[getter]
-    fn criterion(&self) -> &'static str {
-        match self.criterion {
-            Criterion::VonMises => "von-mises",
-            Criterion::Hill48 => "hill48",
-            Criterion::Yld2000 => "yld2000",
-            Criterion::Yld2000Rolling => "yld2000-rolling",
-        }
+    fn criterion<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.criterion.member(py)
     }
 
+    /// The hardening law.
     #[getter]
-    fn hardening(&self) -> &'static str {
-        match self.hardening {
-            Hardening::Linear => "linear",
-            Hardening::Ludwik => "ludwik",
-            Hardening::Swift => "swift",
-            Hardening::Voce => "voce",
-        }
+    fn hardening<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.hardening.member(py)
     }
 
     fn __hash__(&self) -> u64 {
@@ -422,9 +413,9 @@ impl Material {
             _ => String::new(),
         };
         format!(
-            "Material(\"{}\", \"{}\"{exponent})",
-            self.criterion(),
-            self.hardening()
+            "Material({}, {}{exponent})",
+            self.criterion.written(),
+            self.hardening.written()
         )
     }
 

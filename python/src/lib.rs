@@ -4,11 +4,14 @@
 //! - `deformation`: from displacements to the deformation gradient;
 //! - `problem`: a prepared test and its virtual fields;
 //! - `fit`: the identification;
+//! - `choice`: what the members of the enums stand for;
 //! - `arrays`, `run`: conversion of arrays, threads and errors.
 //!
-//! `vfm_rust.pyi` has the type hints. Change both together.
+//! `package/vfm_rust` is the Python side: the enums and, in `__init__.pyi`, the type hints.
+//! Change them together with this crate.
 
 mod arrays;
+mod choice;
 mod deformation;
 mod fit;
 mod material;
@@ -17,15 +20,8 @@ mod run;
 
 use pyo3::prelude::*;
 
-/// Virtual fields method: material parameters from full-field displacements and force.
-///
-/// Units are mm, N and MPa; strain has none. Arrays are [step, row, column]. 1 is x, along
-/// a row; 2 is y, along a column and the direction of the pull. NaN is outside the
-/// specimen. `docs/conventions.md` of the repository has the details.
-///
-/// deformation() -> Deformation.problem() -> identify(), or start from a deformation
-/// gradient or strain with Problem.large_deformation() and Problem.small_strain().
-#[pymodule(name = "vfm_rust")]
+/// The compiled part of the package, which `package/vfm_rust` exports.
+#[pymodule(name = "_core")]
 mod module {
     #[pymodule_export]
     use crate::deformation::{Deformation, deformation};

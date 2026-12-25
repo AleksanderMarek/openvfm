@@ -3,6 +3,8 @@
 !/data/.gitkeep
 .venv/
 __pycache__/
+# Where an editable install of python/ puts the compiled module
+/python/package/vfm_rust/*.so
 .~lock.*#
 .claude/worktrees/
 # Elsevier user licence, not for redistribution

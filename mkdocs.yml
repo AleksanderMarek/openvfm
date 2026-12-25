@@ -61,5 +61,5 @@ watch:
   - README.md
   - GLOSSARY.md
   - python/README.md
-  - python/vfm_rust.pyi
+  - python/package
   - scripts/docs
