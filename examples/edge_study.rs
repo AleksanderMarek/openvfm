@@ -41,7 +41,7 @@ use vfm_rust::fast::{
     Parameters, Problem, SensitivityFields, SensitivityKind, SensitivityOptions, StressHistory,
     UpdateRule, identify_tests, identify_tests_with_sensitivity,
 };
-use vfm_rust::io::datasets::{Measurements, deformation_from_folder};
+use vfm_rust::io::datasets::{coords_and_force, deformation_from_folder};
 use vfm_rust::models::Coords;
 use vfm_rust::reference::kinematics::log_strain;
 use vfm_rust::strain::bending::Bending;
@@ -915,10 +915,8 @@ fn study<M: Law>(specimen: &Specimen, truth: M, methods: &[Method], raised: bool
         poisson_ratio: 0.3,
     };
     let exact_y = Displacements::from_folder(&specimen.displacements)?.y;
-    let exact = deformation_from_folder(
-        &specimen.exact,
-        &Measurements::from_folder(&specimen.exact)?,
-    )?;
+    let (coords, force) = coords_and_force(&specimen.exact)?;
+    let exact = deformation_from_folder(&specimen.exact, &coords, &force)?;
     let exact_test = load("exact u", &specimen.displacements, &specimen.exact)?;
     let area = Array2::from_elem(exact.shape, 1.0);
     let field = VirtualGradient::uniform_tension(exact.shape, exact.ntime(), 1.0);
@@ -1150,7 +1148,8 @@ fn hill_study(
     let load_pull = |pull: &str| -> Result<Pull> {
         let folder = |end: &str| data.join(format!("{prefix}{pull}{end}"));
         let exact = folder("_exact");
-        let f = deformation_from_folder(&exact, &Measurements::from_folder(&exact)?)?;
+        let (coords, force) = coords_and_force(&exact)?;
+        let f = deformation_from_folder(&exact, &coords, &force)?;
         let fe = load("exact u", &folder(""), &exact)?;
         let mut tests = Vec::new();
         let images = folder("_dic");

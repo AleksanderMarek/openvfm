@@ -6,12 +6,13 @@ mod common;
 use std::fs;
 
 use common::{TempFolder, specimen};
+use vfm_rust::Force;
 use vfm_rust::fast::{
     FastVonMises, Fit, LinearHardeningParams, LmOptions, LudwikParams, Problem, StressHistory,
 };
 use vfm_rust::io::datasets::{
-    Dataset, Datasets, Entry, FOLDER_FILE, Found, Layout, Measurements, Truth, find_tests,
-    stress_errors,
+    Dataset, Datasets, Entry, FOLDER_FILE, Found, Layout, Measurements, Truth, coords_and_force,
+    deformation_from_folder, find_tests, stress_errors,
 };
 use vfm_rust::io::loaders::LoadError;
 use vfm_rust::strain::displacement::Trim;
@@ -370,9 +371,14 @@ fn folders_with_data_are_found_and_take_what_is_missing_from_above() {
             (b.clone(), Layout::Prepared)
         ]
     );
-    assert_eq!(skipped, [notes]);
+    assert_eq!(skipped, std::slice::from_ref(&notes));
     let one = find_tests(&b).unwrap();
     assert!(matches!(one, Found::One(Layout::Prepared)));
+    // F/ is prepared data too, but not beside the displacements it came from.
+    fs::create_dir_all(folder.0.join("notes/F")).unwrap();
+    assert_eq!(Layout::of(&notes), Some(Layout::Prepared));
+    fs::create_dir_all(a.join("F")).unwrap();
+    assert_eq!(Layout::of(&a), Some(Layout::Displacements));
 
     let above = "youngs_modulus = 200000\npoisson_ratio = 0.3\nthickness = 1.5\n";
     fs::write(folder.0.join(FOLDER_FILE), above).unwrap();
@@ -391,6 +397,52 @@ fn folders_with_data_are_found_and_take_what_is_missing_from_above() {
     fs::write(folder.0.join(FOLDER_FILE), "trim = \"0:2,1:3\"").unwrap();
     let error = Entry::of_folder_above(&folder.0).err().unwrap().to_string();
     assert!(error.contains("key 'trim' belongs to"), "{error}");
+}
+
+#[test]
+fn a_folder_with_f_only_is_prepared_data_and_is_checked_against_grid_and_force() {
+    let folder = TempFolder::new("f_only");
+    let specimen = specimen();
+    let force = Force::from_vec(vec![1.0; specimen.ntime()]);
+    specimen.write(&folder.0, &force, true, None);
+    fs::remove_dir_all(folder.0.join("strain")).unwrap();
+    assert_eq!(Layout::of(&folder.0), Some(Layout::Prepared));
+
+    // The specimen's strain is ln V of its F.
+    let data = Measurements::from_folder(&folder.0).unwrap();
+    assert_eq!(data.strain.ntime(), specimen.ntime());
+    for (t, expected) in specimen.strain.time_steps.iter().enumerate() {
+        for (y, x) in specimen.points() {
+            let read = data.strain.time_steps[t].at_point(y, x);
+            assert_eq!(read, expected.at_point(y, x));
+        }
+    }
+
+    let fails = |expected: &str| {
+        let large = coords_and_force(&folder.0)
+            .and_then(|(coords, force)| deformation_from_folder(&folder.0, &coords, &force));
+        let small = Measurements::from_folder(&folder.0);
+        for error in [large.err(), small.err()] {
+            let error = error.expect("loaded").to_string();
+            let named = folder.0.join("F").display().to_string();
+            assert!(
+                error.contains(&named) && error.contains(expected),
+                "{error}"
+            );
+        }
+    };
+    let force = folder.0.join("FGlob.csv");
+    let whole = fs::read_to_string(&force).unwrap();
+    fs::write(&force, format!("{whole}1\n")).unwrap();
+    fails("10 load steps, but 11 in FGlob.csv");
+    fs::write(&force, whole).unwrap();
+    for name in ["X.csv", "Y.csv", "area.csv"] {
+        let file = folder.0.join(name);
+        let text = fs::read_to_string(&file).unwrap();
+        let fewer: Vec<&str> = text.lines().skip(1).collect();
+        fs::write(file, fewer.join("\n")).unwrap();
+    }
+    fails("a grid of 24 x 14, but 23 x 14 in X.csv and Y.csv");
 }
 
 #[test]

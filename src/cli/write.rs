@@ -32,7 +32,7 @@ pub(super) fn write_fits<M: Material>(
     Ok(())
 }
 
-/// The input of the solver, as a folder of prepared strain, and stress and virtual work at `params`. `used` has the
+/// The input of the solver, as a folder of prepared data, and stress and virtual work at `params`. `used` has the
 /// sensitivity-based fields of the fit; `uniform` has the uniform field.
 pub(super) fn write_results<M: Material>(
     folder: &Path,

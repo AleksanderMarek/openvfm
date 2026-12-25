@@ -49,7 +49,7 @@ pub(super) enum Source {
     Displacements(Box<Raw>),
 }
 
-/// Prepared strain in a folder given on the command line.
+/// Prepared data in a folder given on the command line.
 pub(super) struct Folder {
     pub(super) path: PathBuf,
     description: Option<String>,

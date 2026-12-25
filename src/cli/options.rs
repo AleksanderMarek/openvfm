@@ -26,9 +26,11 @@ Stereo DIC can add Uz/, the displacement towards the cameras.
 Empty cells and NaN are outside the specimen. A FOLDER needs --thickness,
 --youngs-modulus and --poisson-ratio, and has no errors against truth, unless it has a
 dataset.toml with them, in the form of an entry of datasets.toml. Options win over it.
-A FOLDER with strain/ instead of Ux/ and Uy/ holds prepared strain: X.csv, Y.csv,
-area.csv (with the thickness in it), FGlob.csv, strain/{c11,c22,c12}/<step>.csv and,
-for large deformation, F/{c11,c12,c21,c22}/<step>.csv.
+A FOLDER with strain/ or F/ holds prepared data: X.csv, Y.csv, area.csv (with the
+thickness in it), FGlob.csv, and F/{c11,c12,c21,c22}/<step>.csv,
+strain/{c11,c22,c12}/<step>.csv or both. Large deformation reads F/. Small strain reads
+strain/, and takes ln V from F/ if there is no strain/. A folder with Ux/ or Uy/ and no
+strain/ holds displacements, even if it has F/.
 
 Several mechanical tests are fitted together if FOLDER has no data itself but holds
 folders which have, whatever their names:
@@ -95,7 +97,7 @@ skipped and named.
   --write DIR     write CSV files: fits.csv with every fit and, for the first which
                   converged, stress (material frame for large deformation), the
                   virtual work of every load step (work_*.csv), and what was
-                  identified from, which makes DIR a FOLDER with prepared strain,
+                  identified from, which makes DIR a FOLDER with prepared data,
                   without a dataset.toml. For hill48 and yld2000 it is the best fit
                   which converged. Several mechanical tests get a folder each
   --scalar        also run the slow scalar reference; one mechanical test, mises only

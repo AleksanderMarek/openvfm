@@ -50,7 +50,7 @@ pub(super) fn print_single<M: Material>(test: &ReadTest, problem: &Problem) {
     let source = &test.what.source;
     let default = match source {
         Source::Displacements(_) => "raw displacements",
-        _ => "prepared strain",
+        _ => "prepared data",
     };
     println!(
         "{}: {}",
@@ -95,7 +95,7 @@ pub(super) fn print_several<M: Material>(group: &Group, tests: &[ReadTest], prob
         let source = &test.what.source;
         let data = match source {
             Source::Displacements(_) => "displacements",
-            _ => "strain",
+            _ => "prepared",
         };
         let angle = test.what.angle;
         let written = |angle: Option<f64>| angle.map_or("-".to_string(), |a| a.to_string());

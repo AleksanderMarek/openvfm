@@ -7,7 +7,7 @@ use crate::io::loaders::LoadError;
 /// The form of the data in a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
-    /// Strain or deformation gradient and areas: `strain/`.
+    /// Strain or deformation gradient and areas, prepared earlier: `strain/` or `F/`.
     Prepared,
     /// Raw DIC displacements: `Ux/`, `Uy/`, `X.csv`.
     Displacements,
@@ -15,12 +15,20 @@ pub enum Layout {
 
 impl Layout {
     /// `None` for a folder without data. Files may still be missing: loading tells.
+    ///
+    /// `F/` beside `Ux/` or `Uy/` and without `strain/` counts as displacements, which
+    /// are the measured data.
     pub fn of(folder: &Path) -> Option<Self> {
+        let has = |name: &str| folder.join(name).exists();
         if folder.join("strain").is_dir() {
-            return Some(Self::Prepared);
+            Some(Self::Prepared)
+        } else if has("Ux") || has("Uy") {
+            Some(Self::Displacements)
+        } else if folder.join("F").is_dir() {
+            Some(Self::Prepared)
+        } else {
+            has("X.csv").then_some(Self::Displacements)
         }
-        let raw = ["Ux", "Uy", "X.csv"];
-        (raw.iter().any(|name| folder.join(name).exists())).then_some(Self::Displacements)
     }
 }
 
@@ -59,8 +67,8 @@ pub fn find_tests(folder: &Path) -> Result<Found, LoadError> {
     if tests.is_empty() {
         return Err(LoadError::inconsistent(
             folder,
-            "no data in this folder or in the folders in it: looked for strain/ (prepared \
-             strain), and for X.csv, Ux/ and Uy/ (displacements)",
+            "no data in this folder or in the folders in it: looked for strain/ or F/ \
+             (prepared data), and for X.csv, Ux/ and Uy/ (displacements)",
         ));
     }
     Ok(Found::Several { tests, skipped })
