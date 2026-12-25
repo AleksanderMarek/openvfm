@@ -161,3 +161,15 @@ $run rule                                          # from the stored rows of the
 $run thin data/dc04/DN-45-3 <folder>/DN-45-3 even  # half of the load steps, for other programs
 ```
 `demo` is the noisy stereo DIC of the demonstrator in `data/demonstrator_bench_t6` for `noise`, and the new FE run otherwise.
+
+## Exact F, whole deep-notched sheet, von Mises (2026-12-25)
+
+FE of `scripts/fe` (`deep-notched-tall`, Ludwik 174, 504, 0.51; 25952 points, 50 steps), exact F, large deformation. RMS error of the flow curve, p from 0.001 to 0.1818.
+
+| Load steps | Uniform: Y0, K, n | RMS, % | Total SBVFs: Y0, K, n | RMS, % |
+|---|---|---|---|---|
+| 50 | 174.198, 504.186, 0.51098 | 0.026 | 174.345, 504.823, 0.51184 | 0.020 |
+| 25 (mean of both halves) | 174.436, 503.978, 0.51179 | 0.057 | 174.717, 505.309, 0.51352 | 0.043 |
+
+- Exact FE stress balances the force within 0.13 N RMS of 11827 N, so neither force nor areas are the cause.
+- Independent stress update in Python (radial return, ln U linear within a step), uniform field: 1, 2, 4 substeps give 174.198, 504.19, 0.51098 (as the solver); 174.089, 504.20, 0.51057; 174.024, 504.15, 0.51028. RMS 0.026, 0.015, 0.010%. The rest was not traced.

@@ -7,7 +7,7 @@ The work has this order:
 1. [Check the measured data](#1-check-the-measured-data).
 2. [Determine the elastic parameters](#2-determine-the-elastic-parameters).
 3. [Calculate the strain](#3-calculate-the-strain).
-4. [Check the number of load steps](#4-check-the-number-of-load-steps).
+4. [Choose the number of load steps](#4-choose-the-number-of-load-steps).
 5. [Judge the result](#5-judge-the-result).
 
 Two kinds of virtual fields appear on this page. The uniform virtual field counts every point in proportion to its volume. Sensitivity-based virtual fields (SBVFs) give more weight to points whose stress reacts to the material parameters. Incremental SBVFs are a variant which uses only the change of this reaction in each load step.
@@ -84,17 +84,22 @@ truth = { hardening = "ludwik", y0 = 174, k = 504, n = 0.51 }
 - **The first specimen with new noise in every image.** With SBVFs, the worst error of the flow curve was 0.15% with the linear strain fit and 0.85% with the quadratic one. With the uniform virtual field, it was 0.7% and 1.5%.
 - **The anisotropic Hill48 model with one test along or across the rolling direction.** Without noise, the error of the stress was 4.4% with the linear strain fit and about 5% with the quadratic one.
 
-## 4. Check the number of load steps
+## 4. Choose the number of load steps
 
-The solver assumes that the strain changes along a straight line within a load step. Too few load steps therefore cause an error.
+The number of load steps is a compromise between two errors:
+
+- **Too few load steps** cause an error because the solver assumes that the strain changes along a straight line within a load step. With perfect data, more load steps are therefore better.
+- **Too many load steps** make the noise more important. The solver works with the strain increment, which is the change of the strain from one load step to the next. The increment is the signal. With twice as many load steps it is half as large, but the noise of each image stays the same. The signal-to-noise ratio of each increment therefore halves.
+
+For measured data, choose the load steps in this way:
 
 1. **Spread the load steps over the whole test.** Do not concentrate them near the start of yielding.
-2. **Use at least 10 load steps.** With SBVFs, 14 were accurate within 0.24% in our simulations. With the uniform virtual field, an anisotropic material can need more than 50.
+2. **Start with 20 to 50 load steps, and never use fewer than 10.** With SBVFs, 14 were accurate within 0.24% in our simulations. With the uniform virtual field, an anisotropic material can need more than 50.
 3. **Repeat the identification with half of the load steps** (`--check-steps`). The program does this for both halves and always keeps the last step. If the stress changes by more than 0.35%, or an r-value by more than 0.035, the result depends on the load steps.
 
 [Read the result as guidance](lessons/load-steps.md), not as a test which is passed or failed. Noise and a wrong material model also change it, and most of our real tests exceeded the limits. The check is not valid for incremental SBVFs.
 
-More load steps are not always better, because noise which is new in every image adds up along the strain path.
+If the camera recorded many more images than this, do not use all of them only because they exist. Keep the images, but leave some out of the identification and compare the results. Low noise allows more load steps, and strong noise calls for fewer. The [lesson on load steps](lessons/load-steps.md#more-load-steps-also-mean-more-noise) shows how large both errors were in our simulations. We have no formula for the best number.
 
 ## 5. Judge the result
 

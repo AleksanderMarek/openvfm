@@ -1,6 +1,6 @@
 # To see whether a test has enough load steps, repeat the identification with half of them
 
-**In short.** The solver assumes that the strain changes along a straight line between two images. If there are too few load steps, this causes an error. The size of the steps does not show how large the error is. The method which works is to leave out every second load step, identify again and compare.
+**In short.** The solver assumes that the strain changes along a straight line between two images. If there are too few load steps, this causes an error. The size of the steps does not show how large the error is. The method which works is to leave out every second load step, identify again and compare. Too many load steps are not good either, because the strain increments become small compared with the noise.
 
 ## The question
 
@@ -24,7 +24,24 @@ We tested the rule on simulated tests which we had not used to make it. It found
 
 **The load steps should be spread over the whole test.** A few steps near the start of yielding are enough. Of 12 load steps, 2 to 4 should lie below a plastic strain of 0.2%. Many steps near yielding and few later was the worst choice. Images at a constant rate give a good distribution without further effort.
 
-**More load steps are not always better.** Noise which is new in every image adds up along the strain path. In one test with strong noise and SBVFs, noise added an error of at most 0.7% with 28 load steps. With 224 load steps it was about 2%. We do not give an upper limit, because the errors of noise and smoothing partly cancel and the balance depends on the specimen.
+## More load steps also mean more noise
+
+With perfect data, more load steps are better. With measured data, there is a second effect which acts in the opposite direction.
+
+The solver calculates the stress from strain increments, the changes of the strain between two load steps. The strain increment is therefore the signal. If the same test is divided into twice as many load steps, each increment is half as large. The noise in the increment does not become smaller, because it comes from the two images and not from the time between them. The signal-to-noise ratio of each increment is therefore halved.
+
+This noise does not average out completely. A plastic material remembers its strain path, and the noise makes this path longer than it really was. The error is therefore a bias: it moves the parameters in one direction.
+
+Two simulations show the size of the effect:
+
+- **Von Mises with linear hardening and the uniform virtual field.** We added noise of 20 microstrain, new in every load step, to a strain history without other errors. The hardening modulus H was 0.26% too low with 50 load steps, 0.70% with 250 and 1.03% with 500.
+- **The demonstrator with stronger noise and SBVFs.** Noise added an error of at most 0.7% to the flow curve with 28 load steps, and about 2% with 224.
+
+For comparison, the error from too few load steps can be small. In a test with von Mises, Ludwik hardening and exact strain, the flow curve had an RMS error of 0.03% with 50 load steps and 0.06% with 25. For such a test, noise is the more important reason to choose.
+
+**Only noise which changes between the images counts.** An error which is the same in all images cancels in the increment. In the first simulation, noise which stayed constant gave about the same error with 50, 250 and 500 load steps.
+
+We do not give an upper limit. The errors of noise and smoothing partly cancel, and the balance depends on the specimen. On a second specimen with tight notches, 192 load steps were not worse than 12, although we had expected it.
 
 ## How to use it
 
