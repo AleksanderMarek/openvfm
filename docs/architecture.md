@@ -46,7 +46,7 @@ flowchart TD
   R -- "Yes" --> OUT["Material parameters found"]
 ```
 
-1. **From displacements to deformation.** The linear strain fit fits a plane to the displacements around each point. Its slopes give the deformation gradient F. If the displacement out of the plane was measured, the program removes the strain caused by bending. Data which already contain strain or F skip this part.
+1. **From displacements to deformation.** The linear strain fit fits a plane to the displacements around each point. Its slopes give the deformation gradient F. If the displacement out of the plane was measured, the program removes the strain caused by bending. Data which already contain strain or F skip this part. Large deformation needs F. Small strain uses the stored strain, or calculates it from F if only F is stored.
 2. **Preparation.** The program calculates the strain increments in axes which follow the material. It also calculates the terms which adapt the virtual fields to the deformation. After this, the stress calculation is the same for small strain and large deformation.
 3. **Fit.** The optimiser (Levenberg-Marquardt) changes the parameters until the sum of the squared residuals is as small as possible. With real data the two works never become exactly equal. The identification ends when the next step would hardly change the parameters.
 
@@ -91,7 +91,7 @@ You start the program with `cargo run --release -- <dataset or folder>`. A folde
 | Read the options | `parse_args` in `cli/options.rs` | what to read and how to fit |
 | Find the data | `DataArgs::selection` in `cli/sources.rs`, `find_tests` in `io/datasets/folders.rs`; `dataset.toml` is read in `io/datasets/config.rs` | the mechanical tests with their elastic parameters, thickness and angle |
 | Read the data | `read` in `cli/read.rs` | strain or F, areas and force |
-| - from files with strain or F | `Measurements::from_folder` and `deformation_from_folder` in `io/datasets.rs` | strain or F, areas and force |
+| - from files with strain or F | in `io/datasets.rs`: for large deformation `coords_and_force` and `deformation_from_folder`, for small strain `Measurements::from_folder` | strain or F, areas and force |
 | - from displacements | `fitted_fields` in `strain/local_fit.rs`, the default; `specimen_fields` in `strain/displacement.rs` for `--method gaussian` | F and areas |
 | - bending and smoothing in time | `strain/bending.rs` and `strain/modes.rs`, for data from displacements | corrected F |
 | Prepare the solver | `prepare` in `cli/read.rs`, then `Problem::large_deformation` or `Problem::small_strain` in `fast/identify.rs`; the work is in `fast/prepare.rs` and `fast/layout.rs` | a `Problem`: strain increments in axes which follow the material, and weights for the virtual work |

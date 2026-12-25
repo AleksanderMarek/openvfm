@@ -125,7 +125,7 @@ pub struct Entry {
 
 impl Entry {
     /// The `dataset.toml` of `folder`, if it has one. `displacements` says whether the
-    /// folder holds raw displacements or prepared strain.
+    /// folder holds raw displacements or prepared data.
     pub fn of_folder(folder: &Path, displacements: bool) -> Result<Option<Self>, LoadError> {
         Self::read(folder, |section| {
             if section.data("data")?.is_some_and(|d| d != displacements) {
@@ -282,7 +282,7 @@ impl Section<'_> {
                 .iter()
                 .find(|k| self.table.contains_key(**k));
             if let Some(key) = given {
-                return Err(self.wrong(key, "is for displacements, not prepared strain"));
+                return Err(self.wrong(key, "is for displacements, not prepared data"));
             }
         }
         let checked = |key: &str, valid: fn(f64) -> bool, rule: &str| match self.number(key)? {

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use vfm_rust::fast::{FastError, Problem};
 use vfm_rust::io::datasets::{
-    DisplacementTest, Formulation, Measurements, deformation_from_folder,
+    DisplacementTest, Formulation, Measurements, coords_and_force, deformation_from_folder,
 };
 use vfm_rust::io::loaders::LoadError;
 use vfm_rust::models::Coords;
@@ -76,17 +76,24 @@ impl Input {
 }
 
 fn load(folder: &Path, formulation: Formulation) -> Result<Input, LoadError> {
-    let data = Measurements::from_folder(folder)?;
-    let kinematics = match formulation {
-        Formulation::SmallStrain => Kinematics::SmallStrain(data.strain),
-        Formulation::LargeDeformation => {
-            Kinematics::LargeDeformation(deformation_from_folder(folder, &data)?)
+    Ok(match formulation {
+        Formulation::SmallStrain => {
+            let data = Measurements::from_folder(folder)?;
+            Input {
+                coords: data.coords,
+                force: data.force,
+                kinematics: Kinematics::SmallStrain(data.strain),
+            }
         }
-    };
-    Ok(Input {
-        coords: data.coords,
-        force: data.force,
-        kinematics,
+        Formulation::LargeDeformation => {
+            let (coords, force) = coords_and_force(folder)?;
+            let deformation = deformation_from_folder(folder, &coords, &force)?;
+            Input {
+                coords,
+                force,
+                kinematics: Kinematics::LargeDeformation(deformation),
+            }
+        }
     })
 }
 

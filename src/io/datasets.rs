@@ -15,6 +15,7 @@ pub use folders::{Found, Layout, find_tests};
 use crate::fast::{Elasticity, FastError, LinearHardeningParams, LudwikParams};
 use crate::io::loaders::LoadError;
 use crate::models::{Coords, Force, GradientSeries, TimeSeries, VirtualField, VirtualGradient};
+use crate::reference::kinematics::spatial_log_strain;
 use crate::strain::displacement::{Displacements, Trim};
 use crate::vfs::create_uniform_c22_virtual_field;
 
@@ -177,12 +178,12 @@ impl<M> Dataset<M> {
         }
     }
 
-    /// Deformation gradient, which must match `measurements` in shape.
+    /// Deformation gradient, which must match the grid and force of `measurements`.
     pub fn load_deformation(
         &self,
         measurements: &Measurements,
     ) -> Result<GradientSeries, LoadError> {
-        deformation_from_folder(&self.path(), measurements)
+        deformation_from_folder(&self.path(), &measurements.coords, &measurements.force)
     }
 
     /// FE stress, for datasets which have it.
@@ -195,11 +196,47 @@ impl<M> Dataset<M> {
     }
 }
 
-/// The deformation gradient in `F/` of a folder, which must match `measurements` in
-/// shape.
+/// Coordinates, point areas and force of prepared data: `X.csv`, `Y.csv`, `area.csv` and
+/// `FGlob.csv`. They give the grid shape and the number of load steps, against which
+/// `strain/` and `F/` are checked.
+pub fn coords_and_force(folder: &Path) -> Result<(Coords, Force), LoadError> {
+    let coords = Coords::from_files(
+        &folder.join("X.csv"),
+        &folder.join("Y.csv"),
+        &folder.join("area.csv"),
+    )?;
+    let force = Force::from_csv(&folder.join("FGlob.csv"))?;
+    Ok((coords, force))
+}
+
+/// The series read from `folder` must have the grid of `coords` and the steps of `force`.
+fn check_series(
+    folder: &Path,
+    shape: (usize, usize),
+    ntime: usize,
+    coords: &Coords,
+    force: &Force,
+) -> Result<(), LoadError> {
+    let differ = |what: String| Err(LoadError::inconsistent(folder, what));
+    if shape != coords.shape() {
+        let ((ny, nx), (y, x)) = (shape, coords.shape());
+        return differ(format!(
+            "a grid of {ny} x {nx}, but {y} x {x} in X.csv and Y.csv"
+        ));
+    }
+    if ntime != force.len() {
+        let steps = force.len();
+        return differ(format!("{ntime} load steps, but {steps} in FGlob.csv"));
+    }
+    Ok(())
+}
+
+/// The deformation gradient in `F/` of a folder, which must have the grid of `coords` and
+/// the load steps of `force`.
 pub fn deformation_from_folder(
     folder: &Path,
-    measurements: &Measurements,
+    coords: &Coords,
+    force: &Force,
 ) -> Result<GradientSeries, LoadError> {
     let folder = folder.join("F");
     if !folder.is_dir() {
@@ -210,18 +247,17 @@ pub fn deformation_from_folder(
         ));
     }
     let deformation = GradientSeries::from_folder(&folder)?;
-    if deformation.shape != measurements.strain.shape
-        || deformation.ntime() != measurements.strain.ntime()
-    {
-        return Err(LoadError::inconsistent(
-            &folder,
-            "deformation gradient and strain differ in shape",
-        ));
-    }
+    check_series(
+        &folder,
+        deformation.shape,
+        deformation.ntime(),
+        coords,
+        force,
+    )?;
     Ok(deformation)
 }
 
-/// Input of an identification: total strain, geometry and force.
+/// Input of a small-strain identification: total strain, geometry and force.
 pub struct Measurements {
     pub strain: TimeSeries,
     pub coords: Coords,
@@ -229,26 +265,24 @@ pub struct Measurements {
 }
 
 impl Measurements {
+    /// The strain is that in `strain/`. A folder with `F/` only gives `ln V`, as the way
+    /// from displacements does.
     pub fn from_folder(folder: &Path) -> Result<Self, LoadError> {
-        let strain = TimeSeries::from_folder(&folder.join("strain"))?;
-        let coords = Coords::from_files(
-            &folder.join("X.csv"),
-            &folder.join("Y.csv"),
-            &folder.join("area.csv"),
-        )?;
-        if coords.shape() != strain.shape {
-            return Err(LoadError::inconsistent(
-                folder,
-                "strain and coordinate grids differ in shape",
-            ));
-        }
-        let force = Force::from_csv(&folder.join("FGlob.csv"))?;
-        if force.len() != strain.ntime() {
-            return Err(LoadError::inconsistent(
-                folder,
-                "force and strain differ in number of steps",
-            ));
-        }
+        let (coords, force) = coords_and_force(folder)?;
+        let strain_folder = folder.join("strain");
+        let strain = if !strain_folder.is_dir() && folder.join("F").is_dir() {
+            spatial_log_strain(&deformation_from_folder(folder, &coords, &force)?)
+        } else {
+            let strain = TimeSeries::from_folder(&strain_folder)?;
+            check_series(
+                &strain_folder,
+                strain.shape,
+                strain.ntime(),
+                &coords,
+                &force,
+            )?;
+            strain
+        };
         Ok(Self {
             strain,
             coords,

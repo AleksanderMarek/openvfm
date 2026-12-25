@@ -6,7 +6,7 @@
 # first entry with data = "strain" is taken. Keys:
 #
 #   description     one line, listed by --help
-#   data            "strain": strain, F and point areas, prepared earlier;
+#   data            "strain": prepared earlier, point areas with strain/, F/ or both;
 #                   "displacements": raw DIC displacements
 #   dir             the folder, relative to this file
 #   youngs_modulus  in MPa

@@ -605,7 +605,7 @@ fn written_results_can_be_identified_again() {
         again.extend(elasticity);
         again.extend(options);
         assert_eq!(fit(&again), expected);
-        assert!(output(&again).contains("prepared strain"));
+        assert!(output(&again).contains("prepared data"));
 
         let table = |name: &str| -> Vec<Vec<String>> {
             let text = fs::read_to_string(written.join(name)).unwrap();
@@ -729,6 +729,13 @@ fn a_folder_of_prepared_strain_can_have_dataset_toml() {
     let mut args = prepared.to_vec();
     args.extend(["--youngs-modulus", "210000"]);
     assert!(output(&args).contains("E = 210000, nu = 0.3"));
+
+    // Without strain/, both formulations come from F/.
+    let small = [prepared[0], "--formulation", "small"];
+    let small_from_strain = fit(&small);
+    fs::remove_dir_all(written.join("strain")).unwrap();
+    assert_eq!(fit(&prepared), expected);
+    assert_eq!(fit(&small), small_from_strain);
 }
 
 #[test]
