@@ -1,6 +1,6 @@
 # Lessons
 
-What we learned about the solver and its tools, one line for each lesson. Each document starts with the lesson, says when it holds, and links to the full record in [`docs/records`](../records/README.md). How to use this on measured data: [`data-preparation.md`](../data-preparation.md). Findings about one material or paper: [`studies`](../../studies/README.md).
+What we learned about the solver and its tools, one line for each lesson. Each document starts with the lesson, says when it holds, and links to the full record in [`docs/records`](../records/README.md). How the project got here: [`history.md`](../history.md). How to use this on measured data: [`data-preparation.md`](../data-preparation.md). Findings about one material or paper: [`studies`](../../studies/README.md).
 
 ## The whole chain
 
