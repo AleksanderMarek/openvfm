@@ -13,7 +13,7 @@ Use Mermaid in a ` ```mermaid ` block, which GitHub draws. A diagram shows a pro
 - One idea in each diagram, with a sentence above it which says what to look for.
 - Labels use the words of the text, not names from the code. Label an arrow if its meaning is not obvious.
 - Put labels with brackets, commas or symbols in quotes: `A["Displacements (Ux, Uy)"]`. Do not use `end` as an id.
-- Write the boxes of a loop in the order in which the reader meets them: Mermaid draws them in that order.
+- **A loop can be drawn upside down** if a separate input box points into its middle. Name that input in a label instead, as the force in the second example.
 - Leave colours to the theme, so that the diagram works in light and dark mode.
 
 ## Check
@@ -56,9 +56,8 @@ flowchart TD
     INC --> S
     S --> IVW["Internal virtual work"]
     MAP --> IVW
-    IVW --> R["Difference from the external virtual work"]
-    FORCE["Measured force"] --> R
-    R -- "not small enough: change them" --> P
+    IVW --> R{"Equal to the external virtual<br/>work of the measured force?"}
+    R -- "No: change the parameters" --> P
   end
-  R -- "small enough" --> OUT["Material parameters"]
+  R -- "Yes" --> OUT["Material parameters found"]
 ```
