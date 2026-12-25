@@ -68,6 +68,12 @@ for smoothing in (1.5, 2.65, 4):
 
 `help(vfm_rust.identify)` and the others have the arguments with their units.
 
+- Arrays are `[step, row, column]`, F is `[..., 2, 2]` with `F[..., 0, 1]` = dx/dY, strain and stress are `[..., 3]` with 11, 22, 12 and tensor shear. The rest is in [`docs/conventions.md`](../docs/conventions.md).
+- **Give a start and bounds.** Unlike the command line, there are no default ones.
+- `identify` with several tests pulled at different angles: give each its `material_angle`, from x to the rolling direction, 90 degrees minus the angle between pull and rolling direction.
+- Wrong arguments raise `ValueError`, `TypeError` or `KeyError`; what the solver refuses raises `VfmError`, a `ValueError`.
+- The lock of Python is released while the solver runs. A `Problem` with sensitivity-based fields is changed by a fit, so use one for each thread.
+
 ## Choices
 
 Where an argument is a choice between fixed names, give a member of an enum, for example `vfm.HardeningLaw.LUDWIK`. Your editor lists the members and shows what each one means. The matching string, here `"ludwik"`, works too. A string which matches no member is a `ValueError`, whose message lists the strings.
@@ -97,12 +103,6 @@ The string of a member is also the word of the command line, with two exceptions
 
 - `--yield yld2000` on the command line is `YieldCriterion.YLD2000_ROLLING`, which is `"yld2000-rolling"` here. The string `"yld2000"` in Python is `YieldCriterion.YLD2000`, with all eight alphas.
 - `--bending keep` on the command line is `BendingCorrection.NONE`, which is `"none"` here.
-
-- Arrays are `[step, row, column]`, F is `[..., 2, 2]` with `F[..., 0, 1]` = dx/dY, strain and stress are `[..., 3]` with 11, 22, 12 and tensor shear. The rest is in [`docs/conventions.md`](../docs/conventions.md).
-- **Give a start and bounds.** Unlike the command line, there are no default ones.
-- `identify` with several tests pulled at different angles: give each its `material_angle`, from x to the rolling direction, 90 degrees minus the angle between pull and rolling direction.
-- Wrong arguments raise `ValueError`, `TypeError` or `KeyError`; what the solver refuses raises `VfmError`, a `ValueError`.
-- The lock of Python is released while the solver runs. A `Problem` with sensitivity-based fields is changed by a fit, so use one for each thread.
 
 ## Documentation
 
