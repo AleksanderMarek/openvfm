@@ -339,6 +339,19 @@ fn run_material<M: Material>(options: &Options) -> Result<(), Box<dyn Error>> {
     if let Some(taken) = mesh_time {
         row("virtual mesh", taken);
     }
+    let mut fit_time = (0.0, 0.0);
+    for taken in &times {
+        add(&mut fit_time, *taken);
+    }
+    let count = times.len();
+    let name = format!("fits, {count} start{}", if count == 1 { "" } else { "s" });
+    row(&name, fit_time);
+    // Of one run from the files to the results: of each part, its minimum or median.
+    let mut total = fit_time;
+    for taken in [Some(load_time), fields_time, Some(prepare_time), mesh_time] {
+        add(&mut total, taken.unwrap_or_default());
+    }
+    row("total", total);
 
     // FE stress is in the global frame, so it compares with small strain only.
     if formulation == Formulation::SmallStrain

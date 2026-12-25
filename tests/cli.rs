@@ -959,7 +959,14 @@ fn check_steps_takes_displacements_and_adds_to_the_output_without_it() {
     let folder = Folder::new("check_steps");
     // Without the timings, which differ from run to run.
     let untimed = |text: &str| -> Vec<String> {
-        let timed = ["load  ", "F and areas", "prepare", "virtual mesh"];
+        let timed = [
+            "load  ",
+            "F and areas",
+            "prepare",
+            "virtual mesh",
+            "fits, ",
+            "total  ",
+        ];
         let line = |l: &str| {
             if l.starts_with("210, 1600") {
                 let words: Vec<&str> = l.split_whitespace().collect();
