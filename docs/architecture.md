@@ -113,7 +113,7 @@ The folder `cli/` belongs to the program and not to the library.
 ## Other parts
 
 - **Maps of the specimen**: `examples/view.rs` writes the page with the maps, and `io/report.rs` collects the values.
-- **The Python package** is in `python/` at the root of the repository. It is a separate crate which uses the same library. In `python/src/` and `python/package/`, `deformation.rs` corresponds to `read`, `problem.rs` to `prepare` and `fit.rs` to the fits. The macro `with_model!` in `material.rs` selects the criterion and the hardening law while the program runs.
+- **The Python package** is in `python/` at the root of the repository. It is a separate crate which uses the same library. The folder `python/package/` contains the enums and the type hints. In `python/src/`, `deformation.rs` corresponds to `read`, `problem.rs` to `prepare` and `fit.rs` to the fits. The macro `with_model!` in `material.rs` selects the criterion and the hardening law while the program runs.
 - **Documentation of the library**: `cargo doc --open` shows it.
 
 ## Where to start reading
