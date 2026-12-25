@@ -9,7 +9,7 @@
 //! derivatives with respect to the shape of the yield surface.
 //!
 //! Linear hardening keeps its own kernel, which is about 15% faster than this one with
-//! that law (`docs/records/ludwik-hardening.md`).
+//! that law (`docs/agents/records/ludwik-hardening.md`).
 
 use super::Elasticity;
 use super::hardening::{End, LawVectors, MAX_LAW, Path};

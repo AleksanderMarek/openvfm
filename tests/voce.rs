@@ -1014,7 +1014,7 @@ fn law_times<L: Yld2000Law + Parameters>(problem: &Problem, law: L) -> [[Vec<f64
 
 /// The laws give about the same flow curve up to 5% strain.
 #[test]
-#[ignore = "timings for docs/records/voce-hardening.md, prints only; run alone and in release mode"]
+#[ignore = "timings for docs/agents/records/voce-hardening.md, prints only; run alone and in release mode"]
 fn study_timings() {
     let data = timing_data();
     let problem = data.problem(true, 0.0);

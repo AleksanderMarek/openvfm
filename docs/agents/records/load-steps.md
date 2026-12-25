@@ -1,6 +1,6 @@
 # How many load steps are enough
 
-2026-12-24, issue 45, synthetic part. The solver takes the strain path as straight within a load step. The real DC04 tests are in [the log of that study](../../studies/dc04/log.md#load-steps-of-the-real-tests).
+2026-12-24, issue 45, synthetic part. The solver takes the strain path as straight within a load step. The real DC04 tests are in [the log of that study](../../../studies/dc04/log.md#load-steps-of-the-real-tests).
 
 **In short**
 

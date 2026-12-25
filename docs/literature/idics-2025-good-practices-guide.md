@@ -85,10 +85,10 @@ The guide expects both measures to be similar (p. 84). Here the spatial one is 1
 
 | Guide | This project | Status | Proposal |
 |---|---|---|---|
-| Features of 3 to 5 pixels (sec. 2.3.2.1, p. 38); smaller ones alias (Caution 2.21, p. 40) | 5.0 (ideal), 4.88 (realistic) as half the wavelength (`scripts/dic/README.md`); real 4.8 to 4.9 (`docs/records/realistic-images.md`) | aligned, at the upper end | State the method of measuring (p. 95, note 1). The 2020 paper gives 4 pixels |
+| Features of 3 to 5 pixels (sec. 2.3.2.1, p. 38); smaller ones alias (Caution 2.21, p. 40) | 5.0 (ideal), 4.88 (realistic) as half the wavelength (`scripts/dic/README.md`); real 4.8 to 4.9 (`docs/agents/records/realistic-images.md`) | aligned, at the upper end | State the method of measuring (p. 95, note 1). The 2020 paper gives 4 pixels |
 | About 50% dark and light (sec. 2.3.2.3, p. 42) | 47.6% without ink in realistic images | aligned | none |
 | Contrast of at least 20%, 50% or 130 grey levels preferred, no clipping (Rec. 2.11, p. 34; Caution 2.16, p. 35) | Mean ink and paint 40 and 200 (ideal), 24 and 123 (realistic) | ideal aligned; realistic partly: 99 levels | None: the realistic values copy real photographs |
-| Know the noise of the camera (Rec. 5.3, p. 83; image noise is recommended reporting, p. 96) | Measured by the user for two cameras and from photographs for the pair of 2018; used in virtual images (`AGENTS.md`, `docs/records/realistic-images.md`) | aligned | none |
+| Know the noise of the camera (Rec. 5.3, p. 83; image noise is recommended reporting, p. 96) | Measured by the user for two cameras and from photographs for the pair of 2018; used in virtual images (`AGENTS.md`, `docs/agents/records/realistic-images.md`) | aligned | none |
 | Filter images with care, as it can cause bias (Caution 5.2, p. 76); report it (p. 96) | Gaussian of 5 x 5 pixels, sigma 1, always on (`scripts/dic/dic.py`) | aligned; its bias was not measured apart | Name it in the report |
 | Even, constant light (sec. 2.2.4.1, p. 32) | Realistic images have the uneven light of the photographs | aligned for simulation | none |
 
@@ -102,18 +102,18 @@ The guide expects both measures to be similar (p. 84). Here the spatial one is 1
 | Subset shape function: low order has less noise, high order less bias (sec. 5.2.4, p. 77-78) | Quadratic | aligned | none |
 | One reference image before any load (sec. 5.2.1, p. 73; Caution 5.1, p. 74) | Image 0, unloaded | aligned | none |
 | Average many static images to a reference almost without noise; 30 to 50 already help much (Tip 5.1, p. 74) | `--unloaded` subtracts the mean displacement of about 10 instead | partly: same aim, optional | Compare 10 and 30 virtual static images |
-| Verify a code which is not commercial on the images of the DIC Challenge (sec. 5.1, p. 73; p. 96, note 1) | pyvale compared with MatchID, FE and known motions (`docs/records/displacements-from-images.md`, `docs/records/stereo-dic.md`), not with the Challenge | partly | Run it on Challenge images |
+| Verify a code which is not commercial on the images of the DIC Challenge (sec. 5.1, p. 73; p. 96, note 1) | pyvale compared with MatchID, FE and known motions (`docs/agents/records/displacements-from-images.md`, `docs/agents/records/stereo-dic.md`), not with the Challenge | partly | Run it on Challenge images |
 
 ### Calibration and motion
 
 | Guide | This project | Status | Proposal |
 |---|---|---|---|
 | Stereo rather than 2D, even for flat specimens (Caution 2.1, p. 8) | Demonstrator and real tests are stereo; `docs/data-preparation.md` warns of 2D | aligned; `full_data`, `image_*` and `riley_*` are 2D but have no motion out of the plane | none |
-| With 2D, estimate and report the false strain, about d / (d + change) - 1 (Example 2.1, p. 9-10; sec. 5.4.4, p. 86) | 0.5 mm at 293 mm gives 1.7e-3 by the formula, and 1.73e-3 measured (`docs/records/stereo-dic.md`) | aligned | Give the formula to users with one camera |
+| With 2D, estimate and report the false strain, about d / (d + change) - 1 (Example 2.1, p. 9-10; sec. 5.4.4, p. 86) | 0.5 mm at 293 mm gives 1.7e-3 by the formula, and 1.73e-3 measured (`docs/agents/records/stereo-dic.md`) | aligned | Give the formula to users with one camera |
 | Stereo angle 15 to 35 degrees, about 15 for long lenses (Rec. 2.5, p. 11) | Virtual 20 with a 50 mm lens; real 15 with 105 mm (2020 paper) | aligned | none |
 | Target about as large as the view (Rec. 3.5, p. 57), images which fill the calibration volume, turned about all axes and by 90 degrees in plane (Rec. 3.8, p. 61) | 24 poses, turned by up to 25 degrees, moved along all axes (`scripts/dic/stereo.py`); the target spans 17.6 x 12.8 mm of a view of 26 x 20 mm; no turn by 90 degrees | partly; a perfect virtual target does not need the turn | none |
 | Take the score with care: fewer images can give a better one (Caution 3.11, p. 62) | We print it with the number of poses used, 0.0053 pixels in one record | aligned | none |
-| **Epipolar error of the order of the calibration score; if much larger, find and remove the cause** (Tip 3.17, p. 69) | DC04: 0.49 to 0.80 pixels in four tests, **4.7 and 4.8 in DN-60-2 and DN-30-2** (`docs/records/bending.md`). The calibration is never changed, the error is stated beside the results. Their calibration score was not looked up | real tests: partly, as the cause can no longer be removed. Virtual tests: **not reported** | Print it in `stereo_correlate.py`; report results with and without the two tests |
+| **Epipolar error of the order of the calibration score; if much larger, find and remove the cause** (Tip 3.17, p. 69) | DC04: 0.49 to 0.80 pixels in four tests, **4.7 and 4.8 in DN-60-2 and DN-30-2** (`docs/agents/records/bending.md`). The calibration is never changed, the error is stated beside the results. Their calibration score was not looked up | real tests: partly, as the cause can no longer be removed. Virtual tests: **not reported** | Print it in `stereo_correlate.py`; report results with and without the two tests |
 | Verify by translating a pattern (sec. 3.3.1.5, p. 67-68) | `known_motions.py`, 12 virtual motions, without lens distortion | aligned for simulation; lens distortion is missing | Add distortion to the virtual cameras |
 | No relative motion of the cameras; vibration adds noise and spoils the calibration (Caution 2.7, p. 23; Caution 2.10-2.11, p. 24-25) | `--vibration`, which exaggerates relative motion (`docs/demonstrator.md`, section 10) | partly | Make most of the motion common to both cameras |
 

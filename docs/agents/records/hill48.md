@@ -48,7 +48,7 @@ Whole identifications with von Mises and linear hardening from (120, 500), 6 run
 
 Truth Y0 = 180, H = 1500, s22 = 160, s33 = 210, s12 = 95, small strain, strain of `full_data`, stress from the scalar reference.
 
-**The external work of every field is set to the internal work of the true stress.** The strain comes from a von Mises specimen, so its Hill48 stress is not in equilibrium, and a force which balances the uniform field would charge only the sensitivity-based fields with that error. This also removes any error of force, area and missing edge data, so it is a best case. (A specimen in equilibrium, by FE: [`anisotropy_fe`](../../studies/anisotropy_fe/log.md).)
+**The external work of every field is set to the internal work of the true stress.** The strain comes from a von Mises specimen, so its Hill48 stress is not in equilibrium, and a force which balances the uniform field would charge only the sensitivity-based fields with that error. This also removes any error of force, area and missing edge data, so it is a best case. (A specimen in equilibrium, by FE: [`anisotropy_fe`](../../../studies/anisotropy_fe/log.md).)
 
 30 starts, log-spread over (60 to 500, 100 to 8000, 60 to 500, 60 to 500, 30 to 300), which are also the bounds. "Recovered" is every parameter within 1%. "Ratio" is the largest over the smallest singular value of the Jacobian for relative parameter changes. The noise columns give the largest error over the five parameters as |mean| and standard deviation, in %, from 20 draws; these fits start at the truth.
 
@@ -98,4 +98,4 @@ Values in bold are on a bound.
 - **Incremental fields fail**, on bounds with every setting tried. The paper found them worse too: once the whole region yields, they use little of the data. The Swift fit with total fields has two optima.
 - The force residual of the Ludwik fit is no better than that of the best isotropic model.
 - Internal over external work is 1.04, 0.98 and 1.09 to 1.12 in the first three steps for every fit, so forces or strains there are off by several percent whatever the model.
-- The other real tests are in the study [`dc04`](../../studies/dc04/log.md).
+- The other real tests are in the study [`dc04`](../../../studies/dc04/log.md).

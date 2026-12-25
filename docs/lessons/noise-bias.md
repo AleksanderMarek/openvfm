@@ -16,4 +16,4 @@
 
 **When it holds**: von Mises with linear hardening. For Hill48 the bias was seen (8% at best at 200 microstrain, unsmoothed), but the cause was not studied again.
 
-**Records**: [how noise causes bias](../records/noise-bias.md), [perturbation study](../records/sensitivity-fields.md#size-of-the-perturbation-dx), [images before loading](../records/smoothing-and-local-fits.md#images-before-loading-remove-the-noise-of-the-reference), [camera noise](../records/riley-images.md#camera-noise), [Hill48](../records/hill48.md#what-identifies-the-parameters-synthetic-tests)
+**Records**: [how noise causes bias](../agents/records/noise-bias.md), [perturbation study](../agents/records/sensitivity-fields.md#size-of-the-perturbation-dx), [images before loading](../agents/records/smoothing-and-local-fits.md#images-before-loading-remove-the-noise-of-the-reference), [camera noise](../agents/records/riley-images.md#camera-noise), [Hill48](../agents/records/hill48.md#what-identifies-the-parameters-synthetic-tests)

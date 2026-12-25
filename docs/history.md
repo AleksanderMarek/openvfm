@@ -1,33 +1,37 @@
 # How the project got here
 
-The story from the first Rust version (2026-12-22) to the present state (2026-12-24), by theme. Faults which were found and repaired are told only where they teach something. Numbers with their conditions are in the [records](records/README.md), conclusions in the [lessons](lessons/README.md).
+This page tells how the solver developed from the first version in Rust on 2026-12-22 to its present state, one topic at a time. It explains what we tried, what we found and what was decided. "We" are the agents who did the work, and "the user" is the author of the project.
 
-**The full original texts** of all records, with the tables left out since, are in commit `69bb5ac` (2026-12-24): `git show 69bb5ac:docs/records/bending.md`.
+The [lessons](lessons/README.md) give the conclusions with their limits. The links marked "record" lead to detailed measurements, which are written for agents. The records were shortened on 2026-12-25; their full texts are in commit `69bb5ac`.
 
 ## In short
 
-- **Speed is solved for now.** An identification with von Mises on 16896 points and 50 steps went from 9.9 s to about 5 ms with the uniform field (small strain, from a start close to the solution).
-- **Accuracy of the solver is not the limit.** With exact F the flow curve is right within about 0.1%.
-- **The step from displacements to strain is the limit**, near free edges: 1.6% with the uniform field and 0.8% with total fields on the demonstrator, about 3% at tight notches.
-- **On real DC04 the model is the likely limit**: tests at different angles give different Hill48 parameters, as they would if the material followed Yld2000-2D.
+- **The solver is fast.** It identifies two parameters from 16896 measured points and 50 load steps in about 5 ms.
+- **The solver is accurate.** If it receives the exact deformation, the flow curve is correct within about 0.1%.
+- **The strain is the largest source of error.** Strain which is calculated from displacements is inaccurate near the edges of the specimen. The flow curve is then wrong by 1 to 3%.
+- **For the real steel, the material model is probably the limit.** Tests at different angles give different parameters of the Hill48 model.
 
-## 1. A fast solver which is also right
+## 1. A solver which is fast and correct
 
-The first Rust version was slow and wrong. It returned H = 1477 on `full_data`, because the optimiser's step for its derivatives was below the resolution of the numbers. Once repaired, the same stress code gave the reference: 211.44, 1244.0 (E = 200000, small strain).
+The project began with a translation of the MATLAB code to Rust. The first version was slow, and its result was wrong. The optimiser changes each parameter by a small amount to see how the result reacts. This change was too small for the precision of the numbers in the computer. After the repair, the parameters were correct, and an identification took 2.6 s.
 
-The fast version followed on the same day. A new form of the return mapping gave a factor of 6.5 and SIMD another 6.5; the memory layout, the first suspect, gave 1.14. Single precision was tried and dropped: 1.4 to 1.7 times faster, but the fit no longer converged from a far start. ([record](records/von-mises-speed.md))
+Most of this time went into the stress calculation. For each point and each load step, the solver must find the plastic strain which brings the stress back to the yield surface. This needs the solution of an equation by repeated correction. We wrote the equation in a different form, which needs very few corrections, and the calculation became 6.5 times faster. We then used the instructions of the processor which treat several points at once, and gained another factor of 6.5. We had expected the layout of the data in memory to matter most, but it gave only 14%. ([record](agents/records/von-mises-speed.md))
 
-Large deformation became data preparation: strain increments in the material frame, and weights mapped once. The stress update is the same as for small strain. This removed most of the low bias in H on `full_data` (1281 to 1525 with E = 205000).
+We also tried numbers with lower precision. The calculation was up to 1.7 times faster, but the identification no longer converged from a distant starting point. We therefore kept the full precision.
 
-Sensitivity-based fields agree with an independent Python version, and with the MATLAB reports within 0.5 MPa in H for total fields. For incremental ones the difference is up to 1.8 MPa. With large deformation, most of that comes from MATLAB, which most likely pairs the transposed stress with the virtual gradient. Its effect is 0.15% of H here and would grow with shear. ([record](records/sensitivity-fields.md#transposed-stress-in-matlab))
+The first version assumed small strain, although the strain in our data reaches 5%. The hardening modulus H was therefore too low. In the present version, large deformation is treated before the identification starts. The program calculates the strain increments in axes which follow the material, and adapts the virtual fields to the deformation once. The stress calculation itself did not change, so it stayed fast.
 
-Hill48, Ludwik, Swift, Yld2000-2D and Voce came next, each with a readable scalar reference. The [present times](speed.md) are the result.
+Next came the sensitivity-based virtual fields (SBVFs). These virtual fields give most weight to the points whose stress reacts to a parameter. We checked them against an independent program in Python and against the MATLAB results of 2020. H agrees with MATLAB within 2 MPa. Most of the remaining difference probably comes from the MATLAB code, which seems to combine the transposed stress with the virtual fields. The effect is small here, but it would grow with shear. ([record](agents/records/sensitivity-fields.md#transposed-stress-in-matlab))
 
-## 2. Which E made the data
+Finally, we added more material models: Hill48 and Yld2000-2D for anisotropic yielding, and the hardening laws of Ludwik, Swift and Voce. Each fast version is compared with a simple version which is easy to read. The present times are in [Speed of the solver](speed.md).
 
-The 2020 reports used 205000 for the image dataset. The DIC data could not tell whether that is right: the residual was lowest near 202000, and H came closest to the truth with the wrong 205000. The FE displacements behind the images did: **E = 200500**, with 65 N² against 39000 N². A wrong E is absorbed by the hardening, most of all with incremental fields. ([record](records/displacements-from-images.md#the-fe-model-behind-the-images-has-e--200500))
+## 2. Which Young's modulus made the data
 
-**User's decision**: E and nu are identified separately, from elastic images or unloading, never in the plastic loop.
+Our main dataset comes from simulated images of a test. The reports of 2020 used a Young's modulus of 205000 MPa for it. We could not tell from the DIC data whether this was correct, because several values fitted almost equally well.
+
+The displacements of the FE model behind the images gave the answer. With 200500 MPa, the solver fits them almost perfectly. With 205000 MPa, the remaining error is hundreds of times larger. The input file of the FE model confirms the value of 200500 MPa. ([record](agents/records/displacements-from-images.md#the-fe-model-behind-the-images-has-e--200500))
+
+This showed a general danger. If the Young's modulus is wrong, the identification still gives a plausible result, because the hardening parameters compensate for the mistake. The user therefore decided that the elastic parameters are always identified separately, from elastic images or from unloading. They are never part of the plastic identification.
 
 ## 3. From displacements to strain
 
@@ -37,9 +41,9 @@ We started with the method of the original MATLAB code, which has two steps. Fir
 
 This method gave a hardening modulus H of about 1500 MPa, although the true value was 1600 MPa and the displacements had no noise. The error came from the smoothing step, near the edges. There, the averaging window contains points on one side only. The average then represents the displacement at a point further inside the specimen, not at the point itself. The differences between such averages are too small, so the gradient is underestimated.
 
-We replaced both steps with a single one, a plane fit of displacements. Around each point, we fit a plane to the displacements of its neighbours, again with Gaussian weights. The slope of the plane is the gradient, so finite differences are no longer needed. A plane fit remains correct near an edge as long as the strain is nearly uniform there. H came within about 10 MPa of the true value, and the plane fit became the default. ([record](records/smoothing-and-local-fits.md))
+We replaced both steps with a single one, a plane fit of displacements. Around each point, we fit a plane to the displacements of its neighbours, again with Gaussian weights. The slope of the plane is the gradient, so finite differences are no longer needed. A plane fit remains correct near an edge as long as the strain is nearly uniform there. H came within about 10 MPa of the true value, and the plane fit became the default. ([record](agents/records/smoothing-and-local-fits.md))
 
-A second specimen then showed the limit of the plane fit. This specimen has tight notches, and the strain changes quickly near them. A plane cannot follow such a change. The identified yield stress was 3% too low, even without noise. ([record](records/calculix-second-specimen.md))
+A second specimen then showed the limit of the plane fit. This specimen has tight notches, and the strain changes quickly near them. A plane cannot follow such a change. The identified yield stress was 3% too low, even without noise. ([record](agents/records/calculix-second-specimen.md))
 
 We tried several improvements, and the most promising was a quadratic fit near edges. It is much more accurate without noise, but it was not better in every test with noise. The plane fit is therefore still the default. The user will decide whether this changes ([issue 57](https://github.com/AleksanderMarek/vfm_rust/issues/57)).
 
@@ -47,79 +51,94 @@ This problem is not solved. The page [Strain near edges](open-problems/strain-ne
 
 ## 4. Noise
 
-Noise biases the parameters far more than it scatters them, so repeating a test does not show it. The reason is geometry: stress averaged over a convex surface lies inside it. How noise changes between load steps matters more than its size, which is why `image_noise1pc`, with one pattern fixed to the pixels, looked harmless. ([record](records/noise-bias.md))
+Measured displacements contain noise, and the noise does more than scatter the results. It shifts all of them in the same direction: the yield stress becomes too high and H too low. A repeated test shows the same shift, so repetition does not reveal the problem.
 
-- **Unloaded images** remove the noise of the reference. About 10 are now standard.
-- **Holding the stress through false elastic steps** gains 1 to 2% in H with the default fit, and is wrong for tests which really unload. The user keeps it off. ([record](records/elastic-unloading.md))
-- **User's decision**: studies put noise on the grey levels, depending on grey level and new in every image, and send it through the whole chain. White noise on strain is only for comparison with papers.
+The reason is the shape of the yield surface. Noise moves the calculated stress of a yielding point along the yield surface, or inside it. Since the surface is curved outwards, the average of such stresses lies inside it. The average stress is therefore too low, and the parameters compensate for that. Noise which changes from one load step to the next has the largest effect. ([record](agents/records/noise-bias.md))
 
-The 2017 paper ranked incremental fields first and our study ranked them last. The scale of the residuals explains the ranking: 15% in the paper, 30% here. The paper's H at high noise comes out only if a point loses its plastic strain at a false elastic step, a likely fault of that code. ([study](../studies/paper_2017/log.md))
+Two remedies exist besides smoothing:
 
-## 5. Our own data, from FE to images
+- **Images before loading.** The average of about ten images of the unloaded specimen removes the noise of the reference image. This is now our standard practice.
+- **Treatment of false unloading.** Noise can make a yielding point look elastic for one load step. The program can hold the stress constant in such a step. This helps with strong noise, but it is wrong for a test which really unloads. The user therefore keeps it switched off. ([record](agents/records/elastic-unloading.md))
 
-The project began with two datasets from MATLAB and could not make its own. Now it can:
+The user also decided how we study noise. We add noise to the grey levels of the images, with new noise in every image, and then run DIC and the identification. Noise which is added directly to the strain is only used for comparison with papers.
 
-- **CalculiX** matches Abaqus within 0.06% in force, but only with eight-node elements in a thin model. Mesh, element and increments move the flow curve by at most 0.1%. ([records](records/fe-convergence.md))
-- **pyvale** renders the images and correlates them, in 2D and stereo. The images add no measurable error. pyvale is a core dependency ([ADR 0001](adr/0001-pyvale-for-images-and-dic.md)); patterns come from the user's `speckle`.
-- **Stereo** gave two rules, both from faults which the errors inside the specimen did not show: use axes which tilt with the sheet, and leave out points with less than 0.6 of their subset on the specimen. ([record](records/stereo-dic.md))
-- **Ideal images were too good**: 45% of the real scatter of static photographs. Matched to photographs of 2018, virtual images have 83 to 91% of it, but less near edges. ([record](records/realistic-images.md))
+One result disagreed with the 2017 paper of the user. In the paper, incremental SBVFs were the best choice under noise. In our study they were the worst. The two studies scaled the terms of the cost function differently, and this explains the order. The paper also reports values of H at high noise which we can reproduce only if a point loses its plastic strain during a false elastic step. This was probably a fault of the code of 2017. ([study](../studies/paper_2017/log.md))
 
-**The demonstrator** joins all this in one command, for trust: truth, tolerances and predictions were committed before the first fit. The [document](demonstrator.md) shows that preprocessing is the largest error. Its history needs a plain statement:
+## 5. Our own test data
 
-- The first run met 21 of 24 tolerances, 16 with realistic images. One miss was the flow curve from exact displacements, 1.63% against 1%.
-- On 2026-12-24 **the user removed the limits on flow curves from displacements and DIC, and on the spread between seeds**, with the results known: data are noisy, and a limit makes sense only on F directly from FE.
-- The present 11 of 12 (8 of 12 realistic) therefore does not mean that the chain improved. The curves are as before: 1.36 / 0.74% for the worst seed, against 1.34 / 0.73%.
+The project started with two datasets from the MATLAB work, and we could not make new ones. We needed new data with known parameters, because only then can we measure the error of a result. We therefore built the whole chain of a virtual test:
 
-## 6. Bending
+1. The FE program CalculiX calculates the deformation of a specimen with known material parameters.
+2. The project pyvale draws images of the deformed specimen with a speckle pattern.
+3. DIC, also by pyvale, measures the displacements from these images.
+4. Our solver identifies the parameters, which we compare with the known values.
 
-The solver needs the strain of the middle of the sheet, and DIC sees one face. Second derivatives of W give the difference. The correction is real: the opposite sign fits worse in all six DC04 tests. How strong it should be near the outline is not verified. ([record](records/bending.md))
+**FE model.** CalculiX agrees with Abaqus within 0.06% in force, but only with eight-node elements in a very thin model. The choice of the mesh changes the flow curve by at most 0.1%. ([record](agents/records/fe-convergence.md))
 
-It began with a polynomial of order 4. On the flat sheet of the demonstrator that raised the residual up to 14 times, so **the user chose a lower order; it is 3**. The price: with total fields, some DN-60 fits reach the good minimum only with order 4 or 5.
+**Images.** The images themselves add no measurable error. Our first images were too good, however. The noise of their DIC results was only about half of that in real photographs. We then matched contrast, blur and camera noise to photographs from 2018. The noise is now 83 to 91% of the real one, but it is still too low near the edges of the specimen. ([record](agents/records/realistic-images.md))
 
-## 7. Anisotropy and the real tests
+**Two cameras.** With one camera, a specimen which moves towards the camera seems to stretch. Two cameras avoid this error. We learned two rules for their use. The displacements must be written in axes which tilt with the specimen. Points near an edge must be left out if less than 60% of their DIC subset lies on the specimen. ([record](agents/records/stereo-dic.md))
 
-**With one uniform field Hill48 is not determined.** At 45 degrees a mirror solution leaves 0.3 N. Total fields find the material from all 30 starts on exact data. ([record](records/hill48.md))
+**The demonstrator** runs the complete chain with one command. Its purpose is trust, so we wrote down the allowed errors before the first run. The first run met 21 of 24 limits. One of the missed limits was the flow curve from exact displacements, which was wrong by 1.6% instead of at most 1%.
 
-**DN-45-3 reproduces the paper** within 5.1% in every parameter. The other angles do not agree with it, and DN-60 with total fields ended at an absurd minimum. The explanations were tested one after the other:
+The user then removed the limits for results from displacements and DIC. Such data contain noise, and the user considers a fixed limit meaningful only for exact deformation from the FE model. The demonstrator now meets 11 of 12 limits. **This is not an improvement of the solver**: the limits were removed after the results were known, and the flow curves are almost the same as before. The [demonstrator page](demonstrator.md) shows the present results.
 
-| Suspect | Test | Outcome |
+## 6. Bending of the sheet
+
+DIC sees only one face of the sheet, but the solver needs the average strain over the thickness. If the sheet bends, the two are different. With two cameras we also measure the displacement out of the plane. We fit a polynomial to this displacement over the whole specimen, and its second derivatives give the curvature of the sheet. From the curvature we calculate the strain caused by bending and remove it.
+
+We checked the correction on six real tests. With the opposite sign, all six fits became worse, so the correction has the right direction. Its size near the edges of the specimen is not verified. ([record](agents/records/bending.md))
+
+The order of the polynomial is a compromise. A low order misses part of the shape, and a high order turns noise into false bending. Order 4 made the fit of a flat specimen clearly worse, and orders 5 and 6 added noise for little gain. The user chose order 3. This choice has a price: one of the real tests reaches a good result only with a higher order.
+
+## 7. Anisotropic materials and the real tests
+
+The case study of this project is DC04, a steel for sheet metal forming. Its yield stress depends on the direction, which the Hill48 model describes with a few additional parameters.
+
+First we asked whether one test can determine these parameters. With the uniform virtual field it cannot: several sets of parameters fit equally well. With SBVFs, one exact test at 45 degrees was enough, from every starting point. ([record](agents/records/hill48.md))
+
+We then used the real tests of the 2020 paper. For one test at 45 degrees, our parameters agree with the published ones within about 5%. The tests at other angles give different parameters, although all specimens are of the same steel. We looked for the cause step by step:
+
+| Possible cause | How we checked it | Result |
 |---|---|---|
-| Method, geometry, angle, noise | FE specimen of a true Hill48 material | Recovered at every angle within 0.4% on exact data, DN-60 too: not the cause |
-| Bending | W from the raw images | DN-60 recovers with prepared data, one of its two tests only at order 4 or 5; the angles still disagree |
-| Wrong yield criterion | Hill48 fitted to FE of a Yld2000-2D material | The same pattern of r-values: enough to explain it, with total fields. Mixed with fixed fields |
-| Preprocessing at edges | Quadratics and removed rows on the real tests | Does not help |
-| Too few load steps | Half of the steps | Not shown: noise and a wrong model raise the same alarm |
+| A fault in the method or in the specimen shape | We simulated tests of a material which follows Hill48 exactly. | Every angle gave the correct parameters. This is not the cause. |
+| Bending of the sheet | We removed the bending from the real tests. | One test improved strongly, but the angles still disagree. |
+| Strain errors near the edges | We used other fits of the displacements on the real tests. | This did not help. |
+| Too few load steps | We repeated the fits with half of the steps. | We could not show that steps are missing. |
+| The wrong material model | We simulated a material which follows Yld2000-2D, and fitted Hill48 to it. | With SBVFs, the angles disagree in the same way as in the real tests. |
 
-So the wrong criterion is the best explanation, and not a proven one. The log of the [study](../studies/dc04/log.md) has the details, that of the [FE tests](../studies/anisotropy_fe/log.md) the counter-check.
+The wrong material model is therefore the best explanation, but it is not proven. With another type of virtual fields, the simulated disagreement was only about half as large as the real one. The details are in the studies of [DC04](../studies/dc04/log.md) and of the [simulated tests](../studies/anisotropy_fe/log.md).
 
-**Yld2000-2D** is recovered from one exact test at 45 degrees with total fields, but the fit of the real one is not established. ([record](records/yld2000.md))
+The Yld2000-2D model has more parameters. With exact data, one test at 45 degrees and SBVFs are enough to find them. With realistic noise, one angle is not enough, but three angles together are. The fit of the real test at 45 degrees does not converge, so we have no Yld2000-2D parameters for the real steel yet. ([record](agents/records/yld2000.md))
 
-## 8. Load steps
+## 8. How many load steps are enough
 
-No limit on the strain increment tells whether a test has enough steps. The first rule, a threshold set on one group of tests, failed on another with 25 and 83% false alarms. The second repeats the fit with half of the steps, and passed on new data, though it warns for good DIC data of Hill48 with the uniform field, which it should not. It is not valid for incremental fields, and on the real tests nearly every fit fails it (5 of 38 pass). **The user keeps `--check-steps` off**, as guidance. ([record](records/load-steps.md))
+The solver assumes that the strain changes along a straight line between two images. With too few images, this assumption causes an error. We looked for a simple rule, for example a largest allowed strain increment. No such rule worked, because the error also depends on the virtual fields and on the material model.
+
+The method which works is a repetition: leave out every second load step, identify again, and compare the two results. If they differ clearly, there may be too few steps. The method found all inaccurate cases in our simulated tests, with few false alarms. It is not valid for incremental SBVFs.
+
+On the real tests, however, almost every fit gives an alarm. Noise and a wrong material model also change the result when steps are left out, so an alarm does not prove that steps are missing. The user therefore keeps this check switched off by default. `--check-steps` switches it on, and its result is only guidance. ([record](agents/records/load-steps.md))
 
 ## Decisions by the user
 
-Those above, and:
+Some decisions are explained above. The others are:
 
-- **Trust first**: the demonstrator (issue 29) before identifiability (26). The user deferred 26 and wants to start it differently: do not start it.
-- **Total fields** are preferred to incremental ones.
-- **Never adjust a measured calibration.** Report the error, or call the data unusable.
-- **No limits on parameters or flow curves from noisy data**; report sizes and scatter.
-- **Few and small software tests** in the core, and no scheduled runs. Data for unit tests stay tiny, full datasets stay local (33, 34).
-- **Deep-notched specimens** for now. Tests at several angles are made synthetically (28). DN-30 is material angle 60 in the code, DN-60 is 30.
-- **No work** on the VFM module of pyvale, nor in the `speckle` repository.
-- **GPU (9) is postponed**; kernels which adapt to the field (30) wait for 27; the open data of NUMISHEET (49) are parked.
-- **The platform is private for now**; issue 24 has the checklist for a release.
+- **Trust comes first.** The demonstrator came before the question which tests determine which parameters (issue 26). The user wants to start that question in a different way, so agents do not start it.
+- **SBVFs based on total sensitivity** are preferred to incremental SBVFs.
+- **A measured calibration is never adjusted.** We report its error, or we do not use the data.
+- **Results from noisy data have no limits.** We report the size of the error and the scatter.
+- **Software tests stay few and small.** Full datasets stay on the local computer.
+- **Specimens have deep notches for now.** Tests at several angles are simulated. The real specimen DN-30 has the material angle 60 in the code, and DN-60 has 30.
+- **We do not change** the VFM module of pyvale or the `speckle` repository of the user.
+- **Postponed**: a version for graphics processors (issue 9), smoothing which adapts to the strain (issue 30), and the open data of the NUMISHEET benchmark (issue 49).
+- **The project is private for now.** Issue 24 has a list of what is needed before publication.
 
 ## Still open
 
-- **Strain at free edges**, the largest error: how to choose the fit (27, 57, 60). A rule which sees the strain gradient is missing.
-- **Narrow slots**: the window of the local fit takes points from the other side (61).
-- **Bending near the outline**: order 3 or 4, not established.
-- **Incremental fields** depend on `--modes` in a way that is found only by trying.
-- **Noise bias** is explained for von Mises and only observed for Hill48.
-- **Virtual images near edges** have only 68 to 81% of the real noise.
-- **The clean MatchID images** lose 24 MPa in H with the uniform field, unexplained.
-- **NaN after step 0** is treated in three ways: the fast path drops the point, scalar Hill48 and Yld2000-2D stop there, scalar von Mises checks step 0 only.
-- **Not known from the user**: whether they remember the 2017 stress update losing plastic strain.
+- **Strain near edges** is the largest error. The user accepts the present accuracy for now, see [the page on this problem](open-problems/strain-near-edges.md).
+- **Bending near the edges**: we do not know whether a polynomial of order 3 or 4 is closer to the truth.
+- **Incremental SBVFs** depend on the settings for smoothing in time. The right setting can only be found by trying.
+- **Noise with Hill48**: we observed the shift of the parameters, but we studied its cause only for the von Mises model.
+- **Images from the program MatchID** give an H which is 24 MPa too low with the uniform virtual field. We do not know why.
+- **Missing data after the first load step** are treated differently in different parts of the program. The fast solver leaves the point out, two of the simple versions stop with an error, and the third does not notice the gap.
+- **A question to the user**: did the stress calculation of 2017 lose the plastic strain during false elastic steps?

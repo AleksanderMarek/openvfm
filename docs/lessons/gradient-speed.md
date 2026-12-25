@@ -11,4 +11,4 @@
 
 **Not tried**: handing F to the solver in the order of its blocks, or in single precision.
 
-**Records**: [faster F and areas](../records/raw-displacements.md#faster-f-and-areas), [free edges](../records/free-edges.md#time), [bending](../records/bending.md#time), [Ryzen](../records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24)
+**Records**: [faster F and areas](../agents/records/raw-displacements.md#faster-f-and-areas), [free edges](../agents/records/free-edges.md#time), [bending](../agents/records/bending.md#time), [Ryzen](../agents/records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24)

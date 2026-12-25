@@ -14,7 +14,7 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - `render.py`, `look.py`, `camera.py`, `dic.py`: the parts, to use from Python.
 - Tests: `uv run --project scripts/dic --with pytest pytest scripts/dic`, 20 s.
 
-`docs/records/displacements-from-images.md` and `docs/records/riley-images.md` have the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
+`docs/agents/records/displacements-from-images.md` and `docs/agents/records/riley-images.md` have the comparisons with MatchID and the FE models. pyvale brings about 2.7 GB of dependencies.
 
 ## From FE to parameters
 
@@ -101,4 +101,4 @@ uv run --project scripts/dic scripts/dic/known_motions.py --output data/known_mo
 - **Edges**: pyvale correlates the whole square subset, with the background in it; its option for partial subsets and the mask only select points. The nearest points to an edge are off by up to 0.07 pixels, so those with less than 0.6 of their subset on the specimen are left out and the grid is extrapolated there. A background as bright as the specimen (`--background 120`) lowers the errors at straight edges by about a third.
 - **Narrow slots**: `--leave-out 1.25` leaves out the points of the grid farther than 1.25 steps from any which DIC found. Without it they are extrapolated up to 1.5 steps, which at slot ends 5 points wide was wrong by 1 to 3 pixels.
 - **A large picture**: raise `--max-displacement` (100 pixels) above the largest movement. Where the scale is far from 0.02 mm per pixel, give `--target` scale / 0.02 to `stereo_images.py`: it sizes the calibration plate, whose dots pyvale finds only between 500 and 10000 pixels.
-- **Errors**: `known_motions.py` measures them, with the results in `docs/records/stereo-dic.md`. In the plane they are no larger than those of 2D DIC, and motion out of plane adds none. W scatters about 6 times as much as U and V.
+- **Errors**: `known_motions.py` measures them, with the results in `docs/agents/records/stereo-dic.md`. In the plane they are no larger than those of 2D DIC, and motion out of plane adds none. W scatters about 6 times as much as U and V.

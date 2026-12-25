@@ -23,16 +23,17 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 
 ## What we tried
 
-- **A quadratic fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the plane fit with SBVFs: 1.81% against 1.78%. The difference is smaller than the scatter between noise patterns. ([record](../records/free-edges.md))
-- **A smaller window** halved the error on the demonstrator, and more than doubled it on the specimen with tight notches and noise. ([record](../records/free-edges.md#other-candidates))
-- **A cubic fit in a wide window** amplified the noise too much at tight notches. ([record](../records/free-edges.md#other-candidates))
+- **A quadratic fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the plane fit with SBVFs: 1.81% against 1.78%. The difference is smaller than the scatter between noise patterns. ([record](../agents/records/free-edges.md))
+- **A smaller window** halved the error on the demonstrator, and more than doubled it on the specimen with tight notches and noise. ([record](../agents/records/free-edges.md#other-candidates))
+- **A cubic fit in a wide window** amplified the noise too much at tight notches. ([record](../agents/records/free-edges.md#other-candidates))
 - **Removing the points next to all free edges** made the flow curve worse than any smoothing method did, because these points carry part of the load. (issue 37)
-- **Removing rows at the two loaded ends** helps the quadratic fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. ([record](../records/edges-by-kind.md))
+- **Removing rows at the two loaded ends** helps the quadratic fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. ([record](../agents/records/edges-by-kind.md))
+- **A finer DIC grid near the edges** gave no gain. (issue 37)
 - **Smoothing in time** helped on the first specimen and made incremental SBVFs much worse on the second. ([lesson](../lessons/smoothing-in-time.md))
 
 ## When we stop
 
-Not set: the user decides. **Proposal**: accept the present accuracy, and choose the fit for each experiment on simulated data of that experiment. Look for a new general method only if a planned experiment needs a smaller error than this gives.
+The user set this limit on 2026-12-25: we accept the present accuracy, and choose the fit for each experiment on simulated data of that experiment. Other general methods may exist. [Issue 62](https://github.com/AleksanderMarek/vfm_rust/issues/62) collects them for the future, and work on them starts only with the agreement of the user.
 
 ## Issues
 
@@ -43,4 +44,5 @@ Not set: the user decides. **Proposal**: accept the present accuracy, and choose
 | [#61](https://github.com/AleksanderMarek/vfm_rust/issues/61) | Repair of the fit across narrow slots | open |
 | [#27](https://github.com/AleksanderMarek/vfm_rust/issues/27) | How to choose smoothing before a test is analysed | open |
 | [#30](https://github.com/AleksanderMarek/vfm_rust/issues/30) | A window which adapts to the strain | open, parked until #27 |
+| [#62](https://github.com/AleksanderMarek/vfm_rust/issues/62) | Methods which were not tried yet | open, for the future |
 | [#37](https://github.com/AleksanderMarek/vfm_rust/issues/37) | The comparison of fits near edges | closed |

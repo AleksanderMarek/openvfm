@@ -330,7 +330,7 @@ const fn ludwik(y0: f64, k: f64, n: f64) -> LudwikParams {
     LudwikParams { y0, k, n }
 }
 
-/// The numbers are in `docs/records/ludwik-hardening.md`; `scripts/fe/README.md` says how to make the data.
+/// The numbers are in `docs/agents/records/ludwik-hardening.md`; `scripts/fe/README.md` says how to make the data.
 pub fn calculix_data_give_the_flow_curve_which_made_them() {
     let dataset = Dataset::find_ludwik("fe_ludwik_exact").unwrap();
     let truth = ludwik(174.0, 504.0, 0.51);
@@ -392,7 +392,7 @@ pub fn calculix_data_give_the_flow_curve_which_made_them() {
     }
 }
 
-/// `docs/records/displacements-from-images.md` tabulates the results. The folders are made by
+/// `docs/agents/records/displacements-from-images.md` tabulates the results. The folders are made by
 /// `scripts/dic/correlate.py`.
 fn assert_displacements_give(name: &str, y0: f64, h: f64) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -433,7 +433,7 @@ pub fn displacements_of_noisy_images() {
     assert_displacements_give("image_noise1pc", 211.36, 1515.9);
 }
 
-/// `docs/records/smoothing-and-local-fits.md` tabulates the results.
+/// `docs/agents/records/smoothing-and-local-fits.md` tabulates the results.
 fn assert_local_fits_give(name: &str, y0: f64, h: f64) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("data")

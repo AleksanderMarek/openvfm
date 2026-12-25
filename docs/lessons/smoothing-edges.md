@@ -13,4 +13,4 @@
 - Cubic fits follow F more closely, but give no better parameters at equal noise.
 - Smoothing the smoothed field again, and extrapolating the parameters to zero noise and width, were tried and dropped.
 
-**Records**: [bias from smoothing, and local fits](../records/smoothing-and-local-fits.md), [ragged outlines](../records/raw-displacements.md#ragged-outlines-the-image-datasets-without-a-trim), [both specimens](../records/smoothing-and-local-fits.md#new-defaults)
+**Records**: [bias from smoothing, and local fits](../agents/records/smoothing-and-local-fits.md), [ragged outlines](../agents/records/raw-displacements.md#ragged-outlines-the-image-datasets-without-a-trim), [both specimens](../agents/records/smoothing-and-local-fits.md#new-defaults)

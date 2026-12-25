@@ -1,6 +1,6 @@
 # Bending removed
 
-2026-12-24, issue 42. F of the measured face becomes F of the middle of the sheet by the second derivatives of one polynomial for W in each image (`src/strain/bending.rs`, "Bending" in [`conventions.md`](../conventions.md#bending)). Strain is that at the surface, in 1e-6. Six real DC04 tests with W from the raw images (`scripts/dic/dc04_stereo.py`, subset 25, step 16), calibrations used as measured: **epipolar error 4.8 pixels for DN-30-2 and 4.7 for DN-60-2**, 0.49 to 0.80 for the other four.
+2026-12-24, issue 42. F of the measured face becomes F of the middle of the sheet by the second derivatives of one polynomial for W in each image (`src/strain/bending.rs`, "Bending" in [`conventions.md`](../../conventions.md#bending)). Strain is that at the surface, in 1e-6. Six real DC04 tests with W from the raw images (`scripts/dic/dc04_stereo.py`, subset 25, step 16), calibrations used as measured: **epipolar error 4.8 pixels for DN-30-2 and 4.7 for DN-60-2**, 0.49 to 0.80 for the other four.
 
 **The default is order 3** ([below](#order-3-by-default-2026-12-24)). The fits of the real tests were made with order 4, the default until then.
 
@@ -78,7 +78,7 @@ DN-60 by order and route, lowest minimum:
 | raw, order 2 | 0.45, 0.31, -7.11 | 2 / 8 | 0.34, -0.01, -2.70 | 1 / 8 |
 | raw, order 4 | 0.90, 1.09, 1.78 | 8 / 8 | 0.41, 0.35, -10.08 | 2 / 8 |
 
-From raw displacements DN-60-1 does not recover with order 3 either, [found later](../../studies/dc04/log.md#order-of-the-bending-polynomial-on-the-real-tests).
+From raw displacements DN-60-1 does not recover with order 3 either, [found later](../../../studies/dc04/log.md#order-of-the-bending-polynomial-on-the-real-tests).
 
 ## Fixed fields: a fairer comparison of the fit
 

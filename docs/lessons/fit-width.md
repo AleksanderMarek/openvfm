@@ -19,4 +19,4 @@
 
 **Not known**: a rule which sees the strain gradient.
 
-**Records**: [width and order](../records/smoothing-and-local-fits.md#width-and-order), [second specimen](../records/calculix-second-specimen.md#does-the-linear-fit-with-its-width-rule-carry-over), [images of it](../records/riley-images.md#second-specimen-from-calculix), [other candidates](../records/free-edges.md#other-candidates)
+**Records**: [width and order](../agents/records/smoothing-and-local-fits.md#width-and-order), [second specimen](../agents/records/calculix-second-specimen.md#does-the-linear-fit-with-its-width-rule-carry-over), [images of it](../agents/records/riley-images.md#second-specimen-from-calculix), [other candidates](../agents/records/free-edges.md#other-candidates)

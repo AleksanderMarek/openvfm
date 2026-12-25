@@ -1,6 +1,6 @@
 # Lessons
 
-What we learned about the solver and its tools, one line for each lesson. Each document starts with the lesson, says when it holds, and links to the full record in [`docs/records`](../records/README.md). How the project got here: [`history.md`](../history.md). How to use this on measured data: [`data-preparation.md`](../data-preparation.md). Findings about one material or paper: [`studies`](../../studies/README.md).
+What we learned about the solver and its tools, one line for each lesson. Each document starts with the lesson, says when it holds, and links to the full record in [`docs/agents/records`](../agents/records/README.md). How the project got here: [`history.md`](../history.md). How to use this on measured data: [`data-preparation.md`](../data-preparation.md). Findings about one material or paper: [`studies`](../../studies/README.md).
 
 ## The whole chain
 
@@ -49,4 +49,4 @@ The present times are in [`speed.md`](../speed.md).
 
 ## Adding to it
 
-A new measurement goes to [`docs/records`](../records/README.md), with its command, date and limits. Its lesson goes here: change the document of the topic, or add one with a line in this list. Keep a lesson below about 500 words and state the present conclusion only.
+A new measurement goes to [`docs/agents/records`](../agents/records/README.md), with its command, date and limits. Its lesson goes here: change the document of the topic, or add one with a line in this list. Keep a lesson below about 500 words and state the present conclusion only.

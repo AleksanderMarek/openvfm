@@ -1,6 +1,6 @@
 # Each kind of edge for what it is
 
-2026-12-24, issue 37, synthetic part. `edge_kinds` tells edges apart from the pattern of measured points alone, `--method by-edge` uses quadratics at notches and holes and planes at straight sides and loaded ends, `--ends N` removes N rows at each loaded end after the fit. The real tests are in [`studies/dc04/log.md`](../../studies/dc04/log.md).
+2026-12-24, issue 37, synthetic part. `edge_kinds` tells edges apart from the pattern of measured points alone, `--method by-edge` uses quadratics at notches and holes and planes at straight sides and loaded ends, `--ends N` removes N rows at each loaded end after the fit. The real tests are in [`studies/dc04/log.md`](../../../studies/dc04/log.md).
 
 ## Protocol and outcome
 
@@ -39,7 +39,7 @@ Looked at after the decision, no part of it. Exact; worst seed; raised, then Hil
 | Default, exact F within 8 points of free edges | 1.21/0.65; 6.19/0.86; 6.18/0.85 | |
 
 - Exact F returns 0.47 / 0.22% here, and 0.16% and 0.002 for both pulls, so the specimen itself is sound. Incremental fields do not converge in several sets with every method.
-- **With total fields, `quadratic --ends 8` and `by-edge --ends 8` are no worse than the default in any judged case of the four specimens.** `quadratic --ends 8` is the better of the two in most. As this was seen afterwards, it was a proposal for the real tests, not a result of the protocol. **The real tests [do not support it](../../studies/dc04/log.md#edges-on-the-real-tests).**
+- **With total fields, `quadratic --ends 8` and `by-edge --ends 8` are no worse than the default in any judged case of the four specimens.** `quadratic --ends 8` is the better of the two in most. As this was seen afterwards, it was a proposal for the real tests, not a result of the protocol. **The real tests [do not support it](../../../studies/dc04/log.md#edges-on-the-real-tests).**
 - The mean of worst cases rewarded the two pulls which fail with every method. A rule for total fields alone, or without them, would have chosen otherwise; it was not changed.
 
 ## The misses at 0 and 90 degrees: the four corners

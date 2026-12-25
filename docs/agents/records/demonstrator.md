@@ -1,6 +1,6 @@
 # The demonstrator: runs and times
 
-One virtual test from FE to the flow curve, made by one command. **The present results are in [`demonstrator.md`](../demonstrator.md)**, whose numbers come from the run itself. This is how they came about.
+One virtual test from FE to the flow curve, made by one command. **The present results are in [`demonstrator.md`](../../demonstrator.md)**, whose numbers come from the run itself. This is how they came about.
 
 ## The demonstrator, 2026-12-23
 

@@ -1,6 +1,6 @@
 # Voce hardening in the fast path
 
-2026-12-24, issue 43, Rust 1.100.1, i5-1135G7. `Y = Yinf - (Yinf - Y0) exp(-C p)` as `VoceParams`, for von Mises, Hill48 and Yld2000-2D, and as `--hardening voce`. What is allowed, units, starts and bounds are in [`conventions.md`](../conventions.md#parameters).
+2026-12-24, issue 43, Rust 1.100.1, i5-1135G7. `Y = Yinf - (Yinf - Y0) exp(-C p)` as `VoceParams`, for von Mises, Hill48 and Yld2000-2D, and as `--hardening voce`. What is allowed, units, starts and bounds are in [`conventions.md`](../../conventions.md#parameters).
 
 - **Fastest of the curved laws**, but slower than linear hardening.
 - **Only for data with curvature.** On `full_data`, made with linear hardening, Yinf goes to its bound.

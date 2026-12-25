@@ -1,6 +1,6 @@
 # Log: the measured DC04 tests
 
-Moved here on 2026-12-24 from a common log, text unchanged. "Above" and "below" may mean a section now in [`docs/records`](../../docs/records/README.md), since condensed, or in another study.
+Moved here on 2026-12-24 from a common log, text unchanged. "Above" and "below" may mean a section now in [`docs/agents/records`](../../docs/agents/records/README.md), since condensed, or in another study.
 
 ## Hill48 on ten measured DC04 tests, 2026-12-23
 
@@ -148,6 +148,7 @@ cargo run --release --example dc04 -- fit prepared manual DN-45-1 DN-45-3 DN-45-
 cargo run --release --example dc04 -- fit raw total
 cargo run --release --example dc04 -- fit table7 total DN-45-1 DN-45-3 DN-45-4
 cargo run --release --example dc04 -- report prepared         # also raw, table7: all tables
+```
 
 ## DC04 again: the edge fit, and fixed fields with a known material
 
@@ -258,7 +259,7 @@ cargo run --release --example dc04 -- truth sign     # 2.4 minutes
 
 **The real tests do not support `--method quadratic --ends 8` with total fields as the default.** It fails three of the criteria:
 
-- **Images of the first specimen**: worse than the default on one of three sets, 0.61 against 0.55% ([table](../../docs/records/edges-by-kind.md#images-of-the-first-specimen-with-known-parameters)).
+- **Images of the first specimen**: worse than the default on one of three sets, 0.61 against 0.55% ([table](../../docs/agents/records/edges-by-kind.md#images-of-the-first-specimen-with-known-parameters)).
 - **Sound fits are lost.** As measured, DN-30-2 and DN-45-4 end at false minima once rows are removed (1 and 2 of 8 starts, but with the smallest SSR); with bending removed, so do the DN-60 tests together. Planes lose the same ones, so it is the rows, not the quadratic.
 - **Repeats do not agree better.** DN-45-1 and -3 go from 2.04 to 4.19% apart; with bending removed the mean over 30 and 45 degrees rises from 1.57 to 1.91% in stress and from 0.088 to 0.109 in r.
 - Passed: the force of unseen tests stays within 0.1 points (single angles sound with both).

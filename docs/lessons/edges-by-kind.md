@@ -14,4 +14,4 @@
 
 **Limits**: apart from the DC04 tests, synthetic data, three seeds, one speckle pattern, clean outlines. The kinds are told apart from the pattern of points, and a ragged side counts as a notch.
 
-**Records**: [kinds of edges](../records/edges-by-kind.md), [free edges](../records/free-edges.md)
+**Records**: [kinds of edges](../agents/records/edges-by-kind.md), [free edges](../agents/records/free-edges.md)

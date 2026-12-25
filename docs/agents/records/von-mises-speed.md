@@ -1,6 +1,6 @@
 # Speed of von Mises with linear hardening
 
-i5-1135G7, 4 cores / 8 threads, AVX-512, `data/full_data` (16896 points x 50 steps). Minimum / median in ms of repeated release runs unless stated; loading and packing excluded. The present times of every material are in [`speed.md`](../speed.md).
+i5-1135G7, 4 cores / 8 threads, AVX-512, `data/full_data` (16896 points x 50 steps). Minimum / median in ms of repeated release runs unless stated; loading and packing excluded. The present times of every material are in [`speed.md`](../../speed.md).
 
 | Date | Version | Stress reconstruction | Identification (Y0, H) | Result |
 |---|---|---|---|---|

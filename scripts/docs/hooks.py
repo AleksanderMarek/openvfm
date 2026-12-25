@@ -33,8 +33,8 @@ FIRST = [
     "demonstrator.md",
     "architecture.md",
 ]
-FOLDERS = ["lessons", "records", "literature"]  # in this order, others after them
-TITLES = {"adr": "Decisions"}  # other folders go by their name
+FOLDERS = ["open-problems", "lessons", "literature"]  # in this order, others after them
+TITLES = {"adr": "Decisions", "open-problems": "Open problems"}  # other folders go by their name
 
 
 def _left_out(path):

@@ -1,6 +1,6 @@
 # Log: Tables 2 and 3 of the 2017 paper
 
-Moved here on 2026-12-24 from a common log, text unchanged. "Above" and "below" may mean a section now in [`docs/records`](../../docs/records/README.md), since condensed, or in another study.
+Moved here on 2026-12-24 from a common log, text unchanged. "Above" and "below" may mean a section now in [`docs/agents/records`](../../docs/agents/records/README.md), since condensed, or in another study.
 
 ## Tables 2 and 3 of the 2017 paper, and why the ranking of the fields differs
 

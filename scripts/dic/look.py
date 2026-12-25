@@ -1,7 +1,7 @@
 """What a speckled specimen and its light look like, and the options of the image scripts.
 
 `Look()` is an ideal print: two grey levels, even light. `REALISTIC` matches the static
-images of 2018, see docs/records/realistic-images.md.
+images of 2018, see docs/agents/records/realistic-images.md.
 
 A print is made as follows. A random field with one wavelength gives the speckles, by the
 method of S. Bossuyt which `speckle` uses. Two more fields are added to it, one with large

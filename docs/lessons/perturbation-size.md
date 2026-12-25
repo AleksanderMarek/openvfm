@@ -11,4 +11,4 @@
 
 **Not known**: whether this holds when fields are updated during the fit, on real load histories with finer steps, or for large deformation. The finer steps here were interpolated from 50, on one specimen, `exact_linear`.
 
-**Records**: [size of the perturbation](../records/sensitivity-fields.md#size-of-the-perturbation-dx), [finer load steps](../records/noise-bias.md#finer-load-steps-and-the-size-of-dx)
+**Records**: [size of the perturbation](../agents/records/sensitivity-fields.md#size-of-the-perturbation-dx), [finer load steps](../agents/records/noise-bias.md#finer-load-steps-and-the-size-of-dx)

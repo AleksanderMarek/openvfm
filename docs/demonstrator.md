@@ -70,7 +70,7 @@ The strip drifts by a steady 0.037%, which is the known error of CalculiX in lar
 | Within 1 mm of the outline | 1648 | 144 | 754 | 120 | 100 |
 | All points | 12540 | 87 | 779 | 59 | 50 |
 
-Part of the difference is not an error of the displacements: within an element strain is nearly linear, and it jumps to the next one, so each mesh draws steep strain in its own steps. How this divides, and what it does to a fit, was measured on a specimen with tighter notches: [`fe-convergence.md`](records/fe-convergence.md).
+Part of the difference is not an error of the displacements: within an element strain is nearly linear, and it jumps to the next one, so each mesh draws steep strain in its own steps. How this divides, and what it does to a fit, was measured on a specimen with tighter notches: [`fe-convergence.md`](agents/records/fe-convergence.md).
 
 ![FE strain](demonstrator/fe_strain.png)
 
@@ -276,7 +276,7 @@ Flow curves from smoothed or measured displacements, and their spread between se
 - **Anisotropy, rate, kinematic hardening**: none here. The range of stress states is narrow, see section 1.
 - **3D effects**: FE is plane stress. At a notch in a sheet 1.5 mm thick, stress through the thickness is not zero.
 - **Errors of E, nu, thickness and force**: all are given exactly. Section 6 has one such error, of the force.
-- **Other notches**: the default smoothing suits this specimen, which was chosen for that. With notch radii of 1.5 to 3 mm it makes Y0 3% low (`fe_ludwik` in [`ludwik-hardening.md`](records/ludwik-hardening.md)).
+- **Other notches**: the default smoothing suits this specimen, which was chosen for that. With notch radii of 1.5 to 3 mm it makes Y0 3% low (`fe_ludwik` in [`ludwik-hardening.md`](agents/records/ludwik-hardening.md)).
 - **Independence**: AI agents wrote the scripts for FE and images and the identification, so one misunderstanding could be in all of them. CalculiX and pyvale are independent codes, and the hand calculations of sections 1 and 6 are meant to close part of this gap. An assumption shared by all of them would not show.
 - **More strain**: nothing is known about the flow curve beyond p = 0.10.
 

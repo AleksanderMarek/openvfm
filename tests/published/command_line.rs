@@ -34,7 +34,7 @@ fn fit(args: &[&str]) -> (f64, f64) {
 }
 
 /// Values of `examples/dic_study.rs` and `tests/displacement.rs`, in
-/// `docs/records/displacements-from-images.md`,
+/// `docs/agents/records/displacements-from-images.md`,
 /// with the E and method they were made with.
 fn assert_gives(args: &[&str], y0: f64, h: f64) {
     const OLD_E: [&str; 2] = ["--youngs-modulus", "205000"];
@@ -76,7 +76,7 @@ pub fn noisy_images() {
     assert_gives(&["image_noise1pc"], 211.38, 1512.8);
 }
 
-/// The "New defaults" table of `docs/records/smoothing-and-local-fits.md`.
+/// The "New defaults" table of `docs/agents/records/smoothing-and-local-fits.md`.
 fn assert_defaults_give(name: &str, y0: f64, h: f64) {
     let found = fit(&[name]);
     assert!(

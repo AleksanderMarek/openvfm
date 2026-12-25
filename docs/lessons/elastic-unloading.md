@@ -18,4 +18,4 @@
 
 **Useful either way**: the command line prints the number of elastic steps at the solution. Read it as a measure of noise.
 
-**Records**: [spurious elastic unloading](../records/elastic-unloading.md), [Ludwik](../records/ludwik-hardening.md#accuracy)
+**Records**: [spurious elastic unloading](../agents/records/elastic-unloading.md), [Ludwik](../agents/records/ludwik-hardening.md#accuracy)

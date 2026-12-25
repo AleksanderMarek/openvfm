@@ -1,7 +1,7 @@
 //! How many load steps an identification needs, which ones matter, and what tells that a
 //! test has too few. Load steps are left out of FE tests with many of them. Protocol,
 //! results and the commands which make the data: "How many load steps are enough",
-//! `docs/records/load-steps.md`.
+//! `docs/agents/records/load-steps.md`.
 //!
 //! ```text
 //! cargo run --release --example load_steps -- steps CASE [FIELDS...]

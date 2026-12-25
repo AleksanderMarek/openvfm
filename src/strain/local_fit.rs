@@ -26,8 +26,8 @@
 //! of a Gaussian average, and so do 3 and 4. Order 2 differs from 1 only near edges,
 //! where it follows the curvature but has about twice the noise. Order 3 follows
 //! more curvature everywhere and needs almost twice the width for the same noise.
-//! `docs/records/smoothing-and-local-fits.md` compares them, and
-//! `docs/records/free-edges.md` order 2.
+//! `docs/agents/records/smoothing-and-local-fits.md` compares them, and
+//! `docs/agents/records/free-edges.md` order 2.
 //!
 //! **Width.** Wide enough that noise is small against the yield strain, and no wider.
 //! Noise of the gradient falls as `1 / sigma^2`, so one trial is enough: take the noise
@@ -183,7 +183,7 @@ fn kinds(valid: &Array2<bool>, reach: usize) -> Array2<Option<EdgeKind>> {
 
 /// Factor on the width of [`fitted_fields_at_edges`] at points without a neighbour on one
 /// side. From 1.1 to 1.5 it hardly matters on a specimen with wide notches; with tight
-/// ones and strong noise, 1 doubles the error, see `docs/records/free-edges.md`.
+/// ones and strong noise, 1 doubles the error, see `docs/agents/records/free-edges.md`.
 pub const EDGE_WIDENING: f64 = 1.5;
 
 /// The part of the yield strain which noise of the gradient may reach.

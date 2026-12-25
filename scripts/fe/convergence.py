@@ -8,7 +8,7 @@
 keeps the files of CalculiX in `<folder>/work`. `same-mesh` solves on meshes of these runs
 again, to tell a change of elements or increments from a new mesh. `compare` puts all of
 them on the same points, fits each from its exact F with the solver (`cargo build --release`
-first), and prints the tables of docs/records/fe-convergence.md. It judges nothing: compare
+first), and prints the tables of docs/agents/records/fe-convergence.md. It judges nothing: compare
 an effect with the differences between meshes of the same sizes.
 
 Everything is taken from nodal displacements, so elements with any number of integration

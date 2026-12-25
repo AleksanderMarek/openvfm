@@ -790,7 +790,7 @@ fn image_data() -> Data {
 }
 
 #[test]
-#[ignore = "a study for docs/records/ludwik-hardening.md, prints only"]
+#[ignore = "a study for docs/agents/records/ludwik-hardening.md, prints only"]
 fn study_identifiability() {
     if let Some(data) = calculix() {
         let ludwik = Dataset::find_ludwik("fe_ludwik_exact").unwrap();
@@ -848,7 +848,7 @@ fn kernel_times<M: Parameters>(params: M, data: &Data) -> [Vec<f64>; 4] {
 }
 
 #[test]
-#[ignore = "timings for docs/records/ludwik-hardening.md, prints only; run alone and in release mode"]
+#[ignore = "timings for docs/agents/records/ludwik-hardening.md, prints only; run alone and in release mode"]
 fn study_timings() {
     let data = image_data();
     let hill = HillParams {

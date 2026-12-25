@@ -239,7 +239,7 @@ Every use from code goes through `vfm_rust::fast`. `cargo doc --open` shows exam
 | [`docs/conventions.md`](docs/conventions.md) | conventions and assumptions: units, axes, shear, frames, angles |
 | [`docs/lessons`](docs/lessons/README.md) | what we learned about speed, accuracy, noise and images, one short document for each lesson |
 | [`docs/speed.md`](docs/speed.md) | present speed of the solver |
-| [`docs/records`](docs/records/README.md) | the measurements in full, with the command behind each number |
+| [`docs/agents/records`](docs/agents/records/README.md) | the measurements in full, with the command behind each number |
 | [`docs/data-preparation.md`](docs/data-preparation.md) | how to prepare measured data, and why |
 | [`studies/`](studies/README.md) | questions about one material, specimen or paper, answered with the solver |
 | [`docs/literature`](docs/literature/README.md) | notes on papers |

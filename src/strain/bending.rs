@@ -50,7 +50,7 @@ pub enum Bending {
 }
 
 impl Bending {
-    /// The user's choice, see "Bending" in `docs/records/bending.md`.
+    /// The user's choice, see "Bending" in `docs/agents/records/bending.md`.
     pub const DEFAULT_ORDER: usize = 3;
 }
 

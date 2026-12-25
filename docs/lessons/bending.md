@@ -21,4 +21,4 @@
 
 What this changed for DC04 is in the [studies](../../studies/README.md).
 
-**Records**: [bending removed](../records/bending.md), [order 3 by default](../records/bending.md#order-3-by-default-2026-12-24), [points on the edge](../records/stereo-dic.md#fe-specimen-50-load-steps)
+**Records**: [bending removed](../agents/records/bending.md), [order 3 by default](../agents/records/bending.md#order-3-by-default-2026-12-24), [points on the edge](../agents/records/stereo-dic.md#fe-specimen-50-load-steps)

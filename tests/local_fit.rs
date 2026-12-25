@@ -625,7 +625,7 @@ fn points_without_neighbours_along_an_axis_are_dropped() {
 #[test]
 fn the_suggested_width_follows_the_noise() {
     let yield_strain = 210.0 / 200_500.0;
-    // The example in `docs/records/smoothing-and-local-fits.md`.
+    // The example in `docs/agents/records/smoothing-and-local-fits.md`.
     assert!((suggested_width(2.0, 125e-6, yield_strain) - 2.7).abs() < 0.05);
     // Noise falls as 1 / sigma^2, so another trial gives the same answer.
     let again = suggested_width(3.0, 125e-6 * 4.0 / 9.0, yield_strain);

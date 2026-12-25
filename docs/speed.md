@@ -6,17 +6,17 @@ Present times on the laptop: i5-1135G7, 4 cores, 8 threads, AVX-512. What makes 
 
 | Model | Stress, 1 thread | 4 threads | Work and Jacobian, 1 thread | 4 threads | Update of fields, 1 thread | 4 threads | Record |
 |---|---|---|---|---|---|---|---|
-| Von Mises, linear | 3.22 / 3.45 | 1.26 / 1.33 | 6.99 / 7.21 | 1.98 / 2.33 | 28.2 / 28.4 | 9.51 / 9.82 | [Y](records/yld2000.md#timings) |
-| Von Mises, Swift | 13.7 / 13.8 | 3.85 / 4.21 | 18.5 / 18.7 | 5.45 / 5.74 | 75.4 / 76.4 | 23.0 / 24.6 | [L](records/ludwik-hardening.md#design) |
-| Von Mises, Ludwik | 15.4 / 15.5 | 4.54 / 4.81 | 20.7 / 20.8 | 6.24 / 6.52 | 82.5 / 83.4 | 25.8 / 27.0 | [L](records/ludwik-hardening.md#design) |
-| Hill48, linear | 6.49 / 6.6 | 1.85 / 2.2 | 14.3 / 14.6 | 3.87 / 4.5 | 79.7 / 79.9 | 30.7 / 33.5 | [Y](records/yld2000.md#timings) |
-| Hill48, Swift | 15.6 / 15.6 | 4.85 / 5.01 | 23.6 / 23.8 | 8.97 / 9.27 | 156 / 156 | 61.2 / 62.5 | [H](records/hill48.md#timings) |
-| Hill48, Ludwik | 17.3 / 17.4 | 5.02 / 5.32 | 25.5 / 25.7 | 7.62 / 8.13 | 169 / 170 | 52.7 / 54.9 | [Y](records/yld2000.md#timings) |
-| Yld2000-2D, a = 6, linear | 19.7 / 19.9 | 5.26 / 6.22 | 37.6 / 37.8 | 11.2 / 12 | 267 / 269 | 85.6 / 88.3 | [Y](records/yld2000.md#timings) |
-| Yld2000-2D, a = 6, Ludwik | 26.5 / 26.7 | 8.38 / 10.4 | 46.9 / 47.2 | 13.9 / 15.3 | 367 / 368 | 120 / 123 | [Y](records/yld2000.md#timings) |
-| Yld2000-2D, a = 8, Ludwik | 27.7 / 27.8 | 7.67 / 8.64 | 47.3 / 47.6 | 14.4 / 15 | 374 / 378 | 122 / 123 | [Y](records/yld2000.md#timings) |
+| Von Mises, linear | 3.22 / 3.45 | 1.26 / 1.33 | 6.99 / 7.21 | 1.98 / 2.33 | 28.2 / 28.4 | 9.51 / 9.82 | [Y](agents/records/yld2000.md#timings) |
+| Von Mises, Swift | 13.7 / 13.8 | 3.85 / 4.21 | 18.5 / 18.7 | 5.45 / 5.74 | 75.4 / 76.4 | 23.0 / 24.6 | [L](agents/records/ludwik-hardening.md#design) |
+| Von Mises, Ludwik | 15.4 / 15.5 | 4.54 / 4.81 | 20.7 / 20.8 | 6.24 / 6.52 | 82.5 / 83.4 | 25.8 / 27.0 | [L](agents/records/ludwik-hardening.md#design) |
+| Hill48, linear | 6.49 / 6.6 | 1.85 / 2.2 | 14.3 / 14.6 | 3.87 / 4.5 | 79.7 / 79.9 | 30.7 / 33.5 | [Y](agents/records/yld2000.md#timings) |
+| Hill48, Swift | 15.6 / 15.6 | 4.85 / 5.01 | 23.6 / 23.8 | 8.97 / 9.27 | 156 / 156 | 61.2 / 62.5 | [H](agents/records/hill48.md#timings) |
+| Hill48, Ludwik | 17.3 / 17.4 | 5.02 / 5.32 | 25.5 / 25.7 | 7.62 / 8.13 | 169 / 170 | 52.7 / 54.9 | [Y](agents/records/yld2000.md#timings) |
+| Yld2000-2D, a = 6, linear | 19.7 / 19.9 | 5.26 / 6.22 | 37.6 / 37.8 | 11.2 / 12 | 267 / 269 | 85.6 / 88.3 | [Y](agents/records/yld2000.md#timings) |
+| Yld2000-2D, a = 6, Ludwik | 26.5 / 26.7 | 8.38 / 10.4 | 46.9 / 47.2 | 13.9 / 15.3 | 367 / 368 | 120 / 123 | [Y](agents/records/yld2000.md#timings) |
+| Yld2000-2D, a = 8, Ludwik | 27.7 / 27.8 | 7.67 / 8.64 | 47.3 / 47.6 | 14.4 / 15 | 374 / 378 | 122 / 123 | [Y](agents/records/yld2000.md#timings) |
 
-Voce hardening, measured on 2026-12-24 with Rust 1.100.1 ([record](records/voce-hardening.md#time)); updates of fields were not timed:
+Voce hardening, measured on 2026-12-24 with Rust 1.100.1 ([record](agents/records/voce-hardening.md#time)); updates of fields were not timed:
 
 | Model | Stress, 1 thread | 4 threads | Work and Jacobian, 1 thread | 4 threads |
 |---|---|---|---|---|
@@ -26,10 +26,10 @@ Voce hardening, measured on 2026-12-24 with Rust 1.100.1 ([record](records/voce-
 
 The machine was shared during these runs, so compare rows of different records with care.
 
-- **A whole identification** of `full_data` with von Mises and linear hardening, from (120, 500), on 1 and 8 threads: uniform field 35.0 / 35.5 and 8.60 / 9.07 ms, total fields 166 / 170 and 51.1 / 52.6, incremental fields 348 / 351 and 106 / 109 ([record](records/hill48.md#timings)). Materials with more parameters take longer: see the tables in the records.
-- **From displacements to F**, 50 steps, 4 threads: 9.1 / 9.5 ms with planes of width 2.7 ([record](records/raw-displacements.md#faster-f-and-areas)). Removing bending and `--method quadratic` cost several times as much: [`gradient-speed.md`](lessons/gradient-speed.md).
-- **Since then** the compiler changed to Rust 1.100.1. It is 3.4% slower for total fields on `full_data` with 1 thread and otherwise within the spread ([record](records/von-mises-speed.md#rust-11001-in-place-of-1911)). The table was not measured again.
-- **Another machine**: a Ryzen 9 7950X, on the demonstrator ([record](records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24)).
+- **A whole identification** of `full_data` with von Mises and linear hardening, from (120, 500), on 1 and 8 threads: uniform field 35.0 / 35.5 and 8.60 / 9.07 ms, total fields 166 / 170 and 51.1 / 52.6, incremental fields 348 / 351 and 106 / 109 ([record](agents/records/hill48.md#timings)). Materials with more parameters take longer: see the tables in the records.
+- **From displacements to F**, 50 steps, 4 threads: 9.1 / 9.5 ms with planes of width 2.7 ([record](agents/records/raw-displacements.md#faster-f-and-areas)). Removing bending and `--method quadratic` cost several times as much: [`gradient-speed.md`](lessons/gradient-speed.md).
+- **Since then** the compiler changed to Rust 1.100.1. It is 3.4% slower for total fields on `full_data` with 1 thread and otherwise within the spread ([record](agents/records/von-mises-speed.md#rust-11001-in-place-of-1911)). The table was not measured again.
+- **Another machine**: a Ryzen 9 7950X, on the demonstrator ([record](agents/records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24)).
 
 ```sh
 cargo run --release --example yld2000 -- bench                                  # Y
@@ -38,4 +38,4 @@ cargo test --release --test ludwik study_timings -- --ignored --nocapture       
 cargo run --release -- full_data --fields total --threads 8 --repeats 20        # a whole identification
 ```
 
-Report new times as the minimum and median of repeated release runs, with file loading separate. Put them into [`docs/records`](records/README.md), and here if they replace a value.
+Report new times as the minimum and median of repeated release runs, with file loading separate. Put them into [`docs/agents/records`](agents/records/README.md), and here if they replace a value.

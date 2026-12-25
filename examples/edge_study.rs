@@ -4,10 +4,10 @@
 //! `cargo run --release --example edge_study -- SPECIMEN [--method LIST] [--data DIR]
 //! [--group PULL+PULL...]... [--errors]`
 //!
-//! SPECIMEN is `demonstrator`, `hole` or `hole-ludwik`; `docs/records/free-edges.md` says
+//! SPECIMEN is `demonstrator`, `hole` or `hole-ludwik`; `docs/agents/records/free-edges.md` says
 //! what they are and how they were judged. `third` and the Hill48 specimens `dn`
 //! (deep-notched) and `third-hill`, fitted by pull or groups of pulls, are those of
-//! `docs/records/edges-by-kind.md`. Folders are read from DIR, `data/` by default.
+//! `docs/agents/records/edges-by-kind.md`. Folders are read from DIR, `data/` by default.
 //!
 //! `--method LIST`  separated by commas, each one of
 //!     exact             F of the finite element model

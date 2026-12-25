@@ -17,4 +17,4 @@
 
 **Not tried**: the full condition of a free surface, equilibrium as regularisation, a correction of DIC at cut subsets, virtual fields which weight edges less.
 
-**Records**: [free edges](../records/free-edges.md)
+**Records**: [free edges](../agents/records/free-edges.md)

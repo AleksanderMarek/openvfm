@@ -18,4 +18,4 @@
 
 **Tried and dropped**: number of steps alone, largest strain or plastic increment, increment at first yield, turning of the path, change of stress or force with half the steps. To miss no bad test, each of them had to flag about half of the good ones or more.
 
-**Records**: [how many load steps are enough](../records/load-steps.md), [the real tests](../../studies/dc04/log.md#load-steps-of-the-real-tests), [finer steps and noise](../records/noise-bias.md#finer-load-steps-and-the-size-of-dx)
+**Records**: [how many load steps are enough](../agents/records/load-steps.md), [the real tests](../../studies/dc04/log.md#load-steps-of-the-real-tests), [finer steps and noise](../agents/records/noise-bias.md#finer-load-steps-and-the-size-of-dx)

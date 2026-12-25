@@ -15,7 +15,7 @@
 //! `P = J σ F^-T`, with `J` of each parameter set, and all four components are
 //! projected. `P_ij` belongs to `G_ij = du_i/dX_j`, both with the force direction
 //! first. (MATLAB computes the transpose `J F^-1 σ` and pairs its 12 component with
-//! `du_1/dX_2`, which is not the virtual work; see `docs/records/sensitivity-fields.md`.)
+//! `du_1/dX_2`, which is not the virtual work; see `docs/agents/records/sensitivity-fields.md`.)
 //!
 //! # What is held constant
 //! The residual of field `i` at step `t` is `alpha_i (IVW_i(t) - F(t) u_i(t))`. The

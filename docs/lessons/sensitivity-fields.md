@@ -18,4 +18,4 @@
 - Total fields are not better in every case. For Ludwik with force noise they help on one specimen (K scatters by 4.8 against 7.4%) and not on `full_data` (1.5 against 1.6%).
 - The scale of the residuals decides whether incremental fields beat the uniform one: see the study [`paper_2017`](../../studies/paper_2017/log.md).
 
-**Records**: [sensitivity-based fields](../records/sensitivity-fields.md), [noise](../records/noise-bias.md), [realistic images](../records/realistic-images.md#the-demonstrator-with-realistic-images), [new defaults](../records/smoothing-and-local-fits.md#new-defaults), [Ludwik](../records/ludwik-hardening.md#how-well-one-test-determines-y0-k-and-n)
+**Records**: [sensitivity-based fields](../agents/records/sensitivity-fields.md), [noise](../agents/records/noise-bias.md), [realistic images](../agents/records/realistic-images.md#the-demonstrator-with-realistic-images), [new defaults](../agents/records/smoothing-and-local-fits.md#new-defaults), [Ludwik](../agents/records/ludwik-hardening.md#how-well-one-test-determines-y0-k-and-n)

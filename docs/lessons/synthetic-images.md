@@ -18,4 +18,4 @@
 - The clean MatchID images lose 24 MPa of H which pyvale does not lose on images by Riley. Pattern, contrast or the way MatchID deforms images are possible causes. They were not separated.
 - "Realistic" was matched to two cameras and one specimen of 2018. A second specimen has the same distribution of grey levels, but is less sharp.
 
-**Records**: [images by Riley](../records/riley-images.md), [realistic images](../records/realistic-images.md), [displacements from the images](../records/displacements-from-images.md)
+**Records**: [images by Riley](../agents/records/riley-images.md), [realistic images](../agents/records/realistic-images.md), [displacements from the images](../agents/records/displacements-from-images.md)

@@ -14,4 +14,4 @@
 - One limit set beforehand was missed: scatter of U and V, 0.0033 and 0.0034 against 0.003 pixels. It comes from DIC under stretch.
 - Thinning alone costs 2D DIC little: about -1.1 to -1.3e-4 at 10% stretch.
 
-**Records**: [stereo DIC](../records/stereo-dic.md)
+**Records**: [stereo DIC](../agents/records/stereo-dic.md)

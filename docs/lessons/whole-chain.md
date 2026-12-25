@@ -20,4 +20,4 @@
 
 **Time**: about 16 minutes on the laptop. In the first run DIC took the most, 4.3 of 9.7. The whole chain takes 2.7 minutes on a Ryzen 9 7950X with 16 threads.
 
-**Records**: [demonstrator](../records/demonstrator.md), [with realistic images](../records/realistic-images.md#the-demonstrator-with-realistic-images). The document: [`demonstrator.md`](../demonstrator.md)
+**Records**: [demonstrator](../agents/records/demonstrator.md), [with realistic images](../agents/records/realistic-images.md#the-demonstrator-with-realistic-images). The document: [`demonstrator.md`](../demonstrator.md)

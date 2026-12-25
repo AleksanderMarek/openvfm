@@ -12,4 +12,4 @@
 
 **Limits**: the errors above are for noise on the force, to first order. Strain noise also biases the parameters, see [noise](noise-bias.md).
 
-**Records**: [Ludwik hardening](../records/ludwik-hardening.md)
+**Records**: [Ludwik hardening](../agents/records/ludwik-hardening.md)
