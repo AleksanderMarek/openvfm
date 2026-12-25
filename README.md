@@ -4,6 +4,13 @@ This program finds the parameters of a material model from full-field measuremen
 
 The project has two aims. The first is a fast and accurate solver for the VFM. The second is an experiment: we want to know how far coding agents can take such a program under the guidance of an expert.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/readme-dark.webp">
+  <img alt="A cross-shaped sheet specimen with four holes floats at the top, coloured by its strain. Threads fall from its points to dots on a smooth, rounded solid below, the fitted yield surface. A larger transparent bubble around it is the first guess. The text says: 10 parameters in under a second." src="docs/figures/readme-light.webp" width="100%">
+</picture>
+
+*From the strain field of a simulated test without noise (top), the program finds the yield surface of the material (bottom), where each dot is the stress at one point of the specimen and the bubble is the first guess. This fit of 10 parameters took about 0.6 s.*
+
 ## What the virtual fields method does
 
 Standard material tests use specimens with a simple stress distribution, for example in tension or bending. The stress at any point can then be calculated directly from the measured force. Each test, however, shows the material in only a few stress states.

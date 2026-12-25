@@ -1,0 +1,15 @@
+[project]
+name = "vfm-readme-figure"
+version = "0.1.0"
+description = "The picture at the top of README.md: a strain field and the yield surface fitted to it"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "pillow",
+    "scipy",
+    "vfm-rust",
+]
+
+[tool.uv.sources]
+vfm-rust = { path = "../../python" }
