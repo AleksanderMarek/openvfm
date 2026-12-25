@@ -125,6 +125,10 @@ Issues and specs live as GitHub issues in `AleksanderMarek/vfm_rust`. See `docs/
 
 The five default roles, with label names unchanged. See `docs/agents/triage-labels.md`.
 
+### Documentation
+
+Text which people read (README files, `docs/`, `studies/`, reports, diagrams) follows the skill `technical-docs` in `.claude/skills`. Read it before you write or change such text. Notes by agents for agents go to `docs/agents/`. Before work on a problem which has a page in `docs/open-problems/`, read the page: a new attempt needs a new idea and the user's agreement.
+
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.

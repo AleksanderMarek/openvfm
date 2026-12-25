@@ -31,27 +31,17 @@ The 2020 reports used 205000 for the image dataset. The DIC data could not tell 
 
 ## 3. From displacements to strain
 
-This is the longest part of the story, and it is not finished.
+DIC measures displacements, but the solver needs strain, which is the gradient of the displacements. Measured displacements contain noise, and a gradient amplifies noise. The displacements must therefore be smoothed. The choice of the smoothing method turned out to be the most difficult part of the project.
 
-1. **Gaussian smoothing, as in MATLAB, loses 100 MPa of H without any noise.** Nearly all of it arises where an edge cuts the window. Fitting planes instead of averaging repairs most of that. ([record](records/smoothing-and-local-fits.md))
-2. **Planes became the default**, sigma 2.65 points, all modes in time, chosen on one specimen.
-3. **A second specimen with tight notches** showed the limit: Y0 is 3% low even with exact displacements. The rule for the width looks at noise only and cannot see this. ([record](records/calculix-second-specimen.md))
-4. **Filtering in time** helped on the first specimen and broke incremental fields on the second (H +37%). It is off by default.
-5. **Quadratics near edges** cut the error on exact displacements from 1.62 / 0.74 to 0.20 / 0.22% on the demonstrator. They missed the rule set beforehand with noise at tight notches, for total fields, by 0.03 points and by 0.17 with raised noise. There the errors of the plane and of noise partly cancel. ([record](records/free-edges.md))
-6. **Telling edges apart** found the culprit for anisotropic materials: the four corners where a notch meets a loaded end, 2% of the points. With quadratics, removing rows at the ends cures it on exact displacements. No candidate met the rule, and the real tests did not support it. ([record](records/edges-by-kind.md))
+We started with the method of the original MATLAB code, a Gaussian average. It gave a hardening modulus H of about 1500 MPa, although the true value was 1600 MPa and the displacements had no noise. The error came from the edges of the specimen. Near an edge, the averaging window contains points on one side only, and the average then underestimates the gradient.
 
-**Where it stands**: the default is the plane. The user decided for quadratics near edges on 2026-12-24 (issue 57). The full comparison then came out less favourable (`image_clean`, incremental fields: H from 1599 to 1451; first specimen with new noise, total fields: 0.15 to 0.85%), so **it is paused and waits for the user**. The user's principle holds in either case: the fit for an experiment is chosen on simulated data of that experiment.
+We replaced the average with a plane fit of displacements: around each point, we fit a plane to the displacements of its neighbours, and the slope of the plane gives the gradient. A plane fit remains correct near an edge as long as the strain is nearly uniform there. H came within about 10 MPa of the true value, and the plane fit became the default. ([record](records/smoothing-and-local-fits.md))
 
-**Do not try again without a new idea**:
+A second specimen then showed the limit of the plane fit. This specimen has tight notches, and the strain changes quickly near them. A plane cannot follow such a change. The identified yield stress was 3% too low, even without noise. ([record](records/calculix-second-specimen.md))
 
-| Tried | Why not |
-|---|---|
-| Removing the two outer rings of points | Flow curve 3.6 to 4.4% off on the demonstrator, worse than any smoothing (issue 37) |
-| Averaging neighbouring load steps | Incremental H 1894 instead of 1612 |
-| Cubic fits with a wide window | H 1669 ± 104 at tight notches (uniform) |
-| Planes of width 2 | With noise and the uniform field, half the worst error on the demonstrator and more than twice it at tight notches |
-| Orders 5 and 6 for bending | More noise and larger values at edges for little residual |
-| A DIC step of 4 pixels at edges | No gain |
+We tried several improvements, and the most promising was a quadratic fit near edges. It is much more accurate without noise, but it was not better in every test with noise. The plane fit is therefore still the default. The user will decide whether this changes ([issue 57](https://github.com/AleksanderMarek/vfm_rust/issues/57)).
+
+This problem is not solved. The page [Strain near edges](open-problems/strain-near-edges.md) describes what we understand and what we tried.
 
 ## 4. Noise
 
