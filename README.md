@@ -1,287 +1,100 @@
 # VFM in Rust
 
-A fast solver for the Virtual Fields Method (VFM). It identifies the parameters of plane-stress plasticity models from full-field strain, measured by digital image correlation (DIC), and the force.
+This program finds the parameters of a material model from full-field measurements of a mechanical test. It uses the virtual fields method (VFM), and one identification takes milliseconds.
 
-The project asks how fast coding agents can make stress reconstruction and identification without losing accuracy. A fit that took minutes in the MATLAB original now takes milliseconds.
+The project has two aims. The first is a fast and accurate solver for the VFM. The second is an experiment: we want to know how far coding agents can take such a program under the guidance of an expert.
 
-## Speed
+## What the virtual fields method does
 
-Von Mises with linear hardening, large deformation, 16,896 points x 50 load steps (`full_data`):
+Standard material tests use specimens with a simple stress distribution, for example in tension or bending. The stress at any point can then be calculated directly from the measured force. Each test, however, shows the material in only a few stress states.
 
-| Virtual fields | MATLAB, 2020 | Here, 8 threads | Ratio |
-|---|---|---|---|
-| Uniform | 4 min 09 s | 9 ms | about 27,000 |
-| Sensitivity-based, total | 3 min 28 s | 51 ms | about 4,000 |
-| Sensitivity-based, incremental | 6 min 07 s | 107 ms | about 3,400 |
+Full-field measurements such as digital image correlation (DIC) allow specimens with more complex shapes. One test then contains many different stress states. However, the stress can no longer be calculated from the force alone, so we need an inverse method to find the material parameters.
 
-These are the fastest of repeated runs on a laptop processor (i5-1135G7, 4 cores), without reading files (about 80 ms) and preparing the data (about 11 ms); sensitivity-based fields need another 7 to 8 ms for the virtual mesh. MATLAB ran on another computer and from other starting points, so the ratios are approximate.
+The VFM is such a method, and it can be used with any material model. It calculates the stress from the measured strain with trial values of the material parameters. It then checks whether this stress is in equilibrium with the measured force. For this check, it uses the principle of virtual work. For a slow test and small strain, the principle is:
 
-Yld2000-2D at the size of the 2019 paper (20,024 points x 27 steps, one 45 degree test, exact data):
+```math
+\int_V \boldsymbol{\sigma} : \boldsymbol{\varepsilon}^* \, dV = \int_S \mathbf{T} \cdot \mathbf{u}^* \, dS
+```
 
-| | MATLAB with compiled C, 2019 | Here, 8 threads |
-|---|---|---|
-| One stress reconstruction | about 10 min | 2.9 ms |
-| Identification, incremental fields, Levenberg-Marquardt | 26 h | 0.4 and 1.2 s, from two starts |
+The left side is the internal virtual work, which contains the calculated stress **σ**. The right side is the external virtual work, which contains the measured load **T** on the surface of the specimen. The virtual displacement **u**\* and its strain **ε**\* are not measured. We choose them, and each choice gives another equation.
 
-The strain field here is another one of the same size, so this too is approximate.
+With the correct parameters, both sides are equal for every virtual field and at every load step. Measured data contain errors, so the VFM looks for the parameters **p** with the smallest total difference:
 
-Most of the gain comes from the solver, not the language: a return mapping which needs fewer and cheaper iterations, exact derivatives from the same pass as the stress, 8 points at a time with AVX-512, and threads. Present times are in [`docs/speed.md`](docs/speed.md), what we learned in [`docs/lessons`](docs/lessons/README.md).
+```math
+\min_{\mathbf{p}} \; \sum_{\text{load steps}} \; \sum_{\text{virtual fields}} \left( W_\text{internal}(\mathbf{p}) - W_\text{external} \right)^2
+```
 
-## Accuracy
+The diagram shows the complete procedure:
 
-The true values are Y0 = 210 MPa and H = 1600 MPa. Errors with the default settings, in %:
+```mermaid
+flowchart TD
+  A["Measure displacements with DIC"] --> B["Calculate strain"]
+  B --> C["Calculate stress with the current parameters"]
+  P["First guess of the parameters"] --> C
+  C --> D{"Is the stress in equilibrium<br/>with the measured force?"}
+  D -- No --> E["Change the parameters"]
+  E --> C
+  D -- Yes --> F["Material parameters found"]
+```
 
-| Dataset | What it holds | Uniform, Y0 / H | Total, Y0 / H |
-|---|---|---|---|
-| `exact_linear` | exact strain from FE | 0.0 / -0.1 | 0.0 / 0.0 |
-| `full_data_displacement` | DIC displacements from synthetic images (MatchID) | -0.3 / -0.7 | -0.4 / +1.1 |
-| `image_noise1pc` | the same images with noise, by pyvale | -0.1 / -0.8 | -0.4 / +1.9 |
-| `fe_hole_notches` | exact FE displacements, hole and tight notches | -3.0 / +4.3 | -2.9 / +5.6 |
+An alternative method is finite element model updating, which repeats a finite element simulation until it agrees with the test. The VFM needs no such simulation, so it is much faster.
 
-The last row shows a known limit: the fit that turns displacements into strain is too wide for tight notches.
+## What this program can do
 
-On a real 45 degree test of DC04 steel, the Hill48 fit agrees with the [published parameters](reference/papers/README.md) within 5.1%. Yld2000-2D is not determined by that test alone: its fit does not converge.
+- It reads displacements from DIC with one or two cameras and calculates the strain. It also accepts strain which was calculated elsewhere.
+- It treats small strain and large deformation.
+- It fits one test, or several tests together.
+- It uses the uniform virtual field, virtual fields of your own, or sensitivity-based virtual fields (SBVFs), which the program calculates.
+- It can be used from the command line and from Python.
 
-## What it does
+The case study of this project is the plasticity of sheet metal, because measured data are available for it. The program therefore contains the yield criteria of von Mises, Hill48 and Yld2000-2D, with four hardening laws. The Young's modulus and the Poisson's ratio are inputs: they are identified separately, from elastic images.
 
-- **Materials**: von Mises, Hill48 and Yld2000-2D (exponent 6 or 8), each with linear, Swift, Ludwik or Voce hardening, from one mechanical test or several together.
-- **Small strain or large deformation**, chosen when the data are prepared.
-- **Virtual fields**: uniform, your own, or sensitivity-based (total or incremental).
-- **From raw DIC displacements** to the deformation gradient, with local fits that are not biased at edges.
-- **E and nu are inputs.** They are identified separately, from elastic images or elastic unloading.
+The [glossary](GLOSSARY.md) explains the terms.
 
-## Prerequisites and setup
+## How accurate and how fast it is
 
-The commands are run from the root of the repository. Only the solver is needed to fit your own data; add the others for what you want to do.
+**Accuracy.** We test the solver on simulated tests, because their true parameters are known. If the solver receives the exact strain, the yield stress and the hardening modulus are correct within 0.1%. With displacements from DIC images, the errors are up to about 2% on a specimen with wide notches. With tight notches they are larger, about 3% for the yield stress and 6% for the hardening modulus. The reason is the calculation of strain near the edges, which is an [open problem](docs/open-problems/strain-near-edges.md).
 
-| For | You need |
-|---|---|
-| the solver | Linux, `git`, a C linker, Rust 1.89 or newer |
-| export of `.mat` files | [uv](https://docs.astral.sh/uv/) |
-| the demonstrator | uv, CalculiX and pyvale, as in the next two rows |
-| new FE data | uv, CalculiX (about 1.3 GB), a few system libraries |
-| speckle images and DIC | uv, about 2.7 GB for [pyvale](https://github.com/Computer-Aided-Validation-Laboratory/pyvale) and what it needs |
+**Speed.** With 16896 points and 50 load steps, an identification takes 9 ms with the uniform virtual field and about 50 ms with SBVFs, on a laptop. The MATLAB program of 2020 needed several minutes for the same data. More times are in [Speed of the solver](docs/speed.md).
 
-### The solver
+## First steps
 
-On Debian or Ubuntu, then Rust from [rustup.rs](https://rustup.rs):
+You need Linux and Rust. [Setup](docs/setup.md) has the details, and lists what the other parts of the project need.
 
 ```sh
-sudo apt install git curl build-essential
 git clone https://github.com/AleksanderMarek/vfm_rust.git
 cd vfm_rust
 cargo build --release
 ```
 
-Rust 1.89 is the oldest which compiles it (the AVX-512 code needs it). No build flags: the processor is checked at run time. With AVX-512 the kernel works on 8 points at a time, with AVX2 and FMA on 4, and otherwise in portable code. Without AVX-512 expect longer times than those above. Only x86-64 Linux has been used.
-
-### Python
-
-uv fetches Python and the packages at the first `uv run`; there is nothing else to install. Versions: 3.12 or newer for `scripts/fe`, 3.12 or 3.13 for `scripts/dic`, 3.13 or newer according to the project file of `scripts/export_data`.
-
-### CalculiX
-
-**CalculiX is only needed to make FE data. One script installs it, without root:**
-
-```sh
-sh scripts/fe/install_ccx.sh
-export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
-```
-
-See [`scripts/fe/README.md`](scripts/fe/README.md) for what it does. The mesher of `scripts/fe` (gmsh) and the image library of `scripts/dic` (OpenCV) also use graphics libraries which a server or minimal install may lack:
-
-```sh
-sudo apt install libgl1 libglu1-mesa libglib2.0-0 libgomp1 libfontconfig1 \
-    libx11-6 libxext6 libxrender1 libxfixes3 libxcursor1 libxft2 libxinerama1
-```
-
-That list comes from what the libraries link to; it has not been tried on a clean machine.
-
-### Data
-
-**No data are in git.** Everything goes in `data/`.
-
-| Dataset | Where it comes from |
-|---|---|
-| `exact_linear`, `full_data`, `full_data_displacement` | the author's `.mat` files, by `uv run scripts/export_data/export_data.py <input.mat> data/<dataset>` |
-| `dn45` (real test) | the author |
-| `image_clean`, `image_noise1pc` | `scripts/dic`, from the author's synthetic images |
-| `fe_hole_notches`, `fe_hole_notches_exact` | made here with CalculiX, [`scripts/fe/README.md`](scripts/fe/README.md) |
-| `fe_ludwik`, `fe_ludwik_exact` | the same specimen with Ludwik hardening, [`scripts/fe/README.md`](scripts/fe/README.md) |
-| `demonstrator` | made here by `scripts/demonstrator/run.py`, see below |
-| `paper_2017_linear` | made here with CalculiX, command in [`studies/paper_2017/log.md`](studies/paper_2017/log.md) |
-
-- [`datasets.toml`](datasets.toml) lists those which have a name on the command line, with their folder, E, nu and true parameters. Add yours there.
-- `cargo run --release -- <dataset>` needs that dataset.
-- `--example view` takes `exact_linear`, `full_data` or `fe_hole_notches_exact`.
-- `bench_fast`, `hill48` and `yld2000` need `full_data`; their `real` parts use `dn45`.
-- `noise_study` and `perturbation_study` need `exact_linear`; `paper_2017` also `paper_2017_linear`.
-- `--help` and `cargo doc` need no data.
-
-`cargo test --release` uses a small specimen made in code; see [Tests](#tests) for the few tests which need datasets.
-
-### A first result without the author's data
-
-**[`docs/demonstrator.md`](docs/demonstrator.md) shows one virtual test from start to end**: FE with a known flow curve, images by two cameras with noise, stereo DIC, strain, and the identified parameters against the truth, with every tolerance that was met or missed. It needs uv and CalculiX, and one command makes it again:
-
-```sh
-sh scripts/fe/install_ccx.sh
-export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
-uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick    # about 3 minutes
-uv run --project scripts/demonstrator scripts/demonstrator/run.py            # about 10 minutes
-```
-
-The quick run writes its own copy of the page to `data/demonstrator_quick/report/demonstrator.md`. The first run also downloads the packages of `scripts/dic`, about 2.7 GB.
-
-### Check the setup
-
-| Command | Expected |
-|---|---|
-| `cargo --version` | 1.89 or newer |
-| `cargo run --release -- --help` | starts with `Identify Y0 and H` |
-| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test published` | all pass; without data, `SKIPPED 37 of 37 checks of published numbers` |
-| `"$CCX" -v` | `This is Version 2.23` |
-| `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
-| `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |
-| `uv run --project scripts/demonstrator --with pytest pytest scripts/demonstrator` | all pass |
-| `cargo run --release -- exact_linear` | Y0 = 209.974, H = 1598.580, with that dataset |
-
-## Use
-
-The commands below expect the datasets in `data/` (see above).
-
-```sh
-cargo run --release -- exact_linear                             # exact FE strain, uniform field
-cargo run --release -- full_data_displacement --fields total    # DIC displacements, sensitivity-based fields
-cargo run --release -- fe_ludwik_exact --hardening ludwik       # Y0, K and n instead of Y0 and H
-cargo run --release -- fe_ludwik_exact --hardening ludwik --check-steps  # are there enough load steps?
-cargo run --release -- --help                                   # all options and datasets
-```
-
-For your own test, give a folder with raw displacements on a grid aligned with the axes: `X.csv` and `Y.csv` in mm, `Ux/<step>.csv` and `Uy/<step>.csv`, and `FGlob.csv` in N. Points outside the specimen are empty or NaN.
+Then identify the parameters of your own test. Put the coordinates, the displacements and the force in one folder, as described in [Use of the command line](docs/usage.md):
 
 ```sh
 cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --poisson-ratio 0.3 --fields total
 ```
 
-To leave these three out, put a `dataset.toml` in the folder. Options on the command line win over it.
+If you have no data, begin with the [demonstrator](docs/demonstrator.md). It simulates a complete test, from the finite element model through the camera images to the material parameters, and compares the result with the truth.
 
-```toml
-thickness = 1.5          # mm
-youngs_modulus = 200000  # MPa
-poisson_ratio = 0.3
-```
+## Documentation
 
-A folder with prepared strain works too (`--help` has the layout), and `--write DIR` stores F, strain, stress and the virtual work of every load step as CSV files.
-
-### Hill48 and Yld2000-2D, from several mechanical tests
-
-Put the folders of the mechanical tests in one folder. What they share goes in a `dataset.toml` beside them, the angle of the rolling direction in each:
-
-```text
-sheet/
-  dataset.toml        youngs_modulus = 200000
-                      poisson_ratio = 0.3
-                      thickness = 1.5
-  pull_30/
-    dataset.toml      material_angle = 60
-    X.csv  Y.csv  Ux/  Uy/  FGlob.csv
-  pull_45/
-    dataset.toml      material_angle = 45
-    ...
-  pull_60/
-    dataset.toml      material_angle = 30
-    ...
-```
-
-```sh
-cargo run --release -- sheet --yield hill48 --hardening ludwik --fields total
-cargo run --release -- sheet --yield yld2000 --hardening ludwik --fields total   # --exponent 8 for a = 8
-cargo run --release -- sheet/pull_45 --yield hill48 --fields total               # one mechanical test
-```
-
-- **`material_angle` runs from the horizontal axis x to the rolling direction**, in degrees, positive towards y. It is 90 minus the angle between the pull and the rolling direction ([conventions](docs/conventions.md#material-angle)). The program prints both, so check them.
-- Every folder with data takes part, prepared strain and displacements alike. Folders without data are skipped and named. To fit only some, or data kept elsewhere, make a folder of links: `ln -s /path/to/pull_30 sheet/pull_30`. If the data must stay untouched, make a real folder with a `dataset.toml` and link the files into it.
-- The fit starts from six points and tells which of them reach the best minimum. Read the yield stress and r-value against angle, not the parameters: different sets can describe the same material.
-- Without `--yield` the same folder is fitted with von Mises.
-
-### More options
-
-With `--hardening ludwik`, judge the flow curve and not K and n alone: one test determines them poorly (see [`docs/lessons/flow-curve.md`](docs/lessons/flow-curve.md)).
-
-`--check-steps` tells whether a test has enough load steps: it fits again with every second step left out and reports how far the flow curve moves (see [`docs/lessons/load-steps.md`](docs/lessons/load-steps.md)).
-
-Full-field maps, as one HTML page in `target/view/`:
-
-```sh
-cargo run --release --example view -- full_data
-```
-
-Every use from code goes through `vfm_rust::fast`. `cargo doc --open` shows examples.
-
-## Where things are
-
-| Path | Contents |
+| If you want to | Read |
 |---|---|
-| [`docs/architecture.md`](docs/architecture.md) | **map of the program: start here to read the code** |
-| [`datasets.toml`](datasets.toml) | the datasets with known material parameters |
-| `src/fast` | the fast solver |
-| `src/constitutive`, `src/reference` | readable reference versions, which the fast ones are tested against |
-| `src/strain` | from displacements to the deformation gradient |
-| `src/vfs` | virtual fields and the virtual mesh |
-| `src/io` | CSV readers, datasets, results for the map viewer |
-| `src/cli` | the command line |
-| [`python`](python/README.md) | the same solver as a Python package, from NumPy arrays |
-| `examples` | benchmarks and studies of noise, smoothing, Hill48 and Yld2000-2D |
-| `scripts` | FE test data (CalculiX), speckle images of FE models and DIC (pyvale), export from `.mat` files |
-| `reference` | the original MATLAB code, its reports, and papers |
-| [`docs/demonstrator.md`](docs/demonstrator.md) | one virtual test from FE to parameters, by `scripts/demonstrator` |
-| [`docs/conventions.md`](docs/conventions.md) | conventions and assumptions: units, axes, shear, frames, angles |
-| [`docs/lessons`](docs/lessons/README.md) | what we learned about speed, accuracy, noise and images, one short document for each lesson |
-| [`docs/speed.md`](docs/speed.md) | present speed of the solver |
-| [`docs/agents/records`](docs/agents/records/README.md) | the measurements in full, with the command behind each number |
-| [`docs/data-preparation.md`](docs/data-preparation.md) | how to prepare measured data, and why |
-| [`studies/`](studies/README.md) | questions about one material, specimen or paper, answered with the solver |
-| [`docs/literature`](docs/literature/README.md) | notes on papers |
-| [`AGENTS.md`](AGENTS.md) | rules for agents, facts about the data, and decisions on the formulation |
+| install the program | [Setup](docs/setup.md) |
+| identify parameters from the command line | [Use of the command line](docs/usage.md) |
+| identify parameters from Python | [Python package](python/README.md) |
+| prepare your own measurements | [Preparing measured data](docs/data-preparation.md) |
+| see a complete example | [Demonstrator](docs/demonstrator.md) |
+| understand how the project got here, and what is not solved | [History](docs/history.md) and [open problems](docs/open-problems/strain-near-edges.md) |
+| know what we learned about accuracy, noise and speed | [Lessons](docs/lessons/README.md) |
+| look up a unit, an axis or a sign | [Conventions](docs/conventions.md) |
+| read or change the code | [Architecture](docs/architecture.md) and [Development](docs/development.md) |
+| see the solver applied to a material or a specimen | [Studies](studies/README.md) |
+| know the literature | [Notes on papers](docs/literature/README.md) |
 
-**To read the documentation in a browser**, with the Python API: `uv run --project python --group docs mkdocs serve` ([details](python/README.md#documentation)).
-
-## Tests
+You can read all pages in a browser, with the reference of the Python package:
 
 ```sh
-cargo test --release
+uv run --project python --group docs mkdocs serve    # then open http://127.0.0.1:8000
 ```
 
-Most tests need no data. They use a small notched specimen made from a formula in `tests/common/mod.rs`, which yields, unloads, shears and turns, and small fixtures from independent Python and Fortran versions in `tests/fixtures`.
-
-`tests/published` holds the checks of published numbers, which need the datasets (see [Data](#data)). Those whose dataset is missing are skipped, with a count and the names of the missing datasets. To make missing data an error instead:
-
-```sh
-VFM_REQUIRE_DATA=1 cargo test --release
-```
-
-
-## CI
-
-GitHub Actions runs these on every push and pull request, one job each ([`ci.yml`](.github/workflows/ci.yml)). Run them from the root before pushing:
-
-```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test --release --no-fail-fast
-cargo +1.89 check --all-targets                      # the oldest Rust which is supported
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
-uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
-uvx ruff@0.17.8 check
-```
-
-CI uses Rust 1.100.1 and no data, so the checks of published numbers are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512. To do the same:
-
-```sh
-VFM_BACKEND=portable cargo test --release            # or avx2, avx512
-```
-
-The tests which run CalculiX, and those of `scripts/dic` and `python`, run only by hand: "CalculiX, DIC and Python tests" under Actions, "Run workflow" ([`manual.yml`](.github/workflows/manual.yml)). CI sets no limits on speed.
-
-Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).
+The folder `docs/agents` and the file `AGENTS.md` are written for coding agents. Planned work is in the [issues](https://github.com/AleksanderMarek/vfm_rust/issues).

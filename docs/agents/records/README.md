@@ -12,6 +12,7 @@ The evidence behind the [lessons](../../lessons/README.md): what was measured, w
 
 ## Speed
 
+- [`readme-tables.md`](readme-tables.md): Times against MATLAB, and errors with the default settings, moved from the README
 - [`von-mises-speed.md`](von-mises-speed.md): Timings of von Mises with linear hardening, all kinds of fields, what made it fast, Rust 1.100.1 against 1.91.1
 - [`python-bindings.md`](python-bindings.md): The package for Python: same parameters as the command line, time added
 

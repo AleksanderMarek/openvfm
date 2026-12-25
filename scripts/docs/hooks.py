@@ -1,7 +1,7 @@
 """MkDocs hooks: which pages the site has, and where their links lead.
 
 Nothing is copied into the repository. `docs/` is the source of the site; the front page is
-`python/README.md`, and the API reference comes from `api.py`. Folders of `docs/` and pages
+`README.md`, and the API reference comes from `api.py`. Folders of `docs/` and pages
 at its top are listed as they are found, so files may move without a change here.
 """
 
@@ -20,13 +20,20 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 GITHUB = "https://github.com/AleksanderMarek/vfm_rust"
 
-# Internal files, relative to docs/.
-LEFT_OUT = ("agents/", "handoff.md", "OPTIMIZATION_DESIGN.md", "perf-log.md")
+# Pages for agents, relative to docs/.
+LEFT_OUT = ("agents/",)
 # Pages of the site which are elsewhere in the repository.
-FROM_OUTSIDE = {"index.md": "python/README.md", "glossary.md": "GLOSSARY.md"}
+FROM_OUTSIDE = {
+    "index.md": "README.md",
+    "python.md": "python/README.md",
+    "glossary.md": "GLOSSARY.md",
+}
 # The navigation starts with these, then other pages at the top of docs/, then folders.
 FIRST = [
-    {"Tutorial": "index.md"},
+    {"Introduction": "index.md"},
+    "setup.md",
+    "usage.md",
+    {"Python package": "python.md"},
     {"Python API": "api.md"},
     {"Glossary": "glossary.md"},
     "conventions.md",
@@ -35,7 +42,8 @@ FIRST = [
     "architecture.md",
 ]
 FOLDERS = ["open-problems", "lessons", "literature"]  # in this order, others after them
-TITLES = {"adr": "Decisions", "open-problems": "Open problems"}  # other folders go by their name
+# Other folders go by their name.
+TITLES = {"adr": "Decisions", "open-problems": "Open problems"}
 
 
 def _left_out(path):
