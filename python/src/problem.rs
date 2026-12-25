@@ -28,6 +28,7 @@ pub enum Formulation {
 
 impl Choice for Formulation {
     const CLASS: &str = "Formulation";
+    const ARGUMENT: &str = "formulation";
     const MEMBERS: &[(&str, Self)] = &[
         ("LARGE_DEFORMATION", Self::Large),
         ("SMALL_STRAIN", Self::Small),
@@ -36,6 +37,7 @@ impl Choice for Formulation {
 
 impl Choice for Unloading {
     const CLASS: &str = "Unloading";
+    const ARGUMENT: &str = "unloading";
     const MEMBERS: &[(&str, Self)] = &[
         ("NONE", Self::Elastic),
         ("HOLD", Self::Hold),
@@ -47,6 +49,7 @@ impl Choice for Unloading {
 /// `None` is the uniform field.
 impl Choice for Option<SensitivityKind> {
     const CLASS: &str = "VirtualFields";
+    const ARGUMENT: &str = "fields";
     const MEMBERS: &[(&str, Self)] = &[
         ("UNIFORM", None),
         ("TOTAL_SBVF", Some(SensitivityKind::Total)),
@@ -461,8 +464,7 @@ impl Problem {
         scale_fraction: Option<f64>,
     ) -> PyResult<()> {
         // A string is a sequence too, so it must not be taken for a list.
-        let named = fields.is_instance(&Option::<SensitivityKind>::class(py)?)?
-            || fields.is_instance_of::<PyString>();
+        let named = fields.is_instance_of::<PyString>();
         let kind = if named {
             fields.extract::<Chosen<Option<SensitivityKind>>>()?.0
         } else {

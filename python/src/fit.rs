@@ -85,6 +85,7 @@ impl Fit {
 
 impl Choice for UpdateRule {
     const CLASS: &str = "UpdateRule";
+    const ARGUMENT: &str = "update";
     const MEMBERS: &[(&str, Self)] = &[
         ("SELECTIVE", Self::SELECTIVE),
         ("EVERY_STEP", Self::EveryIteration),
@@ -92,8 +93,7 @@ impl Choice for UpdateRule {
 }
 
 fn parse_update(update: &Bound<'_, PyAny>) -> PyResult<UpdateRule> {
-    let member = update.is_instance(&UpdateRule::class(update.py())?)?;
-    if member || update.is_instance_of::<PyString>() {
+    if update.is_instance_of::<PyString>() {
         return Ok(update.extract::<Chosen<UpdateRule>>()?.0);
     }
     match update.extract::<(f64, f64)>() {

@@ -1,8 +1,9 @@
 """The API reference of `vfm_rust` as one Markdown page.
 
-Signatures and types come from `python/vfm_rust.pyi`, the docstrings from the compiled
-module (the `///` comments of `python/src`), or from the stub where the module has none.
-A name, or an argument, which only one of the two has is an error.
+Signatures and types come from the stub `__init__.pyi` in `python/package/vfm_rust`, the
+docstrings from the compiled module (the `///` comments of `python/src`), or from the stub
+where the module has none. The enums come from `_enums.py` next to the stub. A name, or an
+argument, which only one of the stub and the module has is an error.
 
 To look at the page alone: uv run --project python python scripts/docs/api.py
 """
@@ -10,10 +11,10 @@ To look at the page alone: uv run --project python python scripts/docs/api.py
 import ast
 import inspect
 import re
-from enum import Enum
 from pathlib import Path
 
-STUB = Path(__file__).resolve().parents[2] / "python" / "vfm_rust.pyi"
+PACKAGE = Path(__file__).resolve().parents[2] / "python" / "package" / "vfm_rust"
+STUB = PACKAGE / "__init__.pyi"
 
 
 def _public(names):
@@ -23,7 +24,7 @@ def _public(names):
 def _same(what, stub, module):
     if stub != module:
         raise ValueError(
-            f"{what}: only in vfm_rust.pyi {sorted(stub - module)}, "
+            f"{what}: only in __init__.pyi {sorted(stub - module)}, "
             f"only in the module {sorted(module - stub)}"
         )
 
@@ -116,23 +117,19 @@ def _member(owner, node, runtime):
 
 
 def _enum(node, runtime):
-    """An enum: its members with their values and docstrings."""
-    values = {
-        n.targets[0].id: ast.unparse(n.value)
-        for n in node.body
-        if isinstance(n, ast.Assign)
-    }
-    _same(node.name, set(values), set(runtime.__members__))
+    """An enum: its members with their values and docstrings, the string below each."""
     members = [
-        f"- **{node.name}.{name}** (`{value}`): " + " ".join(runtime[name].__doc__.split())
-        for name, value in values.items()
+        f"- **{node.name}.{member.targets[0].id}** (`{ast.unparse(member.value)}`): "
+        + " ".join(after.value.value.split())
+        for member, after in zip(node.body, node.body[1:])
+        if isinstance(member, ast.Assign)
     ]
+    _same(node.name, {m.targets[0].id for m in node.body if isinstance(m, ast.Assign)},
+          set(runtime.__members__))
     return [f"## {node.name}", _prose(runtime.__doc__), "\n".join(members)]
 
 
 def _class(node, runtime):
-    if issubclass(runtime, Enum):
-        return _enum(node, runtime)
     out = [f"## {node.name}"]
     members = [n for n in node.body if isinstance(n, ast.FunctionDef)]
     names = []
@@ -158,15 +155,24 @@ def page():
     tree = ast.parse(STUB.read_text(encoding="utf-8"))
     functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    source = ast.parse((PACKAGE / "_enums.py").read_text(encoding="utf-8"))
+    enums = [n for n in source.body if isinstance(n, ast.ClassDef)]
+    imported = {
+        alias.name
+        for n in tree.body
+        if isinstance(n, ast.ImportFrom) and n.module == "_enums"
+        for alias in n.names
+    }
+    _same("enums", imported, {n.name for n in enums})
     _same(
         "vfm_rust",
-        {n.name for n in [*functions, *classes]},
+        {n.name for n in [*functions, *enums, *classes]},
         _public(vfm_rust.__all__),
     )
 
     out = [
         "# Python API",
-        "`import vfm_rust`. Made from `python/vfm_rust.pyi` and the docstrings of the module.",
+        "`import vfm_rust`. Made from the stub and the docstrings of `python/`.",
         _prose(vfm_rust.__doc__),
     ]
     for node in functions:
@@ -178,6 +184,8 @@ def page():
             _signature(f"vfm_rust.{node.name}", texts, ast.unparse(node.returns)),
             _prose(function.__doc__ or ast.get_docstring(node), names),
         ]
+    for node in enums:
+        out += _enum(node, getattr(vfm_rust, node.name))
     for node in classes:
         out += _class(node, getattr(vfm_rust, node.name))
 

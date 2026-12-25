@@ -57,7 +57,7 @@ for smoothing in (1.5, 2.65, 4):
 
 | | |
 |---|---|
-| `deformation(x, y, ux, uy, thickness=...)` | F, areas and noise. `method`, `smoothing`, `window`, `modes`, `bending`, `trim`, `ends` and the defaults are those of the command line |
+| `deformation(x, y, ux, uy, thickness=...)` | F, areas and noise. `method`, `smoothing`, `window`, `modes`, `bending_correction`, `trim`, `ends`; the defaults are those of the command line |
 | `Deformation.problem(force, ...)` | prepares a test; `formulation`, `unloading`, and `material_angle` for anisotropy |
 | `Problem.large_deformation(f, x, y, area, force, ...)`, `Problem.small_strain(strain, ...)` | the same from your own F or strain |
 | `Problem.set_fields(...)` | a `VirtualFields`: the uniform virtual field or sensitivity-based virtual fields (SBVFs); or your own virtual fields |
@@ -70,7 +70,7 @@ for smoothing in (1.5, 2.65, 4):
 
 ## Choices
 
-Where an argument is a choice between fixed names, it takes a member of an enum, for example `vfm.HardeningLaw.LUDWIK`. Your editor lists the members and shows what each one means. A string is a `TypeError`, whose message names the members.
+Where an argument is a choice between fixed names, give a member of an enum, for example `vfm.HardeningLaw.LUDWIK`. Your editor lists the members and shows what each one means. The matching string, here `"ludwik"`, works too. A string which matches no member is a `ValueError`, whose message lists the strings.
 
 | Enum | Argument | Members |
 |---|---|---|
@@ -83,7 +83,17 @@ Where an argument is a choice between fixed names, it takes a member of an enum,
 | `Unloading` | `unloading`, where a test is prepared | `NONE` (default), `HOLD`, `EXTRAPOLATE`, `HOLD_UNTIL_YIELD` |
 | `UpdateRule` | `update` of `identify` | `SELECTIVE` (default), `EVERY_STEP` |
 
-The value of each member is a short word, so `vfm.HardeningLaw("ludwik")` turns a word from a file into the member. The words are those of the command line, with one exception: `--yield yld2000` of the command line is `YieldCriterion.YLD2000_ROLLING`.
+Three arguments of `deformation` take a number or a member of an enum:
+
+| Argument | Number | Enum |
+|---|---|---|
+| `smoothing` | width of the Gaussian weights, in grid points | `Smoothing.NONE`: differences alone |
+| `modes` | how many modes in time to keep | `Modes.ALL` (default), `Modes.AUTOMATIC` |
+| `bending_correction` | order of the polynomial for W, 3 by default | `BendingCorrection.NONE`: keep the bending in |
+
+W is the displacement out of the plane, `uz`. Without `uz` there is no bending to correct, and an order is ignored.
+
+The string of a member is also the word of the command line, with one exception. `--yield yld2000` on the command line is `YieldCriterion.YLD2000_ROLLING`, which is `"yld2000-rolling"` here. The string `"yld2000"` in Python is `YieldCriterion.YLD2000`, with all eight alphas.
 
 - Arrays are `[step, row, column]`, F is `[..., 2, 2]` with `F[..., 0, 1]` = dx/dY, strain and stress are `[..., 3]` with 11, 22, 12 and tensor shear. The rest is in [`docs/conventions.md`](../docs/conventions.md).
 - **Give a start and bounds.** Unlike the command line, there are no default ones.

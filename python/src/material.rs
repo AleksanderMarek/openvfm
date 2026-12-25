@@ -36,6 +36,7 @@ pub enum Hardening {
 
 impl Choice for Criterion {
     const CLASS: &str = "YieldCriterion";
+    const ARGUMENT: &str = "criterion";
     const MEMBERS: &[(&str, Self)] = &[
         ("VON_MISES", Self::VonMises),
         ("HILL48", Self::Hill48),
@@ -46,6 +47,7 @@ impl Choice for Criterion {
 
 impl Choice for Hardening {
     const CLASS: &str = "HardeningLaw";
+    const ARGUMENT: &str = "hardening";
     const MEMBERS: &[(&str, Self)] = &[
         ("LINEAR", Self::Linear),
         ("LUDWIK", Self::Ludwik),

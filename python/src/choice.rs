@@ -1,96 +1,93 @@
-//! Choices between fixed names, which in Python are members of enums.
+//! Choices between fixed names, which in Python are members of the string enums of
+//! `package/vfm_rust/_enums.py`, or their strings.
 //!
-//! The classes are written once, in `vfm_rust.pyi`, where editors read them: the module
-//! runs them from there when it is imported. A [`Choice`] says which value of Rust each
-//! member stands for.
+//! The strings are written there only. A [`Choice`] says which value of Rust each member
+//! stands for, by the name of the member.
 
-use std::ffi::CStr;
-
-use pyo3::exceptions::{PyRuntimeError, PyTypeError};
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
-use pyo3::types::PyDict;
-
-/// Run the enum classes of the stub, and give each member the string below it as its
-/// docstring, which Python itself does not do.
-const RUN_STUB: &CStr = cr#"
-import ast, enum, inspect
-
-enum_classes = {}
-for node in ast.parse(stub).body:
-    if isinstance(node, ast.ClassDef) and [ast.unparse(b) for b in node.bases] == ["Enum"]:
-        space = {"__name__": "vfm_rust", "Enum": enum.Enum}
-        exec(compile(ast.Module([node], []), "vfm_rust.pyi", "exec"), space)
-        enum_classes[node.name] = made = space[node.name]
-        for member, after in zip(node.body, node.body[1:]):
-            if isinstance(member, ast.Assign):
-                made[member.targets[0].id].__doc__ = inspect.cleandoc(after.value.value)
-"#;
-
-static ENUMS: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
-
-fn enums(py: Python<'_>) -> PyResult<&Bound<'_, PyDict>> {
-    let classes = ENUMS.get_or_try_init(py, || {
-        let space = PyDict::new(py);
-        space.set_item("stub", include_str!("../vfm_rust.pyi"))?;
-        py.run(RUN_STUB, Some(&space), None)?;
-        let classes = space.get_item("enum_classes")?;
-        let classes = classes.ok_or_else(|| PyRuntimeError::new_err("no enums in the stub"))?;
-        Ok::<_, PyErr>(classes.cast_into::<PyDict>()?.unbind())
-    })?;
-    Ok(classes.bind(py))
-}
-
-pub fn add_enums(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    for (name, class) in enums(module.py())? {
-        module.add(name.extract::<String>()?, class)?;
-    }
-    Ok(())
-}
+use pyo3::types::PyString;
 
 /// A type of Rust whose values Python knows as the members of an enum.
 pub trait Choice: Copy + PartialEq + 'static {
     /// The name of the enum.
     const CLASS: &str;
+    /// The argument which takes it, for messages.
+    const ARGUMENT: &str;
+    /// The number which the argument takes besides, for messages: "a width, " or so.
+    const NUMBER: &str = "";
     /// Each member of the enum by name, with its value.
     const MEMBERS: &[(&str, Self)];
 
     fn class(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-        let class = enums(py)?.get_item(Self::CLASS)?;
-        class.ok_or_else(|| PyRuntimeError::new_err(format!("no enum {}", Self::CLASS)))
+        py.import("vfm_rust._enums")?.getattr(Self::CLASS)
+    }
+
+    fn name(self) -> &'static str {
+        let member = Self::MEMBERS.iter().find(|(_, value)| *value == self);
+        member.map_or("?", |(name, _)| name)
     }
 
     /// As Python code writes it: `Class.MEMBER`.
     fn written(self) -> String {
-        let name = Self::MEMBERS.iter().find(|(_, value)| *value == self);
-        format!("{}.{}", Self::CLASS, name.map_or("?", |(name, _)| name))
+        format!("{}.{}", Self::CLASS, self.name())
     }
 
     fn member(self, py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-        let name = Self::MEMBERS.iter().find(|(_, value)| *value == self);
-        Self::class(py)?.getattr(name.map_or("?", |(name, _)| name))
+        Self::class(py)?.getattr(self.name())
+    }
+
+    /// What to say about an argument which is none of its choices.
+    fn refusal(object: &Bound<'_, PyAny>) -> PyResult<String> {
+        let values = Self::class(object.py())?.try_iter()?.map(|member| {
+            let value = member?.getattr("value")?;
+            Ok::<_, PyErr>(value.repr()?.to_string())
+        });
+        Ok(format!(
+            "{} must be {}a member of vfm_rust.{} or one of its strings {}; not {}",
+            Self::ARGUMENT,
+            Self::NUMBER,
+            Self::CLASS,
+            values.collect::<PyResult<Vec<_>>>()?.join(", "),
+            object.repr()?
+        ))
     }
 }
 
-/// An argument which must be a member of the enum of `T`.
+/// An argument which is a member of the enum of `T`, or the string of one.
 pub struct Chosen<T>(pub T);
 
 impl<'py, T: Choice> FromPyObject<'_, 'py> for Chosen<T> {
     type Error = PyErr;
 
     fn extract(object: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
-        if object.is_instance(&T::class(object.py())?)? {
-            let name: String = object.getattr("name")?.extract()?;
+        // A member is a string too.
+        if !object.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(T::refusal(&object)?));
+        }
+        if let Ok(member) = T::class(object.py())?.call1((object,)) {
+            let name: String = member.getattr("name")?.extract()?;
             if let Some((_, value)) = T::MEMBERS.iter().find(|(of, _)| *of == name) {
                 return Ok(Self(*value));
             }
         }
-        let members = T::MEMBERS.iter().map(|(_, value)| value.written());
-        Err(PyTypeError::new_err(format!(
-            "expected a member of the enum vfm_rust.{}, one of {}; not {}",
-            T::CLASS,
-            members.collect::<Vec<_>>().join(", "),
-            object.repr()?
-        )))
+        Err(PyValueError::new_err(T::refusal(&object)?))
+    }
+}
+
+/// An argument which is a number, or a member of the enum of `T` (or its string) instead.
+/// `number` returns None for a number out of range, `member` gives what a member means.
+pub fn number_or<T: Choice, N>(
+    object: &Bound<'_, PyAny>,
+    number: impl FnOnce(&Bound<'_, PyAny>) -> Option<N>,
+    member: impl FnOnce(T) -> N,
+) -> PyResult<N> {
+    if object.is_instance_of::<PyString>() {
+        return Ok(member(object.extract::<Chosen<T>>()?.0));
+    }
+    match number(object) {
+        Some(value) => Ok(value),
+        None if object.extract::<f64>().is_ok() => Err(PyValueError::new_err(T::refusal(object)?)),
+        None => Err(PyTypeError::new_err(T::refusal(object)?)),
     }
 }

@@ -4,7 +4,9 @@ The solver has its own tests in Rust. These check that arrays, names and errors 
 between the two languages.
 """
 
-import pickle
+import ast
+from enum import EnumType
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -119,24 +121,84 @@ def test_every_member_of_every_enum(test):
         problem.set_fields(kind)
     for rule in vfm.UpdateRule:
         vfm.identify(problem, material, [200, 500], update=rule, max_evaluations=2)
-    member = pickle.loads(pickle.dumps(vfm.HardeningLaw.LUDWIK))
-    assert member is vfm.HardeningLaw.LUDWIK and member.__doc__ == "Y = Y0 + K p^n."
 
 
-def test_a_string_is_refused(test):
+def test_strings_of_the_enums(test):
+    by_string = vfm.Material("hill48", "swift")
+    assert by_string == vfm.Material(
+        vfm.YieldCriterion.HILL48, vfm.HardeningLaw.SWIFT
+    )
+    assert by_string.hardening is vfm.HardeningLaw.SWIFT and by_string.hardening == "swift"
     fields = vfm.deformation(*test, thickness=1.5)
     problem = fields.problem(np.ones(12), **ELASTICITY)
-    material = vfm.Material()
     wrong = {
-        "YieldCriterion": lambda: vfm.Material("von-mises"),
-        "HardeningLaw": lambda: vfm.Material(hardening="ludwik"),
-        "StrainMethod": lambda: vfm.deformation(*test, thickness=1.5, method="linear"),
-        "GaussianWindow": lambda: vfm.deformation(*test, thickness=1.5, window="matlab"),
-        "Formulation": lambda: fields.problem([1], **ELASTICITY, formulation="small"),
-        "Unloading": lambda: fields.problem([1], **ELASTICITY, unloading="none"),
-        "VirtualFields": lambda: problem.set_fields("total"),
-        "UpdateRule": lambda: vfm.identify(problem, material, [200, 500], update="every"),
+        "criterion": lambda: vfm.Material("mises"),
+        "hardening": lambda: vfm.Material(hardening="ludvik"),
+        "method": lambda: vfm.deformation(*test, thickness=1.5, method="plane"),
+        "window": lambda: vfm.deformation(*test, thickness=1.5, window="centered"),
+        "formulation": lambda: fields.problem([1], **ELASTICITY, formulation="finite"),
+        "unloading": lambda: fields.problem([1], **ELASTICITY, unloading="no"),
+        "fields": lambda: problem.set_fields("sbvf"),
+        "update": lambda: vfm.identify(problem, vfm.Material(), [200, 500], update="all"),
     }
-    for name, call in wrong.items():
-        with pytest.raises(TypeError, match=rf"enum vfm_rust\.{name}, one of {name}\."):
+    for argument, call in wrong.items():
+        with pytest.raises(ValueError, match=rf"{argument} must be .* strings '"):
             call()
+    # The stub lists the strings of each enum for type checkers.
+    stub = ast.parse((Path(vfm.__file__).parent / "__init__.pyi").read_text())
+    listed = [
+        (node.left.id, ast.literal_eval(node.right.slice))
+        for node in ast.walk(stub)
+        if isinstance(node, ast.BinOp) and isinstance(node.right, ast.Subscript)
+        if ast.unparse(node.right.value) == "Literal" and isinstance(node.left, ast.Name)
+    ]
+    enums = {n for n in vfm.__all__ if isinstance(getattr(vfm, n), EnumType)}
+    assert {name for name, _ in listed} == enums
+    for name, strings in listed:
+        strings = {strings} if isinstance(strings, str) else set(strings)
+        assert strings == set(getattr(vfm, name))
+
+
+def test_numbers_and_their_words(test):
+    """The expected F, at one point of the last step, is that of the version before these
+    arguments changed (commit d52ad6e), where `keep` was bending="keep"."""
+    x, y, ux, uy = test
+    time = np.linspace(0.1, 1, 24)[:, None, None]
+    rng = np.random.default_rng(1)
+    middle = np.tanh((y + 10) / 4) * (1 + 0.03 * x)
+    uy = time * (0.02 * y + 0.12 * middle) + rng.normal(0, 5e-4, (24, *x.shape))
+    ux = time * -0.012 * x + rng.normal(0, 5e-4, (24, *x.shape))
+    uz = time * 0.002 * (x - 5) ** 2 + time * 0.0003 * (y + 10) ** 3 / 10
+
+    def f(**options):
+        return vfm.deformation(x, y, ux, uy, thickness=1.5, **options).f[-1, 20, 3].ravel()
+
+    expected = {
+        "default": [0.9909371865, 4.9840343e-06, 4.0395845e-06, 1.0484933567],
+        "none": [0.9879720443, 7.378449136e-04, 9.836170475e-04, 1.0510036156],
+        "keep": [0.9880435987, 5.4486034e-06, 4.5041535e-06, 1.0488167025],
+    }
+    close = {"rel": 1e-8, "abs": 1e-12}
+    assert f(uz=uz) == pytest.approx(expected["default"], **close)
+    assert f(smoothing=vfm.Smoothing.NONE) == pytest.approx(expected["none"], **close)
+    keep = f(uz=uz, bending_correction=vfm.BendingCorrection.NONE)
+    assert keep == pytest.approx(expected["keep"], **close)
+    # The order which the stub shows is that of the solver.
+    stub = ast.parse((Path(vfm.__file__).parent / "__init__.pyi").read_text())
+    function = next(n for n in stub.body if getattr(n, "name", "") == "deformation")
+    defaults = dict(zip([a.arg for a in function.args.kwonlyargs], function.args.kw_defaults))
+    order = ast.literal_eval(defaults["bending_correction"])
+    assert np.array_equal(f(uz=uz), f(uz=uz, bending_correction=order))
+    assert not np.array_equal(f(uz=uz), f(uz=uz, bending_correction=order - 1))
+    assert np.array_equal(f(), f(smoothing=None, modes=vfm.Modes.ALL))
+    for wrong, error in [
+        ({"bending_correction": None}, TypeError),
+        ({"bending_correction": "keep"}, ValueError),
+        ({"bending_correction": 1}, ValueError),
+        ({"smoothing": "no"}, ValueError),
+        ({"modes": "automatic"}, ValueError),
+        ({"modes": 0}, ValueError),
+    ]:
+        name = next(iter(wrong))
+        with pytest.raises(error, match=rf"{name} must be .* strings '"):
+            f(**wrong)

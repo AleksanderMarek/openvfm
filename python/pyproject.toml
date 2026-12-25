@@ -11,7 +11,10 @@ requires-python = ">=3.12"
 dependencies = ["numpy>=2"]
 
 [tool.maturin]
-module-name = "vfm_rust"
+# The package of Python, with the compiled module in it. Not next to this file, or the folder
+# would be imported in place of the installed package.
+python-source = "package"
+module-name = "vfm_rust._core"
 
 [dependency-groups]
 dev = ["pytest==9.2.0"]
@@ -25,7 +28,7 @@ docs = [
 cache-keys = [
     { file = "pyproject.toml" },
     { file = "Cargo.toml" },
-    { file = "vfm_rust.pyi" },
+    { file = "package/**/*.py*" },
     { file = "src/*.rs" },
     { file = "../Cargo.toml" },
     { file = "../Cargo.lock" },
