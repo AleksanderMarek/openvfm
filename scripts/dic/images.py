@@ -6,10 +6,11 @@ The notched specimen behind `data/full_data`, placed as in the images from Match
         --matchid <image deformation folder> --like data/full_data_displacement \\
         --output data/riley_images
 
-A model of scripts/fe, whose files `specimen.py --work <folder>` kept:
+A model of scripts/fe, whose files `specimen.py --work <folder>` kept, or the one file
+which `fe_model.py` makes of them:
 
     uv run --project scripts/dic scripts/dic/images.py \\
-        --calculix <folder> --roi 22 --output data/hole_notches_images
+        --calculix <folder or file> --roi 22 --output data/hole_notches_images
 
 Writes `<step>.tiff`, with 00 the undeformed specimen, without noise and not yet
 rounded to 8 bits: 16 bits with 256 per grey level, which `correlate.py` reads. Also
@@ -53,6 +54,61 @@ class Model:
     # For CalculiX: the pixel at the origin of the specimen, and columns and rows of the grid.
     origin: np.ndarray | None = None
     lines: tuple[np.ndarray, np.ndarray] | None = None
+    thickness: float | None = None  # mm
+
+
+@dataclass
+class FeModel:
+    """A solved model of scripts/fe, as far as images need it. Lengths in mm."""
+
+    mesh: Mesh
+    displacements: np.ndarray  # (steps, nodes, 2)
+    force: np.ndarray  # (steps,), N
+    sheet: dict  # as in model.json
+    thickness: float
+
+
+def read_working_folder(folder: Path) -> FeModel:
+    """What `specimen.py --work <folder>` kept."""
+    settings = json.loads((folder / "model.json").read_text())
+    mesh = Mesh(**np.load(folder / "mesh.npz"))
+    mesh.fixed = int(mesh.fixed)
+    thickness = settings["thickness"]
+    results = read_results(folder, mesh, thickness, len(settings["pull"]))
+    return FeModel(
+        mesh, results.displacement, results.force, settings["sheet"], thickness
+    )
+
+
+def write_fe_model(path: Path, model: FeModel) -> None:
+    """All of `model` in one compressed file, in double precision."""
+    with open(path, "wb") as file:  # a name would get ".npz" added
+        np.savez_compressed(
+            file,
+            **vars(model.mesh),
+            displacements=model.displacements,
+            force=model.force,
+            sheet=json.dumps(model.sheet),
+            thickness=model.thickness,
+        )
+
+
+def read_fe(source: Path) -> FeModel:
+    """A file of `write_fe_model`, or a working folder."""
+    if source.is_dir():
+        return read_working_folder(source)
+    # Without pickle, a file from elsewhere cannot run code.
+    with np.load(source, allow_pickle=False) as file:
+        names = "nodes", "elements", "bottom", "top", "fixed"
+        mesh = Mesh(*(file[n] for n in names))
+        mesh.fixed = int(mesh.fixed)
+        return FeModel(
+            mesh,
+            file["displacements"],
+            file["force"],
+            json.loads(str(file["sheet"])),
+            float(file["thickness"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -154,19 +210,20 @@ def place(
 
 
 def from_calculix(
-    folder: Path, roi: float, scale: float, frame: Frame = Frame()
+    source: Path, roi: float, scale: float, frame: Frame = Frame()
 ) -> tuple[Model, np.ndarray]:
-    """Also the forces."""
-    settings = json.loads((folder / "model.json").read_text())
-    mesh = Mesh(**np.load(folder / "mesh.npz"))
-    mesh.fixed = int(mesh.fixed)
-    results = read_results(folder, mesh, settings["thickness"], len(settings["pull"]))
-    sides = region_sides(settings["sheet"], roi)
+    """Also the forces. `source` is a working folder or an FE model file."""
+    fe = read_fe(source)
+    mesh = fe.mesh
+    sides = region_sides(fe.sheet, roi)
     scale, origin, lines, shape = place(*sides, roi, scale, frame)
     pixels = mesh.nodes / scale + origin
     mesh = Mesh(pixels, mesh.elements, mesh.bottom, mesh.top, mesh.fixed)
-    model = Model(mesh, results.displacement / scale, shape, scale, origin, lines)
-    return model, results.force
+    displacements = fe.displacements / scale
+    model = Model(
+        mesh, displacements, shape, scale, origin, lines, thickness=fe.thickness
+    )
+    return model, fe.force
 
 
 def main() -> None:
@@ -175,7 +232,12 @@ def main() -> None:
     )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--matchid", type=Path, metavar="FOLDER")
-    source.add_argument("--calculix", type=Path, metavar="FOLDER")
+    source.add_argument(
+        "--calculix",
+        type=Path,
+        metavar="SOURCE",
+        help="working folder of CalculiX, or the file of fe_model.py",
+    )
     parser.add_argument("--like", type=Path, help="points and force, for --matchid")
     parser.add_argument("--roi", type=float, help="height of the grid, mm")
     parser.add_argument(
