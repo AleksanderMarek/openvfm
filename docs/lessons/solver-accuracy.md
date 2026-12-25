@@ -1,25 +1,34 @@
-# With exact strain the solver returns the parameters within 0.4%; do not check it against FE stress at edges
+# With exact strain, the solver returns the correct parameters
 
-**Lesson.** On `exact_linear` (truth 210, 1600) the uniform field gives 209.974 and 1598.58, total fields 209.990 and 1599.96, incremental fields 210.007 and 1599.65. On the second specimen (exact F) the largest error is 0.4%, in H. The fast kernels agree with the readable reference within about 1e-4 MPa on the strain of `full_data`. So larger errors come from the data, not from the stress update. FE stress at edge points is a poor reference: take the strain or F of the FE model as exact, not its stress.
+**In short.** We gave the solver exact strain from FE models with linear hardening. It returned the yield stress and the hardening modulus within 0.4% of the true values. A larger error therefore comes from the data or from the material model, not from the stress calculation. Do not use the stress of an FE model at the edges to check the solver.
 
-**Largest difference from the reference, whole datasets**
+## Why we checked it
 
-| Material | MPa |
-|---|---|
-| Von Mises, linear | 1.8e-5 |
-| Von Mises, Ludwik | 1.1e-5 |
-| Hill48 | 4.3e-5 |
-| Yld2000-2D, DC04 and BH340 | 2.1e-5 |
-| Yld2000-2D, extreme `alphas` | 1.0e-4 |
+The solver is fast because it uses special equations and processor instructions. Such code can be wrong in ways which are hard to see. We therefore checked it in two ways: against known parameters, and against a second program.
 
-Most of it comes from storing strain increments as f32, where this was examined (von Mises, Yld2000-2D). With random steps far larger than in a test it grows to 1.3e-4 (Ludwik) and 2.6e-4 MPa (Yld2000-2D).
+## Check against known parameters
 
-**FE stress**
+We took the strain and the force from FE models with known parameters and identified the parameters again.
 
-- On `exact_linear`, all differences above 5 MPa come from 30 of 13670 points, in the outermost cells of the notches, with up to 87.4 MPa. There the strain and the stress of the FE model disagree with each other. The cause is not established.
-- On the second specimen, single edge points are up to 235 MPa off.
-- A CalculiX model is not in plane stress at each point: on a coarse mesh the stress through the thickness is 2.3 MPa RMS and up to 52 MPa.
+- **First specimen**, with wide notches: the yield stress Y0 and the hardening modulus H were correct within 0.1%, for all three kinds of virtual fields.
+- **Second specimen**, with a hole and two tight notches: the largest error was 0.4%, in H.
 
-**The reference can be wrong, too.** For n = 0.12 its Newton iteration cycled at first yield and returned without converging, 2.2e-4 MPa off. It now keeps a bracket.
+With a power law for hardening, single parameters are less certain, but the flow curve is still accurate. The lesson [One test determines the flow curve](flow-curve.md) explains this.
 
-**Records**: [solver accuracy](../agents/records/solver-accuracy.md), [fields](../agents/records/sensitivity-fields.md), [von Mises](../agents/records/von-mises-speed.md#findings-from-the-fast-cpu-version), [Ludwik](../agents/records/ludwik-hardening.md#accuracy), [Hill48](../agents/records/hill48.md#accuracy), [Yld2000-2D](../agents/records/yld2000.md#accuracy), [second specimen](../agents/records/calculix-second-specimen.md#second-specimen)
+## Check against a second program
+
+For von Mises and Hill48 there is a slow version which is easy to read, and for Yld2000-2D a slow version of the stress calculation. We compared the stress of the fast and the slow version at every point and in every load step of a full dataset. The largest difference was about 0.0001 MPa, for a Yld2000-2D material with extreme parameters. For all other materials it was below 0.00005 MPa.
+
+The slow version can be wrong, too. For Ludwik hardening with a small exponent n, its repeated correction did not converge at first yield, and the program did not notice. The fast version was correct. We have repaired the slow one.
+
+## Do not check against FE stress at the edges
+
+The stress which an FE program exports at the edge of a specimen is often inaccurate, even if the strain is good. The stress is calculated inside the elements and then extended to the edge.
+
+- **On the first specimen**, all differences above 5 MPa come from 30 of 13670 points. They lie in the outermost cells of the notches, and the largest difference is 87 MPa. There, the strain and the stress of the FE model do not agree with each other. We do not know the cause.
+- **On the second specimen**, single points at the edge differ by up to 235 MPa.
+- **A CalculiX model is not exactly in plane stress.** On a coarse mesh, the stress through the thickness is about 2 MPa on average and reaches 52 MPa at single points.
+
+Use the strain or the deformation gradient of the FE model as the exact value, not its stress.
+
+**Records**: [solver accuracy](../agents/records/solver-accuracy.md), [parameters found](../agents/records/sensitivity-fields.md), [von Mises](../agents/records/von-mises-speed.md#findings-from-the-fast-cpu-version), [Ludwik](../agents/records/ludwik-hardening.md#accuracy), [Hill48](../agents/records/hill48.md#accuracy), [Yld2000-2D](../agents/records/yld2000.md#accuracy), [second specimen](../agents/records/calculix-second-specimen.md#second-specimen)

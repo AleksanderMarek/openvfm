@@ -1,16 +1,45 @@
-# Smoothing goes wrong where an edge cuts the window; fit planes instead of averaging
+# Do not average displacements near an edge: fit a plane instead
 
-**Lesson.** Nearly all of the bias from smoothing arises at edges. On exact displacements a Gaussian average of sigma 2 lowers H from 1596 to 1502 (truth 1600). With the Gaussian at complete windows only and planes elsewhere, H is 1605. Local planes are the default: with noise, all modes in time and sigma 2.65 they gave a smaller error of H than the Gaussian for every kind of field, on both specimens.
+**In short.** Measured displacements must be smoothed before strain is calculated. A Gaussian average makes the strain too small at the edges of the specimen, and the hardening modulus H becomes about 6% too low, even without noise. The linear strain fit avoids most of this error. It is the default.
 
-**Why.** The average over a one-sided window belongs to a point further inside, so the difference of two of them underestimates the gradient, even in a homogeneous field. A plane is exact there. Inside, both are the same filter. At sigma 2 the error of F within two points of an edge falls from 1688e-6 to 273e-6 RMS.
+## The question
 
-**Loaded ends.** The Gaussian needs them trimmed: untrimmed, it loses 100 MPa of H and gains 3.5 MPa of Y0 on the image datasets. With planes the change is at most 6.3 and 0.1 MPa.
+Strain is the gradient of the displacements, and a gradient amplifies noise. The displacements must therefore be smoothed. We asked how much error the smoothing itself causes, and where in the specimen it arises.
 
-**When it holds**
+## What we did
 
-- Two specimens, von Mises. On the second, incremental fields have a larger error of Y0 with planes (203.2) than with the Gaussian (210.9), although H is better.
-- A plane is still biased where strain is curved near an edge: about -3% in Y0 at tight notches. See [width](fit-width.md) and [quadratic fit](quadratic-at-edges.md).
-- Cubic fits follow F more closely, but give no better parameters at equal noise.
-- Smoothing the smoothed field again, and extrapolating the parameters to zero noise and width, were tried and dropped.
+We compared two methods on the first specimen, a sheet with two wide notches. Its true hardening modulus is 1600 MPa.
 
-**Records**: [bias from smoothing, and local fits](../agents/records/smoothing-and-local-fits.md), [ragged outlines](../agents/records/raw-displacements.md#ragged-outlines-the-image-datasets-without-a-trim), [both specimens](../agents/records/smoothing-and-local-fits.md#new-defaults)
+- **Gaussian average and differences**, the method of the MATLAB code. It has two steps. First, each displacement is replaced by a weighted average of its neighbours. Then the gradient is calculated as the difference of the averaged displacements of neighbouring points.
+- **Linear strain fit.** It has one step. A plane is fitted to the displacements around each point, with the same kind of weights. The slope of the plane is the gradient.
+
+We used exact displacements from the FE model, so that all errors came from the method and not from noise.
+
+## What we found
+
+With the Gaussian average, H was 1502 MPa. With the linear strain fit it was close to 1609 MPa.
+
+**Nearly all of the error arises at the edges.** To show this, we used the Gaussian average only at points which are surrounded by measured points on all sides, and the linear strain fit near the edges. H was then 1605 MPa. Inside the specimen the two methods give the same gradient.
+
+The reason is the missing half of the neighbours. At an edge, the average contains only points on the inner side, so it represents the displacement of a point further inside the specimen. The differences between such averages are too small, even if the strain is uniform. A plane does not have this problem: it gives the exact slope as long as the strain is uniform around the point.
+
+**The linear strain fit was also better with noise.** The error of H was smaller for every kind of virtual field, on this specimen and on a second one with a hole and two tight notches.
+
+## What follows
+
+- Use the linear strain fit, which is the default.
+- If you use the Gaussian average, leave out the rows at the two loaded ends of the measured region. With these rows, H fell by another 100 MPa on our image data. With the linear strain fit the same rows changed H by at most 6 MPa.
+
+## When it does not hold
+
+- **The strain must be nearly uniform around the point.** At tight notches it is not. The yield stress is then about 3% too low with the linear strain fit. The lesson [Choosing the strain fit](strain-fit.md) describes what helps.
+- **One case favours the Gaussian average**: incremental SBVFs, the virtual fields which use only the change of the sensitivity in each load step. On the second specimen with noise, their yield stress was 203 MPa with the linear strain fit and 211 MPa with the Gaussian average. The true value is 210 MPa. H was nevertheless better with the linear strain fit.
+- Both specimens are of a von Mises material.
+
+## What we tried and dropped
+
+- **Polynomials of the third order** follow the strain more closely. With equal noise, they did not give better parameters.
+- **Smoothing the smoothed displacements again**, to correct for the first smoothing, was no better than one linear strain fit.
+- **Extrapolation of the parameters** to zero noise and zero width of the window did not remove the errors of DIC.
+
+**Records**: [error from smoothing](../agents/records/smoothing-and-local-fits.md), [rows at the loaded ends](../agents/records/raw-displacements.md#ragged-outlines-the-image-datasets-without-a-trim), [both specimens](../agents/records/smoothing-and-local-fits.md#new-defaults)

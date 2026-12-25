@@ -1,52 +1,59 @@
 # Lessons
 
-What we learned about the solver and its tools, one line for each lesson. Each document starts with the lesson, says when it holds, and links to the full record in [`docs/agents/records`](../agents/records/README.md). How the project got here: [`history.md`](../history.md). How to use this on measured data: [`data-preparation.md`](../data-preparation.md). Findings about one material or paper: [`studies`](../../studies/README.md).
+These pages explain what we learned about the solver and its tools. Each page answers one question and says when the answer does not hold. The [history](../history.md) tells how the project got here. [Preparing measured data](../data-preparation.md) turns the lessons into instructions. Findings about one material or one paper are in the [studies](../../studies/README.md).
+
+## Words which appear on many pages
+
+- **Flow curve**: the yield stress as a function of the plastic strain. We judge most results by the largest error of the flow curve, because single parameters can be misleading.
+- **Uniform virtual field**: the simplest virtual field. Every point counts in proportion to its volume.
+- **Sensitivity-based virtual fields (SBVFs)**: virtual fields which the program calculates. They give more weight to points whose stress reacts to a material parameter. Without another word, we mean total SBVFs, the default.
+- **Linear strain fit**: the default way from displacements to strain. A plane is fitted to the displacements around each point, and its slope gives the strain.
+- **First specimen, second specimen, demonstrator**: our three main simulated tests with known parameters. The first specimen and the demonstrator have wide notches. The second specimen has a hole and two tight notches.
+
+The [glossary](../../GLOSSARY.md) explains further terms.
 
 ## The whole chain
 
-- [**The step from displacements to strain makes the largest error**](whole-chain.md), not DIC, camera noise or the solver: 1.6% in the flow curve against 0.1% with exact F (uniform field, one specimen).
-
-## Solver speed
-
-- [**The gain came from the solver itself**](solver-speed.md): a new return mapping gave a factor of 6.5 and SIMD another 6.5, memory layout only 1.14. A power law costs 3.4 times linear hardening.
-- [**From displacements to F takes about 10 ms**](gradient-speed.md) for 50 steps, and memory is now the limit.
-
-The present times are in [`speed.md`](../speed.md).
-
-## Accuracy and virtual fields
-
-- [**With exact strain the solver returns the parameters within 0.4%**](solver-accuracy.md). FE stress at edge points is no reference.
-- [**Total sensitivity fields are the most robust choice**](sensitivity-fields.md); incremental ones react most to noise, to E and to filters in time.
-- [**A small dX harms incremental fields once load steps are fine**](perturbation-size.md); total fields hardly react.
-- [**Whether a test has enough load steps shows only if the fit is repeated with half of them**](load-steps.md): no limit on the strain increment works.
-- [**A wrong E moves the hardening**](youngs-modulus.md), and DIC data do not show which E is right.
-- [**One test determines the flow curve, not Y0, K and n**](flow-curve.md): K and n correlate by 0.99.
+- [Calculating strain from displacements makes the largest error](whole-chain.md), larger than that of DIC, camera noise or the solver.
 
 ## From displacements to strain
 
-- [**Smoothing goes wrong where an edge cuts the window**](smoothing-edges.md): fit planes instead of averaging.
-- [**No single width suits every specimen**](fit-width.md), and a good result can be two errors which cancel.
-- [**Quadratics near edges remove much of the bias**](quadratic-at-edges.md), but do not win with strong noise at tight notches, so they are not the default.
-- [**Corners where a notch meets a loaded end do the harm**](edges-by-kind.md): remove rows there with `--ends 8` if you use quadratics, and prefer total fields.
-- [**Filtering in time helps some fields and breaks others**](smoothing-in-time.md), so it is off by default.
-- [**Remove bending where W is measured**](bending.md); its size near the outline is not verified.
+- [Do not average displacements near an edge](smoothing-edges.md): a fitted plane gives a better strain there.
+- [No strain fit suits every specimen](strain-fit.md), so choose it on simulated data of your experiment.
+- [Smoothing in time can help or do harm](smoothing-in-time.md), so it is switched off.
+- [Remove the strain caused by bending](bending.md), but do not trust its size near the edges.
 
 ## Noise
 
-- [**Strain noise biases the parameters**](noise-bias.md), and repeating the test does not show it.
-- [**Holding the stress through false elastic steps helps with strong noise**](elastic-unloading.md), and is wrong where the test really unloads.
+- [Noise in the strain shifts the parameters](noise-bias.md), and repeating the test does not show it.
+- [Holding the stress in false elastic steps](elastic-unloading.md) helps with strong noise, but is wrong if the test really unloads.
 
-## FE and images
+## Accuracy and virtual fields
 
-- [**CalculiX matches Abaqus only with eight-node elements in a thin model**](finite-elements.md): 0.06% in force. Mesh, element and increments move the flow curve by less than 0.1%, far less than preprocessing.
-- [**Rendered images are accurate enough**](synthetic-images.md); it is their noise which must be realistic. Ideal images have less than half the real scatter.
-- [**Two cameras avoid false strain**](stereo-dic.md), if the axes tilt with the sheet and edge points are chosen with care.
+- [With exact strain, the solver returns the correct parameters](solver-accuracy.md).
+- [SBVFs with the total sensitivity are the most robust choice](sensitivity-fields.md).
+- [The perturbation dX matters for incremental SBVFs](perturbation-size.md), but hardly for the default ones.
+- [To check the number of load steps, repeat the identification with half of them](load-steps.md).
+- [A wrong Young's modulus changes the hardening](youngs-modulus.md), and DIC data do not reveal it.
+- [One test determines the flow curve](flow-curve.md), but not each parameter of the hardening law.
 
-## Materials
+## Anisotropic materials
 
-- [**One uniform field does not determine Hill48**](hill48.md); sensitivity-based fields do, if the model holds.
-- [**Judge Yld2000-2D by yield stress and r-value against angle**](yld2000.md), not by its `alphas`.
+- [The uniform virtual field does not determine Hill48 from one test](hill48.md), but SBVFs can.
+- [Judge Yld2000-2D by yield stress and r-value](yld2000.md), not by its parameters.
 
-## Adding to it
+## Simulated tests and cameras
 
-A new measurement goes to [`docs/agents/records`](../agents/records/README.md), with its command, date and limits. Its lesson goes here: change the document of the topic, or add one with a line in this list. Keep a lesson below about 500 words and state the present conclusion only.
+- [CalculiX agrees with Abaqus](finite-elements.md) only with eight-node elements in a very thin model.
+- [Drawn images are accurate enough](synthetic-images.md), but their noise must be realistic.
+- [Two cameras avoid false strain](stereo-dic.md), if the axes follow the sheet and the edge points are chosen with care.
+
+## Speed
+
+- [The speed came from a better equation](solver-speed.md), not from the layout of the memory. The present times are in [Speed of the solver](../speed.md).
+
+## Adding a lesson
+
+1. Put the new measurement into [`docs/agents/records`](../agents/records/README.md), with its command, data, date and limits.
+2. Change the page of the topic here, or add a page with one plain sentence in this list. State only the present conclusion.
+3. Follow the skill `.claude/skills/technical-docs/SKILL.md` for the text.
