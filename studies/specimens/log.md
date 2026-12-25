@@ -44,7 +44,7 @@ Exact F and exact displacements with 8 rows removed.
 | 30+45+60 | perforated cross | 0.14; 0.008; 0.20 | 6.25; 0.235; 1.17 | 6.66 (6.36 to 6.76); 0.291 (0.268 to 0.304); 1.18 (0.99 to 1.18) | 6.39 (5.80 to 6.58); 0.233 (0.220 to 0.243); 1.68 (1.16 to 1.92) |
 | 30+45+60 | compliant | 0.25; 0.006; 0.38 | 8.44; 2.724; 37.14 | 7.94 (7.47 to 8.01); 2.810 (2.296 to 3.100); 37.13 (35.61 to 37.23) | 7.30 (7.19 to 7.97); 1.529 (1.345 to 3.444); 31.46 (28.97 to 38.14) ! |
 
-- **Deep-notched gets worse with 8 rows removed.** Probably those rows, which hold the whole width beyond the notch, have little bias and carry signal; not tested. The gain in [`edges-by-kind.md`](../../docs/lessons/edges-by-kind.md) was for a region which ends inside the notch.
+- **Deep-notched gets worse with 8 rows removed.** Probably those rows, which hold the whole width beyond the notch, have little bias and carry signal; not tested. The gain in [`edges-by-kind.md`](../../docs/agents/records/edges-by-kind.md) was for a region which ends inside the notch.
 - Hourglass, spline notch and perforated cross change by at most 0.8% in stress, less than their error. One noisy test of the D or of `compliant` ends elsewhere altogether: several minima, not an effect of the rows. So the 1.02% of the D is not a success: r is 0.23 off, equibiaxial stress 4%, and in at least one repeat no start converged.
 
 ### Two tests instead of three
