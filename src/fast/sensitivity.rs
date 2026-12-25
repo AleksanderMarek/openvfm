@@ -98,11 +98,12 @@ pub enum UpdateRule {
 }
 
 impl UpdateRule {
-    /// The constants of the MATLAB reports, which apply them to the first-order
-    /// optimality of the solver instead of the step.
+    /// The tolerance of the MATLAB reports. They divide by 3.1, and apply both to the
+    /// first-order optimality of the solver instead of the step. With 3.1 each fit
+    /// settles between updates, and Yld2000-2D then swings for up to 100 of them.
     pub const SELECTIVE: Self = Self::Selective {
         tolerance: 0.1,
-        tightening: 3.1,
+        tightening: 1.5,
     };
 
     fn is_valid(self) -> bool {

@@ -32,6 +32,16 @@ We repeated an identification of the 2020 MATLAB reports. H agrees within 0.5 MP
 
 A small difference remains, and we probably know its origin. The internal virtual work multiplies the components of the stress with those of the virtual displacement gradient. In large deformation, the stress used here has two different shear components. The MATLAB code seems to exchange them. A copy of the MATLAB method with this exchange comes closer to the reports than one without it. The effect is 0.15% of H here. It would grow with shear and rotation. The uniform virtual field contains no shear, so it is not affected.
 
+## When to update the virtual fields
+
+SBVFs depend on the material parameters, so the program calculates them again during the fit. Each update changes the function which the optimiser minimises, and its minimum moves.
+
+With Yld2000-2D and noisy strain, the minimum moved back and forth. One combination of parameters, mainly `alpha_2`, `alpha_3` and `alpha_6`, has little effect on the residuals. The minimum moves easily along it. In one case, each move was still 92% as long as the one before, so the fit needed 97 updates.
+
+The rule of the MATLAB reports made this worse. It lets the optimiser settle almost completely before each later update, so every update causes the full move. We now update earlier: the limit for an update is divided by 1.5 after each update, not by 3.1. On the case above, a fit needs about 70 evaluations of the model instead of about 360. The parameters are the same. Von Mises and Hill48 need as many evaluations as before.
+
+We do not know why the noise of some tests makes the moves so persistent.
+
 ## Limits
 
 - We tested von Mises materials on two notched specimens and one with a hole.
@@ -39,4 +49,4 @@ A small difference remains, and we probably know its origin. The internal virtua
 - **They are not better in every case.** We estimated how strongly noise on the measured force scatters the Ludwik parameter K. Total SBVFs reduced the scatter on one specimen and made no difference on another.
 - The scaling of the residuals decides whether incremental SBVFs are better than the uniform virtual field. The study of the [2017 paper](../../studies/paper_2017/README.md) explains this.
 
-**Records**: [SBVFs and MATLAB](../agents/records/sensitivity-fields.md), [noise](../agents/records/noise-bias.md), [realistic images](../agents/records/realistic-images.md#the-demonstrator-with-realistic-images), [both specimens](../agents/records/smoothing-and-local-fits.md#new-defaults), [Ludwik](../agents/records/ludwik-hardening.md#how-well-one-test-determines-y0-k-and-n)
+**Records**: [SBVFs and MATLAB](../agents/records/sensitivity-fields.md), [noise](../agents/records/noise-bias.md), [realistic images](../agents/records/realistic-images.md#the-demonstrator-with-realistic-images), [both specimens](../agents/records/smoothing-and-local-fits.md#new-defaults), [Ludwik](../agents/records/ludwik-hardening.md#how-well-one-test-determines-y0-k-and-n), [update rule](../agents/records/sensitivity-fields.md#divisor-of-the-selective-rule)

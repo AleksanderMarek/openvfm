@@ -80,3 +80,35 @@ A Python copy of the MATLAB scheme, with its differences from this code switched
 - The sum of squared residuals is lowest near E = 202800 (uniform), 201800 (total) and 201400 (incremental), while H is closer to 1600 with the wrong 205000 for all fields.
 - An error of about 1% in strain, area or force shifts the balance of the elastic steps like an error in E.
 - Incremental fields are by far the most sensitive to E: 4500 MPa moves H by 136 MPa, against 11 for total and 33 for uniform.
+
+## Divisor of the selective rule
+
+2026-12-25, draft of the public dataset (#66): `data/public_dataset/yld2000`, Yld2000-2D (Ludwik 164, 459, 0.43) pulled at 30, 45 and 60 degrees, stereo DIC with realistic noise, F by the linear strain fit, 17274 points x 50 steps each. The three tests fitted together, total fields, `cargo run --release -- data/public_dataset/yld2000 --yield yld2000 --hardening ludwik --fields total --update selective:0.1,DIV`. The default was 3.1 and is now 1.5.
+
+Evaluations (updates) from one start, (300, 1000, 0.6, 1, ...). "Seeds" are those of pattern and noise at 30, 45, 60 degrees; the study data share the pattern and the noise between the angles.
+
+| Data | `every` | 0.1,1.5 | 0.1,3.1 |
+|---|---|---|---|
+| Seeds 2, 3, 5 (the dataset) | 69 (34) | 72 (35) | 382 (97) |
+| Seeds 1, 1, 1 | 37 (18) | 38 (18) | 63 (22) |
+| `data/yld2000_dn/dic2` | 75 (37) | 74 (36) | 310 (83) |
+| `data/yld2000_dn/dic3` | 39 (19) | 36 (17) | 48 (19) |
+| Hill48 on seeds 2, 3, 5 | 15 (7) | 13 (5) | 13 (5) |
+| Von Mises, noisy, total | 11 (5) | 11 (5) | 11 (5) |
+| Von Mises, noisy, incremental | 23 (11) | 38 (10) | 37 (9) |
+
+On the dataset, divisors 10 and 1000, and 0.001,3.1, need 409 to 417; 0.1,1 needs 72.
+
+12 starts (6 defaults, 6 random and admissible), all converged to one material with both rules, tables of yield stress and r equal to every printed digit:
+
+| Data | 0.1,1.5: median (range) | 0.1,3.1: median (range) |
+|---|---|---|
+| Seeds 2, 3, 5 | 73 (66 to 89) | 362 (92 to 397) |
+| Seeds 11, 12, 13 | 65 (62 to 92) | 124 (58 to 161) |
+
+Time of the 6 default starts on a 32-thread machine, one run: 71 s with 3.1, 22 s with 1.5. Small strain (von Mises total and incremental, Hill48 total) and incremental Hill48: same parameters, at most 2 evaluations apart.
+
+- **Cause**: successive updates move the parameters in opposite directions (cosine -1.000), each 0.92 times the one before with seeds 2, 3, 5 and 0.65 with 1, 1, 1. No step of the optimiser was refused. Replacing only the test at 60 degrees gives 0.87 and 64 updates, only 30 or 45 degrees 24 and 25.
+- **91% of the swing (squared) lies along the weakest singular direction** of the Jacobian scaled by the parameters, mainly alpha_3 against alpha_6 and alpha_2; its singular value is 1/257 of the largest. With seeds 1, 1, 1 it is 1/268, so the flat direction does not explain the difference between seeds. That is open.
+- **Tried in a scratch copy, not in the code**: fields at `A + w (B - A)`, A the last field point and B the present parameters, w from the secant of the last two moves. 26 evaluations on seeds 2, 3, 5, 22 on 1, 1, 1, 26 and 18 on `dic2` and `dic3`, same material. One start, Yld2000-2D total only.
+- The published checks on `full_data` and `exact_linear` were not run: no such data on this machine.

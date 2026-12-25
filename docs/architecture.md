@@ -55,7 +55,7 @@ flowchart TD
 The uniform virtual field never changes. Sensitivity-based virtual fields (SBVFs) give more weight to points whose stress reacts to a parameter. They depend on the parameters, so the program calculates them again during the identification. It also calculates the scale of the residuals again at the same time. The option `--update` decides when this happens:
 
 - **At each starting point**, the program always calculates the virtual fields.
-- **`selective`, the default**, calculates them again when the optimiser comes close to a solution. This is the case when its next step would change every parameter by less than 10%. After each update, this limit is divided by 3.1.
+- **`selective`, the default**, calculates them again when the optimiser comes close to a solution. This is the case when its next step would change every parameter by less than 10%. After each update, this limit is divided by 1.5.
 - **`every`** calculates them again after every accepted step.
 
 Between two updates the virtual fields stay fixed, and the optimiser treats them as constant. The table which the program prints counts the updates.

@@ -182,8 +182,8 @@ impl Setup {
 /// inf is no bound. There are none by default, but the command line has some for every
 /// law except linear: anisotropic materials need them.
 /// update: when sensitivity-based fields are computed again: UpdateRule.SELECTIVE
-/// (default), once a step is below 10%, a limit which each update divides by 3.1; (limit,
-/// divisor) for other numbers, as (0.1, 3.1); or UpdateRule.EVERY_STEP.
+/// (default), once a step is below 10%, a limit which each update divides by 1.5; (limit,
+/// divisor) for other numbers, as (0.1, 1.5); or UpdateRule.EVERY_STEP.
 /// max_evaluations: the most evaluations of the model, 100 by default. A fit which needs
 /// more returns with converged False.
 /// step_tolerance: the fit ends once the next step would change every parameter by less

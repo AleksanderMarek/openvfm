@@ -163,7 +163,7 @@ Sensitivity-based virtual fields only:
                   mean scales the residuals [default: 0.3]
   --update U      every (iteration), selective, or selective:TOL,DIV: once a
                   step is below TOL, which each update divides by DIV
-                  [default: selective:0.1,3.1]
+                  [default: selective:0.1,1.5]
 ";
 
 /// The choice of `--hardening`.

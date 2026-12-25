@@ -105,7 +105,7 @@ class UpdateRule(StrEnum):
 
     SELECTIVE = "selective"
     """Once the next step would change every parameter by less than 10%, a limit which each
-    update divides by 3.1. The default."""
+    update divides by 1.5. The default."""
     EVERY_STEP = "every"
     """After every accepted step of the optimiser."""
 
