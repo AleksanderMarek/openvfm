@@ -12,4 +12,4 @@
 
 **Limits**: both specimens have been seen, so a new choice needs a third one as a test. 12 modes were found knowing the truth.
 
-**Records**: [modes in time](../records/smoothing-and-local-fits.md#modes-in-time), [second specimen](../records/calculix-second-specimen.md#does-the-linear-fit-with-its-width-rule-carry-over), [both specimens](../records/new-defaults.md), [smoothing over time](../records/noise-bias.md)
+**Records**: [modes in time](../records/smoothing-and-local-fits.md#modes-in-time), [second specimen](../records/calculix-second-specimen.md#does-the-linear-fit-with-its-width-rule-carry-over), [both specimens](../records/smoothing-and-local-fits.md#new-defaults), [smoothing over time](../records/noise-bias.md)

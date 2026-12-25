@@ -16,11 +16,19 @@ Present times on the laptop: i5-1135G7, 4 cores, 8 threads, AVX-512. What makes 
 | Yld2000-2D, a = 6, Ludwik | 26.5 / 26.7 | 8.38 / 10.4 | 46.9 / 47.2 | 13.9 / 15.3 | 367 / 368 | 120 / 123 | [Y](records/yld2000.md#timings) |
 | Yld2000-2D, a = 8, Ludwik | 27.7 / 27.8 | 7.67 / 8.64 | 47.3 / 47.6 | 14.4 / 15 | 374 / 378 | 122 / 123 | [Y](records/yld2000.md#timings) |
 
+Voce hardening, measured on 2026-12-24 with Rust 1.100.1 ([record](records/voce-hardening.md#time)); updates of fields were not timed:
+
+| Model | Stress, 1 thread | 4 threads | Work and Jacobian, 1 thread | 4 threads |
+|---|---|---|---|---|
+| Von Mises, Voce | 11.50 / 11.81 | 3.39 / 3.73 | 16.39 / 16.88 | 5.11 / 5.41 |
+| Hill48, Voce | 13.22 / 13.61 | 4.16 / 4.37 | 22.01 / 22.42 | 6.86 / 7.24 |
+| Yld2000-2D, a = 6, Voce | 22.81 / 23.35 | 7.28 / 7.97 | 42.02 / 42.75 | 13.01 / 14.14 |
+
 The machine was shared during these runs, so compare rows of different records with care.
 
 - **A whole identification** of `full_data` with von Mises and linear hardening, from (120, 500), on 1 and 8 threads: uniform field 35.0 / 35.5 and 8.60 / 9.07 ms, total fields 166 / 170 and 51.1 / 52.6, incremental fields 348 / 351 and 106 / 109 ([record](records/hill48.md#timings)). Materials with more parameters take longer: see the tables in the records.
 - **From displacements to F**, 50 steps, 4 threads: 9.1 / 9.5 ms with planes of width 2.7 ([record](records/raw-displacements.md#faster-f-and-areas)). Removing bending and `--method quadratic` cost several times as much: [`gradient-speed.md`](lessons/gradient-speed.md).
-- **Since then** the compiler changed to Rust 1.100.1. It is 3.4% slower for total fields on `full_data` with 1 thread and otherwise within the spread ([record](records/rust-1.100.md)). The table was not measured again.
+- **Since then** the compiler changed to Rust 1.100.1. It is 3.4% slower for total fields on `full_data` with 1 thread and otherwise within the spread ([record](records/von-mises-speed.md#rust-11001-in-place-of-1911)). The table was not measured again.
 - **Another machine**: a Ryzen 9 7950X, on the demonstrator ([record](records/demonstrator.md#the-demonstrator-on-a-ryzen-9-7950x-2026-12-24)).
 
 ```sh

@@ -26,7 +26,7 @@ Germain, Gonçalves, Barret, Andrade-Campos, Thuillier, 2025. Two conference pap
 ## What it means for us
 
 - The only real test found of whether a spread indicator predicts the use of the parameters. It does not here; identifiability measures do.
-- **Validate on a test the fit has not seen**, as #39 plans. For us the bulge test and dogbones play the part of the cup.
+- **Validate on a test the fit has not seen**, as done for the DC04 tests (#39). For us the bulge test and dogbones play the part of the cup.
 - *Inference*: states like those of the application are not enough if the parameters cannot be told apart.
 
 ## Where we differ or disagree

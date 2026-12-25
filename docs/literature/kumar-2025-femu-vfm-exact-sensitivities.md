@@ -41,7 +41,7 @@ Ranked by value.
 2. **Work on strain noise, not on smoother virtual fields.**
    - *Paper*: VFM errors come from displacement noise; the filter cuts the error in S from 22 to 1.6%, while changing the manual field does nothing (Tables 3 and 7).
    - *Inference*: this is the bias we measured: yield stress too high, initial hardening too low (theirs S D is 13% low at 1x). It arises in the stress update, before any virtual field acts. Sensitivity-based fields reduce it here but do not remove it (H -17 instead of -23% at 200 microstrain).
-   - **Suggestion**: keep the priority on issue 18 (filter width and time filter). Their moving least squares is of third order **[code]**, ours a local plane; we already compared orders (`docs/records/smoothing-and-local-fits.md`, "Width and order"), so there is nothing new to try.
+   - **Suggestion**: keep the priority on issue 27 (how to choose the filter in space and time). Their moving least squares is of third order **[code]**, ours a local plane; we already compared orders (`docs/records/smoothing-and-local-fits.md`, "Width and order"), so there is nothing new to try.
 3. **E and nu can be identified together with the plastic parameters, but we do not.**
    - *Paper*: from noiseless data VFM recovers all five to 0.03% (Table 1). It never tries this with noise.
    - *Inference*: E matters here. 205000 instead of 200500 MPa moves H by 46 MPa on the FE displacements of `full_data`. In a joint fit E could absorb other errors: in `dn45` the first three steps disagree with the force by 2 to 12%.
@@ -54,7 +54,7 @@ Ranked by value.
    - *Paper*: with plane stress assumed, VFM is within 2% up to 0.06 mm thickness, up to 2.2% off at 0.1 mm, and 2 to 11% at 0.2 mm (Table 6).
    - *Inference*: relative to the notch radius these are 0.4, 0.6 and 1.25. Our deep-notched shape has 1.5 / 13.5 = 0.11, which is safe. The `hole-notches` shape has 0.5 to 1.0; its data are plane stress by construction, but a real 1.5 mm specimen would carry an error of a few percent.
    - **Suggestion**: for the third specimen keep radii above about 4 mm, or check with a 3D model in `scripts/fe`.
-6. **FEMU: no change as a method, but useful as a check.** Run the FE model once with the identified parameters and compare displacements and force, as in their Table 4. `scripts/fe` does this for von Mises; `dn45` needs a Hill48 UMAT.
+6. **FEMU: no change as a method, but useful as a check.** Run the FE model once with the identified parameters and compare displacements and force, as in their Table 4. `scripts/fe` does this for von Mises and, with the UMAT `umat_hill.f`, for Hill48.
 
 ## Where we differ or disagree
 
