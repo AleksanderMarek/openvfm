@@ -2,7 +2,7 @@
 
 > For agents. People: see [the page on this study](README.md).
 
-Condensed on 2026-12-25 to the evidence for the present conclusions. The full text is in commit `a907c47`: `git show a907c47:studies/anisotropy_fe/log.md`.
+Condensed on 2026-12-25 to the evidence for the present conclusions. The full text is in commit `91db666`: `git show 91db666:studies/anisotropy_fe/log.md`.
 
 **Words.** *Total*: total SBVFs, fields and scales follow the parameters. *Fixed*: sensitivity fields of an isotropic material, computed once, never updated. A number such as 30 is the pull in degrees to the rolling direction; the material angle in the code is 90 - pull. Triples are values in tension at 0/45/90 degrees, stress in MPa at a plastic strain of 0.002. Starts (8), bounds and settings are those of the DC04 [`protocol.md`](../dc04/protocol.md). "Stress error": largest RMS difference of the flow curves in tension from 0.002 to 0.1, over every 5 degrees from 0 to 90; "r error": largest difference over the same angles.
 

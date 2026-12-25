@@ -144,7 +144,7 @@ def test_strings_of_the_enums(test):
 
 def test_numbers_and_their_words(test):
     """The expected F, at one point of the last step, is that of the version before these
-    arguments changed (commit d52ad6e), where `keep` was bending="keep"."""
+    arguments changed (commit 34d114d), where `keep` was bending="keep"."""
     x, y, ux, uy = test
     time = np.linspace(0.1, 1, 24)[:, None, None]
     rng = np.random.default_rng(1)

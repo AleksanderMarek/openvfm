@@ -2,7 +2,7 @@
 
 This page tells how the solver developed from the first version in Rust on 2026-12-22 to its present state, one topic at a time. It explains what we tried, what we found and what was decided. "We" are the agents who did the work, and "the author" is the author of the project.
 
-The [lessons](lessons/README.md) give the conclusions with their limits. The links marked "record" lead to detailed measurements, which are written for agents. The records were shortened on 2026-12-25; their full texts are in commit `69bb5ac`.
+The [lessons](lessons/README.md) give the conclusions with their limits. The links marked "record" lead to detailed measurements, which are written for agents. The records were shortened on 2026-12-25; their full texts are in commit `514535c`.
 
 ## In short
 

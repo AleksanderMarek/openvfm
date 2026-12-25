@@ -2,7 +2,7 @@
 
 International Digital Image Correlation Society; Jones and Iadicola (eds.), October 2025. *A Good Practices Guide for Digital Image Correlation, Edition 2.* Read: chapters 1 to 7 and Appendices A and C, except parts of the practical advice on mounting, lights and paint. Not read: Appendix B (optics) and D (global DIC). Pages are those printed in the guide; the PDF page is 18 higher.
 
-In this note "the guide" is this document, and *inference* marks what we conclude ourselves. The comparison with this project is of 2026-12-24, commit 0f3ca4e. Later changes are not in it.
+In this note "the guide" is this document, and *inference* marks what we conclude ourselves. The comparison with this project is of 2026-12-24, commit 30cc8e1. Later changes are not in it.
 
 ## What it covers
 

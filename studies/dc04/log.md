@@ -2,7 +2,7 @@
 
 > For agents. People: see [the page on this study](README.md).
 
-Condensed on 2026-12-25 to the evidence for the present conclusions. The full text, with all tables of fits, is in commit `a907c47`: `git show a907c47:studies/dc04/log.md`. Rules set before the fits, with later changes: [`protocol.md`](protocol.md), and [`fixed-fields.md`](fixed-fields.md) for the known material.
+Condensed on 2026-12-25 to the evidence for the present conclusions. The full text, with all tables of fits, is in commit `91db666`: `git show 91db666:studies/dc04/log.md`. Rules set before the fits, with later changes: [`protocol.md`](protocol.md), and [`fixed-fields.md`](fixed-fields.md) for the known material.
 
 **Words.** *Total*: total SBVFs, fields and scales follow the parameters. *Fixed*: nine sensitivity fields of the isotropic material, computed once, never updated. *Planes*: the linear strain fit, sigma 2.65; *quadratic*: `--method quadratic`; *8 rows*: 8 rows removed at each loaded end after the fit of F. *Prepared*: F of the author's files (Gaussian of sigma 2, differences, trimmed); *raw*: our planes on the DIC displacements. "45" means the sound tests of that angle together, "30+45" both angles. Sound tests: all but DN-45-2, DN-30-3, DN-60-3, which bent and which the paper left out. Triples are values at 0/45/90 degrees to the rolling direction, stress in MPa at a plastic strain of 0.002. "8 / 8": starts of eight which end at the best minimum. **"Fails"**: an r-value below 0, a parameter on a bound, or no convergence. Material angle in the code is 90 minus the angle in the name: DN-30 has 60, DN-60 has 30.
 

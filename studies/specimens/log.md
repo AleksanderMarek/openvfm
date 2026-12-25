@@ -2,7 +2,7 @@
 
 > For agents. People: see [the page on this study](README.md).
 
-Condensed on 2026-12-25 to the evidence for the present conclusions. The full text, with the sizing runs and the smoke test, is in commit `a907c47`: `git show a907c47:studies/specimens/log.md`.
+Condensed on 2026-12-25 to the evidence for the present conclusions. The full text, with the sizing runs and the smoke test, is in commit `91db666`: `git show 91db666:studies/specimens/log.md`.
 
 2026-12-24, issue #54: does one test of another shape determine the yield surface of a DC04-like Yld2000-2D material better than one deep-notched test, or as well as three? Shapes, regions and pulls: [specimen-shapes.md](specimen-shapes.md). Material, fits and measures: "Hill48 fitted to a Yld2000-2D material" in [`../anisotropy_fe/log.md`](../anisotropy_fe/log.md#hill48-fitted-to-a-yld2000-2d-material-by-angle-of-pull). Data: `data/shapes` on the workstation, fits in `data/shapes/fits` and `fits_two`; the CalculiX results (`job.dat`, `job.frd`) were deleted, so section forces need a run of `job.inp` again.
 

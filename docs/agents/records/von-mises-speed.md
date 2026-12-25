@@ -16,7 +16,7 @@ From (210, 1600), small strain. `cargo run --release --example bench_fast -- qui
 - On one thread, a new form of the return mapping gave a factor of 6.5, AVX-512 another 6.5, contiguous memory 1.14, and no dynamic dispatch 1.02. The Newton solve was the bottleneck, not the memory layout.
 - Largest stress difference from the scalar reference: 1.8e-5 MPa, mostly from strain increments stored as f32. Arithmetic is f64.
 - **All arithmetic in f32 was dropped**: 1.4 to 1.7 times faster with 1.9e-4 MPa error, but the fit failed its convergence test from (120, 500). f32 early and f64 to finish is untested.
-- **A closure given to `array::map` or `bool::then` in SIMD code is compiled without AVX-512.** The first update of the sensitivity fields took 140 ms because of it, later 28.8. A first version of the Hill48 code also made von Mises fits with sensitivity-based fields 8% slower in this way (from the full record of Hill48 in `69bb5ac`, added on 2026-12-25).
+- **A closure given to `array::map` or `bool::then` in SIMD code is compiled without AVX-512.** The first update of the sensitivity fields took 140 ms because of it, later 28.8. A first version of the Hill48 code also made von Mises fits with sensitivity-based fields 8% slower in this way (from the full record of Hill48 in `514535c`, added on 2026-12-25).
 - **Sustained load throttles the laptop**: the same run then takes 10 to 15 ms instead of 7 to 8. Compare versions in alternation, with pauses.
 
 ## Identification with the uniform field

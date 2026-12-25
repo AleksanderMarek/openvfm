@@ -4,7 +4,7 @@
 
 The evidence behind the [lessons](../../lessons/README.md): what was measured, with command, data, date and limits. How the work went is in [`history.md`](../../history.md).
 
-- **The records were condensed on 2026-12-25**, at the user's request. Kept: numbers which support a present conclusion, criteria set beforehand with their outcome, misses, and rejected options with the reason. Left out: superseded tables, intermediate values and repaired faults. The full texts are in commit `69bb5ac`: `git show 69bb5ac:docs/records/<file>`.
+- **The records were condensed on 2026-12-25**, at the user's request. Kept: numbers which support a present conclusion, criteria set beforehand with their outcome, misses, and rejected options with the reason. Left out: superseded tables, intermediate values and repaired faults. The full texts are in commit `514535c`: `git show 514535c:docs/records/<file>`.
 - A record says what was true on its date.
 - Studies of one material or paper have their own logs in [`studies`](../../../studies/README.md).
 - **Adding one**: a new section or file, with date, command, data and limits, and a line here. Write the outcome first.

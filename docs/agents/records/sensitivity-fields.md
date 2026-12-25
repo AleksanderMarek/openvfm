@@ -115,7 +115,7 @@ Time of the 6 default starts on a 32-thread machine, one run: 71 s with 3.1, 22 
 
 ## Final data of the public dataset
 
-2026-12-25, `data/public_dataset_whole`, made by `scripts/dataset/make_dataset.py` at commit 7ec6f4d (DIC on one thread, seeds 1; 2, 3, 4), Ryzen 9 7950X. Specimen `deep-notched-tall`, whole notch. DIC on 169 x 247 points, 30.9 mm high; identified without 8 rows at each loaded end (27.9 mm, 26347 points). Default divisor 1.5, total SBVFs, from F.
+2026-12-25, `data/public_dataset_whole`, made by `scripts/dataset/make_dataset.py` at commit 40e0e0d (DIC on one thread, seeds 1; 2, 3, 4), Ryzen 9 7950X. Specimen `deep-notched-tall`, whole notch. DIC on 169 x 247 points, 30.9 mm high; identified without 8 rows at each loaded end (27.9 mm, 26347 points). Default divisor 1.5, total SBVFs, from F.
 
 - 12 of 12 starts at one material, 21 to 65 evaluations. Yield stress at p = 0.002 at 0, 45, 90 degrees 195.83, 203.53, 197.73, equibiaxial 221.43 MPa (true 195.7, 204.1, 198.6, 223.1); r 1.840, 1.374, 2.036 (true 1.907, 1.350, 2.048). Force misfit 0.28 to 0.35%.
 - One start, 32 threads, idle, 7 repeats: 1.431 / 1.442 s; load 113 / 116 ms, prepare 45 / 59 ms, virtual mesh 14 / 14 ms. Six default starts, one run: 1.34 to 1.97 s each, 9.76 s.
@@ -135,7 +135,7 @@ Time of the 6 default starts on a 32-thread machine, one run: 71 s with 3.1, 22 
 
 Rows beyond the region hardly matter; the whole notch halves the error of r at 0 degrees.
 
-**Before**: a first version (commit 404ebe6, the low region of 17.5 mm which cuts the notches, seeds 2, 3, 5) gave r 1.791, 1.346, 2.038 with 66 to 89 evaluations and 3.70 / 3.71 s for one start. Its von Mises test was another specimen. Remade from the dataset alone on the same computer, all its fields were identical.
+**Before**: a first version (commit 238c0de, the low region of 17.5 mm which cuts the notches, seeds 2, 3, 5) gave r 1.791, 1.346, 2.038 with 66 to 89 evaluations and 3.70 / 3.71 s for one start. Its von Mises test was another specimen. Remade from the dataset alone on the same computer, all its fields were identical.
 
 **Digits**: copies with 9, 7 and 6 significant digits, fits from F and from displacements. Yld2000-2D: same printed stresses and r-values with all. Von Mises: 9 digits identical, 7 at most 0.003 MPa in K, 6 up to 0.09 MPa in K (exact F, uniform). The dataset has 7, and no `strain/` in noisy tests.
 

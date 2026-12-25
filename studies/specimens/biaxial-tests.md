@@ -70,7 +70,7 @@ Literature study for issue #47, 2026-12-24. No simulation was done. The work is 
 
 ## What VFM needs with two loaded axes
 
-*Inference throughout, from the principle of virtual work and from reading the code at commit 2837d56.*
+*Inference throughout, from the principle of virtual work and from reading the code at commit 84195d5.*
 
 **Equilibrium.** Cut the specimen across the four arms. With `P` the first Piola-Kirchhoff stress,
 
