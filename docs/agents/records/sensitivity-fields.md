@@ -112,3 +112,14 @@ Time of the 6 default starts on a 32-thread machine, one run: 71 s with 3.1, 22 
 - **91% of the swing (squared) lies along the weakest singular direction** of the Jacobian scaled by the parameters, mainly alpha_3 against alpha_6 and alpha_2; its singular value is 1/257 of the largest. With seeds 1, 1, 1 it is 1/268, so the flat direction does not explain the difference between seeds. That is open.
 - **Tried in a scratch copy, not in the code**: fields at `A + w (B - A)`, A the last field point and B the present parameters, w from the secant of the last two moves. 26 evaluations on seeds 2, 3, 5, 22 on 1, 1, 1, 26 and 18 on `dic2` and `dic3`, same material. One start, Yld2000-2D total only.
 - The published checks on `full_data` and `exact_linear` were not run: no such data on this machine.
+
+## Final data of the public dataset
+
+2026-12-25, `data/public_dataset_v1`, made by `scripts/dataset/make_dataset.py` at commit 404ebe6 (DIC on one thread, seeds 2, 3, 5), Ryzen 9 7950X. Command as above with the default divisor 1.5.
+
+- 12 of 12 starts (as above) at one material, 66 to 89 evaluations. Yield stress at p = 0.002 at 0, 45, 90 degrees 197.04, 204.20, 199.25, equibiaxial 222.91 MPa (true 195.7, 204.1, 198.6, 223.1); r 1.791, 1.346, 2.038 (true 1.907, 1.350, 2.048).
+- One start, 32 threads, idle, 7 repeats: 3.696 / 3.705 s; load 26 / 27 ms, prepare 23 / 39 ms, virtual mesh 11 / 11 ms. Six default starts, one run: 3.45 to 3.91 s each, 22.4 s.
+- 45 degrees alone: 1 of 6 starts converges, with a6 on a bound. Hill48 on the three: r 1.137, 1.122, 1.230, force within 0.28 to 0.44%.
+- Von Mises, largest error of Y0, K, n: exact 0.17% uniform, 0.23% total; noisy 1.82% and 0.88%.
+- **Repeats**: images and DIC made again from the dataset alone (`make_images.py <dataset>/settings.toml --dic`, no CalculiX) give identical files Ux, Uy, Uz, X, Y for all four tests. Same computer; another processor was not tried. Build 536 s, repeat 421 s.
+- r at 0 degrees is low with four sets of seeds (1.79 to 1.81), so probably a bias. Cause not tested.

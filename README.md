@@ -1,6 +1,6 @@
 # VFM in Rust
 
-This program finds the parameters of a material model from full-field measurements of a mechanical test. It uses the virtual fields method (VFM), and one identification takes milliseconds.
+This program finds the parameters of a material model from full-field measurements of a mechanical test. It uses the virtual fields method (VFM), and it is fast: a simple model takes milliseconds, and an anisotropic model with 10 parameters takes seconds or less.
 
 The project has two aims. The first is a fast and accurate solver for the VFM. The second is an experiment: we want to know how far coding agents can take such a program under the guidance of an expert.
 
@@ -62,7 +62,11 @@ The [glossary](GLOSSARY.md) explains the terms.
 
 **Accuracy.** We test the solver on simulated tests, because their true parameters are known. If the solver receives the exact strain, the yield stress and the hardening modulus are correct within 0.1%. With displacements from DIC images, the errors are up to about 2% on a specimen with wide notches. With tight notches they are larger, about 3% for the yield stress and 6% for the hardening modulus. The reason is the calculation of strain near the edges, which is an [open problem](docs/open-problems/strain-near-edges.md).
 
-**Speed.** With 16896 points and 50 load steps, an identification takes 9 ms with the uniform virtual field and about 50 ms with SBVFs, on a laptop. The MATLAB program of 2020 needed several minutes for the same data. More times are in [Speed of the solver](docs/speed.md).
+**Speed.** With 16896 points and 50 load steps, an identification takes 9 ms with the uniform virtual field and about 50 ms with SBVFs, on a laptop. The MATLAB program of 2020 needed several minutes for the same data.
+
+A model for anisotropic sheets needs more time. We fitted Yld2000-2D, with 10 parameters, to three simulated tests together. Their displacements come from DIC on images with realistic noise, and each test has 17274 points and 50 load steps. One identification takes about 4 s on a desktop computer. We started it from 12 different points, and all of them led to the same material. The yield stress is correct within 0.7% at 0, 45 and 90 degrees to the rolling direction. The r-value is less accurate: at 0 degrees it is 1.79 instead of 1.91.
+
+More times are in [Speed of the solver](docs/speed.md).
 
 ## First steps
 
