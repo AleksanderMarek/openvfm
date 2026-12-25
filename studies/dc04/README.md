@@ -63,7 +63,7 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 
 ## What is not proven
 
-- **We did not show that the model is the cause.** The simulated differences have the right direction. Their size depends on the type of virtual fields. With frozen SBVFs, which do not change during the identification, it is only about half of the real size.
+- **We did not show that the model is the cause.** In [simulated tests](../anisotropy_fe/README.md#how-much-of-the-real-disagreement-does-this-explain), a wrong model causes the same pattern of differences between the angles, but only about 40 to 80% of their size. The rest is not explained.
 - **The failures at 60 degrees are not explained.** They did not occur in our simulated tests at 60 degrees.
 - **We do not know the true parameters.** We can compare tests with each other, but we cannot say which result is right.
 - **The evidence is small.** There are two or three good tests for each angle. For DN-30-2 and DN-60-2 the calibration of the two cameras is poor. We used it as it was measured and did not adjust it.

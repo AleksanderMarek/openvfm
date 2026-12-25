@@ -127,7 +127,7 @@ The five default roles, with label names unchanged. See `docs/agents/triage-labe
 
 ### Documentation
 
-Text which people read (README files, `docs/`, `studies/`, reports, diagrams) follows the skill `technical-docs` in `.claude/skills`. Read it before you write or change such text. Notes by agents for agents go to `docs/agents/`. Before work on a problem which has a page in `docs/open-problems/`, read the page: a new attempt needs a new idea and the user's agreement.
+Text which people read (README files, `docs/`, `studies/`, reports, diagrams) follows the skill `technical-docs` in `.claude/skills`. Read it before you write or change such text, and before you explain a result of a study to the user. Notes by agents for agents go to `docs/agents/`. Before work on a problem which has a page in `docs/open-problems/`, read the page: a new attempt needs a new idea and the user's agreement.
 
 ### Domain docs
 

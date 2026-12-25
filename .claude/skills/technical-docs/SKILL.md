@@ -1,6 +1,6 @@
 ---
 name: technical-docs
-description: Write or rewrite documentation for human readers in this project, as a story in plain English. Use for any text in README files, docs/, studies/ or python/README.md, for Mermaid diagrams, and for reports which a person will read.
+description: Write or rewrite documentation for human readers in this project, as a story in plain English. Use for any text in README files, docs/, studies/ or python/README.md, for Mermaid diagrams, for reports which a person will read, and for explaining a result or a decision to the user.
 ---
 
 # Technical documentation
@@ -33,6 +33,25 @@ The reader must understand each sentence on the first reading. The usual fault o
 3. **Write the story**: the problem, what we tried, what we found, what we decided. Describe the present state. Tell a repaired fault only if it teaches the reader something.
 4. **Draw a diagram** if the page describes a process with branches or a loop, or how parts connect. Read [DIAGRAMS.md](DIAGRAMS.md) first.
 5. **Check** with the list at the end. Done when every sentence passes.
+
+## Explaining a result
+
+**The reader has not seen the records.** You have just read them, so labels and steps which feel known to you are missing for the reader. Tell a study in this order, and leave no part out:
+
+1. **The question**, in the words of the subject.
+2. **What was done**: which material, simulated or real, which model was fitted to it, and on which data.
+3. **What was compared**: the quantity with its name (r-values, flow curve, stress), and with what.
+4. **What each outcome would mean**, before the numbers: "if Hill48 were correct, the three tests would give the same r-values".
+5. **The values themselves**, a few of them, before any ratio or score made from them. Then say what the ends of the score mean: 1 is the whole effect, 0 is none.
+6. **The conclusion** in one sentence, then what it does not show.
+
+Three more rules:
+
+- **Compare like with like.** Both sides differ only in what is studied. Name each difference which remains. If the only comparison is unfair, say so before its number.
+- **Keep the labels of a record in the record**: "statement A", "size", "mixed", "fixed", "by the rule". A limit appears only with its meaning and who chose it. If it has no physical meaning, give the values and leave it out.
+- **A simulation shows how large an effect can be.** Its material is an example and not the real one, so conclude about the size of the effect.
+
+The same order holds for a question to the user: they can decide only if the question can be understood on its own. If they ask what a term means, the text has failed: correct the page too, not only the answer.
 
 ## Sentences
 
@@ -92,3 +111,4 @@ Read the text once as the reader, from the top, and rewrite each sentence for wh
 3. Is every term known or explained above?
 4. Does it say why the reader should care, or can it go?
 5. Is every fact still the same as in its source?
+6. Can a reader who knows only this page say what was done, what was compared with what, and what follows?
