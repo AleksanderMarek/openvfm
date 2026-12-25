@@ -1,0 +1,155 @@
+"""The public dataset (issue 66), from solved CalculiX models to its folders.
+
+    uv run --project scripts/dic scripts/dataset/make_dataset.py \\
+        --fe <folder> --work <new folder> --output <new folder>
+
+`--fe` holds `von_mises/` and `yld2000_30/`, `_45/`, `_60/`, each with the `work/` of
+`scripts/fe/specimen.py --work`, and for von Mises also its `--output` as `displacements/`
+and its `--exact` as `exact/`. `dataset.md` has the commands which made them. `--work` keeps
+images and logs, about 10 GB. Commit first: the commit goes into the README of the dataset.
+"""
+
+import argparse
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+SOLVER = ROOT / "target/release/vfm_rust"
+TESTS = {
+    "von_mises": "von_mises/noisy",
+    "yld2000_30": "yld2000/30",
+    "yld2000_45": "yld2000/45",
+    "yld2000_60": "yld2000/60",
+}
+MATERIAL = (
+    "youngs_modulus = 200_000   # MPa\npoisson_ratio = 0.3\nthickness = 1.5   # mm\n"
+)
+SOURCE = 'data = "F"   # --from displacements starts from Ux and Uy instead\n'
+TRUTH = 'truth = { hardening = "ludwik", y0 = 174, k = 504, n = 0.51 }   # MPa\n'
+
+
+def run(log: Path, *command) -> None:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "w") as out:
+        done = subprocess.run([str(c) for c in command], stdout=out, stderr=out)
+    if done.returncode:
+        raise SystemExit(f"failed: see {log}")
+
+
+def git(*arguments: str) -> str:
+    done = subprocess.run(
+        ["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def make_noisy(name: str, work: Path, output: Path) -> None:
+    """Images, DIC, then F, strain and areas from Ux and Uy."""
+    run(
+        work / f"logs/{name}_images.log",
+        sys.executable,
+        ROOT / "scripts/dic/make_images.py",
+        output / "settings.toml",
+        "--output",
+        work / "made",
+        "--tests",
+        name,
+        "--dic",
+    )
+    folder = output / TESTS[name]
+    folder.mkdir(parents=True)
+    # Without Uz the program removes no bending.
+    for item in ("X.csv", "Y.csv", "FGlob.csv"):
+        shutil.copy(work / "made" / name / "fields" / item, folder)
+    for item in ("Ux", "Uy"):
+        shutil.copytree(work / "made" / name / "fields" / item, folder / item)
+    prepared = work / "prepared" / name
+    run(
+        work / f"logs/{name}_strain.log",
+        SOLVER,
+        folder,
+        *("--thickness", 1.5, "--youngs-modulus", 200000, "--poisson-ratio", 0.3),
+        *("--method", "linear", "--smoothing", 2.65, "--modes", "all"),
+        *("--write", prepared),
+    )
+    # Its stress/ is that of a von Mises fit, so it stays behind.
+    shutil.copy(prepared / "area.csv", folder)
+    for item in ("F", "strain"):
+        shutil.copytree(prepared / item, folder / item)
+
+
+def copy_exact(source: Path, folder: Path) -> None:
+    folder.mkdir(parents=True)
+    exact, moved = source / "exact", source / "displacements"
+    for name in ("X.csv", "Y.csv", "FGlob.csv"):
+        a, b = (np.genfromtxt(f / name, delimiter=",") for f in (exact, moved))
+        if not np.allclose(a, b, rtol=0, atol=1e-9, equal_nan=True):
+            raise SystemExit(f"{name} differs between {exact} and {moved}")
+    for name in ("X.csv", "Y.csv", "area.csv", "FGlob.csv"):
+        shutil.copy(exact / name, folder)
+    for name in ("F", "strain", "stress"):
+        shutil.copytree(exact / name, folder / name)
+    for name in ("Ux", "Uy"):
+        shutil.copytree(moved / name, folder / name)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    for name in ("--fe", "--work", "--output"):
+        parser.add_argument(name, type=Path, required=True)
+    args = parser.parse_args()
+    fe, work, output = (p.resolve() for p in (args.fe, args.work, args.output))
+    for folder in (work, output):
+        if folder.exists():
+            raise SystemExit(f"{folder} exists; choose a new folder")
+    if git("status", "--porcelain"):
+        raise SystemExit("commit first: the README of the dataset names the commit")
+    subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
+
+    output.mkdir(parents=True)
+    shutil.copy(HERE / "settings.toml", output)
+    text = (HERE / "dataset.md").read_text()
+    (output / "README.md").write_text(text.replace("COMMIT", git("rev-parse", "HEAD")))
+    for name in TESTS:
+        run(
+            work / f"logs/{name}_model.log",
+            sys.executable,
+            ROOT / "scripts/dic/fe_model.py",
+            fe / name / "work",
+            output / f"fe_models/{name}.npz",
+        )
+    copy_exact(fe / "von_mises", output / "von_mises/exact")
+    with ThreadPoolExecutor(len(TESTS)) as pool:
+        list(pool.map(lambda name: make_noisy(name, work, output), TESTS))
+
+    # Last, so that the strain above came from the settings which are written there.
+    for part, what in (
+        ("exact", "exact fields of the FE model"),
+        ("noisy", "stereo DIC of simulated images with noise"),
+    ):
+        (output / "von_mises" / part / "dataset.toml").write_text(
+            f'description = "von Mises, two notches: {what}"\n{SOURCE}{MATERIAL}{TRUTH}'
+        )
+    (output / "yld2000/dataset.toml").write_text(
+        f"# For the three tests in this folder.\n{MATERIAL}"
+    )
+    for pull in (30, 45, 60):
+        (output / f"yld2000/{pull}/dataset.toml").write_text(
+            f'description = "Yld2000-2D, pulled at {pull} degrees to the rolling '
+            f'direction: stereo DIC of simulated images with noise"\n{SOURCE}'
+            f"material_angle = {90 - pull}   # degrees from x to the rolling direction, "
+            "positive towards y\n"
+        )
+    print(output)
+
+
+if __name__ == "__main__":
+    main()

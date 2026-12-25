@@ -1,0 +1,59 @@
+# How the noisy fields of this dataset were made. From the root of the repository, in the
+# version which README.md names:
+#
+#     uv run --project scripts/dic scripts/dic/make_images.py \
+#         <dataset>/settings.toml --output <new folder> --dic
+#
+# draws the images and measures the displacements again; it needs no CalculiX. Another
+# --noise-seed gives other noise on the same patterns. Lengths are in mm unless they say
+# pixels. scripts/dic/images_example.toml explains the names.
+
+[images]
+shift = 0.1                 # motion of the sheet towards the cameras at the last step
+tilt = [0.2, 0.3]           # about x and y at the last step, degrees
+poses = 24                  # of the calibration plate
+threads = 4
+
+[look]
+preset = "realistic"
+
+[noise]                     # variance = a + b x grey level, 8 bits
+a = 0.41
+b = 0.0385
+vibration = 0.02            # pixels, random motion of every image along each axis
+seed = 1
+
+[dic]
+calibration = "target"
+subset = 21                 # pixels
+threads = 1                 # on several, the last digits change from run to run
+
+# Each test has a pattern, a calibration and noise of its own. With seed 4, DIC finds no
+# match for its first subset in the test at 60 degrees.
+[tests.von_mises]
+model = "fe_models/von_mises.npz"
+roi = 18.0
+margin = 60
+pattern_seed = 1
+noise_seed = 1
+
+[tests.yld2000_30]
+model = "fe_models/yld2000_30.npz"
+roi = 17.6
+margin = 100
+pattern_seed = 2
+noise_seed = 2
+
+[tests.yld2000_45]
+model = "fe_models/yld2000_45.npz"
+roi = 17.6
+margin = 100
+pattern_seed = 3
+noise_seed = 3
+
+[tests.yld2000_60]
+model = "fe_models/yld2000_60.npz"
+roi = 17.6
+margin = 100
+pattern_seed = 5
+noise_seed = 5
