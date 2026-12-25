@@ -32,6 +32,7 @@ Measurements in full: tables, commands, designs and limits written beforehand. T
 - [`new-defaults.md`](new-defaults.md): Both specimens side by side, and the results with the present defaults
 - [`free-edges.md`](free-edges.md): Protocol and comparison of `--method quadratic`
 - [`edges-by-kind.md`](edges-by-kind.md): `--method by-edge`, `--ends`, corners of notches and loaded ends, true cell areas
+- [`linear-or-quadratic.md`](linear-or-quadratic.md): Linear strain fit against quadratic near edges on 28 sets, and why linear stays the default
 - [`bending.md`](bending.md): Bending removed by W, on DC04 tests and flat sheets
 
 ## Noise

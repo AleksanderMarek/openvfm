@@ -294,6 +294,78 @@ fn fits_at_edges_are_quadratics_with_a_wider_window_at_the_outermost_points() {
     }
 }
 
+/// Points around the centre of a window, each with the weight of its value.
+type Weights = Vec<([f64; 2], f64)>;
+
+/// Derivative along x at the centre of a complete window of `2 reach + 1` points at unit
+/// distance, as weights of the values, by least squares with the terms up to `order`.
+fn slope_weights(order: i32, reach: i32, weight: impl Fn(f64) -> f64) -> Weights {
+    let offsets = || (-reach..=reach).map(f64::from);
+    let points: Vec<_> = offsets()
+        .flat_map(|y| offsets().map(move |x| [x, y]))
+        .collect();
+    let terms: Vec<(i32, i32)> = (0..=order)
+        .flat_map(|n| (0..=n).map(move |p| (n - p, p)))
+        .collect();
+    let of = |[x, y]: [f64; 2], (a, b): (i32, i32)| x.powi(a) * y.powi(b);
+    let design = DMatrix::from_fn(points.len(), terms.len(), |i, k| of(points[i], terms[k]));
+    let weights: Vec<f64> = points.iter().map(|p| weight(p[0]) * weight(p[1])).collect();
+    let weighted = DMatrix::from_fn(points.len(), terms.len(), |i, k| {
+        weights[i] * design[(i, k)]
+    });
+    let solution = (weighted.transpose() * design).try_inverse().unwrap() * weighted.transpose();
+    let row = solution.row(1);
+    points.into_iter().zip(row.iter().copied()).collect()
+}
+
+/// The two statements on strain windows in `GLOSSARY.md`.
+#[test]
+fn strain_windows_compare_as_the_glossary_says() {
+    let sigma = 2.65;
+    let gauss = |d: f64| (-0.5 * (d / sigma).powi(2)).exp();
+    let gaussian = slope_weights(1, 8, gauss);
+    let equal = |n: i32| slope_weights(1, (n - 1) / 2, |_| 1.0);
+
+    // In a complete window the quadratic terms leave the slope at the centre as it is.
+    for (linear, quadratic) in [
+        (&gaussian, slope_weights(2, 8, gauss)),
+        (&equal(11), slope_weights(2, 5, |_| 1.0)),
+    ] {
+        for ((_, a), (_, b)) in linear.iter().zip(&quadratic) {
+            assert!((a - b).abs() < 1e-12, "{a} not {b}");
+        }
+    }
+
+    // The noise is as in an equal window of 11 points, 4.2 sigma.
+    let noise = |w: &Weights| w.iter().map(|(_, w)| w * w).sum::<f64>().sqrt();
+    // The slope found for x^3 and x y^2, where the true one is 0.
+    let error = |w: &Weights, a: i32, b: i32| -> f64 {
+        w.iter().map(|([x, y], w)| w * x.powi(a) * y.powi(b)).sum()
+    };
+    let window = |of: &dyn Fn(&Weights) -> f64| {
+        // Between odd numbers of points by the power law which fits both.
+        let (target, sizes) = (of(&gaussian), [7, 9, 11, 13]);
+        let pairs = sizes.windows(2).map(|n| (n[0], n[1]));
+        let mut found = pairs.filter_map(|(n, m)| {
+            let (a, b) = (of(&equal(n)), of(&equal(m)));
+            let part = (target / a).ln() / (b / a).ln();
+            (0.0..=1.0)
+                .contains(&part)
+                .then(|| f64::from(n) * (f64::from(m) / f64::from(n)).powf(part))
+        });
+        found.next().unwrap() / sigma
+    };
+    let (noise, along, across) = (
+        window(&noise),
+        window(&|w| error(w, 3, 0)),
+        window(&|w| error(w, 1, 2)),
+    );
+    println!("N / sigma: noise {noise:.3}, smoothing along {along:.3}, across {across:.3}");
+    assert!((noise - 4.17).abs() < 0.05, "{noise}");
+    assert!((along - 4.47).abs() < 0.08, "{along}");
+    assert!((across - 3.46).abs() < 0.08, "{across}");
+}
+
 #[test]
 fn kinds_of_edges_follow_from_the_places_without_data() {
     let shape = (60, 50);
