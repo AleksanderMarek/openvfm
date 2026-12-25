@@ -30,7 +30,7 @@ Finally, we used the parameters to predict other tests: notched specimens at ano
 
 ## What we found
 
-**The forces are predicted well.** Parameters from two angles predict the force at the third angle within 2 to 5%. Parameters from the simple tensile tests are only within 7 to 15%. However, a good force proves little. One set of parameters predicted the forces within about 3%, although its r-values were negative, which is impossible for a metal.
+**The forces are predicted well.** Parameters from two angles predict the force at the third angle within 2 to 5%. The value of 5% comes from the pair of 45 and 60 degrees, whose fit did not converge, so it is not a firm result. Parameters from the simple tensile tests are only within 7 to 15%. However, a good force proves little. One set of parameters predicted the forces within about 3%, although its r-values were negative, which is impossible for a metal.
 
 **The r-values are wrong.** In the rolling direction, the measured r-value is 1.89. No good fit of the notched tests gives more than 1.7.
 
