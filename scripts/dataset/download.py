@@ -27,9 +27,9 @@ SUMS = "SHA256SUMS"
 SOURCE = ""
 # SHA-256 of each zip, from `pack.py`.
 PARTS = {
-    "von_mises": "a5537ac174c0d7182696535604a64dc556675825deafa157abf2bc954b73a648",  # 95 MB
-    "yld2000": "b4365785eabc05f748e5e6519c5361e5284ea10af23dd57087d717f204d50b8e",  # 102 MB
-    "fe_models": "fff4b637685bcd7b1d386bd7dc52587f9d3db5a106d3176cac2380a39791d4c9",  # 56 MB
+    "von_mises": "04f7e6dea126ab1d5d8a25fdda432497e7053c1edf2305883a915052fddeb465",  # 95 MB
+    "yld2000": "e3cccfb29dd688e7198c494da829e251fa930d3e58dd7250acf5dfdd4d72ecc0",  # 102 MB
+    "fe_models": "ad99c117d18866e1db71ffd61cffd2dc566b270182445a70effd8ceca9a2ee2f",  # 56 MB
 }
 DEFAULT = ("von_mises", "yld2000")
 DATA = Path(__file__).resolve().parents[2] / "data"
