@@ -37,6 +37,6 @@ A small difference remains, and we probably know its origin. The internal virtua
 - We tested von Mises materials on two notched specimens and one with a hole.
 - **Total SBVFs do not remove the error of the strain fit.** At tight notches, the yield stress is about 3% too low with total SBVFs and with the uniform virtual field alike.
 - **They are not better in every case.** We estimated how strongly noise on the measured force scatters the Ludwik parameter K. Total SBVFs reduced the scatter on one specimen and made no difference on another.
-- The scaling of the residuals decides whether incremental SBVFs are better than the uniform virtual field. The study of the [2017 paper](../../studies/paper_2017/log.md) explains this.
+- The scaling of the residuals decides whether incremental SBVFs are better than the uniform virtual field. The study of the [2017 paper](../../studies/paper_2017/README.md) explains this.
 
 **Records**: [SBVFs and MATLAB](../agents/records/sensitivity-fields.md), [noise](../agents/records/noise-bias.md), [realistic images](../agents/records/realistic-images.md#the-demonstrator-with-realistic-images), [both specimens](../agents/records/smoothing-and-local-fits.md#new-defaults), [Ludwik](../agents/records/ludwik-hardening.md#how-well-one-test-determines-y0-k-and-n)

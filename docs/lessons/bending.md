@@ -52,6 +52,6 @@ Most of these tests used order 4, the default at that time. On the demonstrator 
 - Two of the six tests have a poor calibration of the cameras, which we use as it was measured.
 - The correction for thinning follows from the geometry, so we keep it. The tests do not confirm it: four of six fit better without it.
 
-What the correction changed for the DC04 results is in the [study](../../studies/dc04/log.md).
+What the correction changed for the DC04 results is in the [study](../../studies/dc04/README.md).
 
 **Records**: [bending](../agents/records/bending.md), [order 3 as the default](../agents/records/bending.md#order-3-by-default-2026-12-24), [order on the real tests](../../studies/dc04/log.md#order-of-the-bending-polynomial-on-the-real-tests), [faulty edge points](../agents/records/stereo-dic.md#fe-specimen-50-load-steps)

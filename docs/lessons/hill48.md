@@ -33,7 +33,7 @@ We identified DC04 steel from one real test at 45 degrees. Only SBVFs with Ludwi
 
 Other choices failed. Incremental SBVFs, which use only the change of the sensitivity in each load step, ended at the limits of the allowed parameters. With Swift hardening, there were two solutions.
 
-The other real tests give different parameters at different angles. The [study of DC04](../../studies/dc04/log.md) describes this.
+The other real tests give different parameters at different angles. The [study of DC04](../../studies/dc04/README.md) describes this.
 
 ## What follows
 
