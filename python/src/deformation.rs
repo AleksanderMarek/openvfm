@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PySlice, PyTuple};
 use vfm::Force;
+use vfm::fast::Unloading;
 use vfm::strain::bending::Bending;
 use vfm::strain::displacement::{
     DisplacementError, Displacements, GradientOptions, Smoothing, Spacing, SpecimenFields, Trim,
@@ -18,7 +19,8 @@ use vfm::strain::local_fit::{
 use vfm::strain::modes::{Modes, ModesFound, keep_modes};
 
 use crate::arrays::{self, Input};
-use crate::problem::{Formulation, Problem, elasticity, parse_unloading};
+use crate::choice::{Choice, Chosen};
+use crate::problem::{Formulation, Problem, elasticity};
 use crate::run::compute;
 
 /// Default widths, in grid points, as on the command line.
@@ -36,6 +38,37 @@ enum Method {
     ByEdge(f64),
 }
 
+/// [`Method`] without its settings, as `method` of deformation() names it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum MethodName {
+    Linear,
+    Quadratic,
+    ByEdge,
+    Gaussian,
+}
+
+impl Choice for MethodName {
+    const CLASS: &str = "StrainMethod";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("LINEAR_FIT", Self::Linear),
+        ("QUADRATIC_FIT_NEAR_EDGES", Self::Quadratic),
+        ("QUADRATIC_FIT_AT_NOTCHES", Self::ByEdge),
+        ("GAUSSIAN_AVERAGE", Self::Gaussian),
+    ];
+}
+
+/// The window of the Gaussian.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Window {
+    Centred,
+    Matlab,
+}
+
+impl Choice for Window {
+    const CLASS: &str = "GaussianWindow";
+    const MEMBERS: &[(&str, Self)] = &[("CENTRED", Self::Centred), ("MATLAB", Self::Matlab)];
+}
+
 /// The deformation gradient of a test and the areas of its points, from deformation().
 ///
 /// Its arrays cannot be written to; take a .copy() to change one, and go on with
@@ -50,9 +83,9 @@ pub struct Deformation {
 }
 
 fn parse_method(
-    method: Option<&str>,
+    method: Option<MethodName>,
     smoothing: Option<&Bound<'_, PyAny>>,
-    window: Option<&str>,
+    window: Option<Window>,
 ) -> PyResult<Method> {
     let error = |text: String| Err(PyValueError::new_err(text));
     // The outer None if it was not given, the inner one for "none".
@@ -70,44 +103,39 @@ fn parse_method(
             }
         },
     };
-    let matlab = match window {
-        None | Some("centred") => false,
-        Some("matlab") => true,
-        Some(other) => return error(format!("unknown window '{other}': use centred or matlab")),
-    };
     let only_gaussian = window.is_some() || sigma == Some(None);
-    let method = method.unwrap_or(if only_gaussian { "gaussian" } else { "linear" });
-    if method == "gaussian" {
-        let sigma = sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
-        if matlab && sigma.is_none() {
-            return error("the MATLAB window needs smoothing".to_string());
-        }
-        let (kind, spacing): (fn(f64) -> Smoothing, _) = if matlab {
-            (Smoothing::matlab, Spacing::Mean)
-        } else {
-            (Smoothing::centred, Spacing::PerAxis)
-        };
-        return Ok(Method::Gaussian {
-            smoothing: sigma.map(kind),
-            spacing,
-        });
-    }
+    let method = method.unwrap_or(if only_gaussian {
+        MethodName::Gaussian
+    } else {
+        MethodName::Linear
+    });
     let of_width = match method {
-        "linear" => Method::Linear,
-        "quadratic" => Method::Quadratic,
-        "by-edge" => Method::ByEdge,
-        other => {
-            return error(format!(
-                "unknown method '{other}': use linear, quadratic, by-edge or gaussian"
-            ));
+        MethodName::Gaussian => {
+            let sigma = sigma.unwrap_or(Some(GAUSSIAN_SIGMA));
+            let matlab = window == Some(Window::Matlab);
+            if matlab && sigma.is_none() {
+                return error("the MATLAB window needs smoothing".to_string());
+            }
+            let (kind, spacing): (fn(f64) -> Smoothing, _) = if matlab {
+                (Smoothing::matlab, Spacing::Mean)
+            } else {
+                (Smoothing::centred, Spacing::PerAxis)
+            };
+            return Ok(Method::Gaussian {
+                smoothing: sigma.map(kind),
+                spacing,
+            });
         }
+        MethodName::Linear => Method::Linear,
+        MethodName::Quadratic => Method::Quadratic,
+        MethodName::ByEdge => Method::ByEdge,
     };
     if window.is_some() {
-        return error("window is for method \"gaussian\"".to_string());
+        return error(format!("window is for {}", MethodName::Gaussian.written()));
     }
     match sigma.unwrap_or(Some(FIT_SIGMA)) {
         Some(sigma) => Ok(of_width(sigma)),
-        None => error(format!("method \"{method}\" needs a width as smoothing")),
+        None => error(format!("{} needs a width as smoothing", method.written())),
     }
 }
 
@@ -253,13 +281,11 @@ fn run(
 ///
 /// The options and their defaults are those of the command line:
 ///
-/// method: "linear" (default), planes fitted around each point; "quadratic", with less
-/// bias and more noise near edges; "by-edge", quadratic at notches and holes only; or
-/// "gaussian", smoothing and differences, the default if window is given or smoothing is
-/// "none".
+/// method: a StrainMethod. LINEAR_FIT by default, or GAUSSIAN_AVERAGE if window is given
+/// or smoothing is "none".
 /// smoothing: standard deviation of the Gaussian weights in grid points, 2.65 by default,
-/// 2 for "gaussian"; "none", for "gaussian" only, takes differences alone.
-/// window: for "gaussian", "centred" (default) or "matlab".
+/// 2 for GAUSSIAN_AVERAGE; "none", for that only, takes differences alone.
+/// window: a GaussianWindow, for GAUSSIAN_AVERAGE; CENTRED by default.
 /// modes: modes in time to keep, "all" (default), "auto" (at least 20 steps) or a number.
 /// bending: with uz, "remove" (default) the strain of bending, by a polynomial of order 3
 /// for uz; an order from 2 to 10; or "keep".
@@ -282,9 +308,9 @@ pub fn deformation(
     uy: &Bound<'_, PyAny>,
     thickness: f64,
     uz: Option<&Bound<'_, PyAny>>,
-    method: Option<&str>,
+    method: Option<Chosen<MethodName>>,
     smoothing: Option<&Bound<'_, PyAny>>,
-    window: Option<&str>,
+    window: Option<Chosen<Window>>,
     modes: Option<&Bound<'_, PyAny>>,
     bending: Option<&Bound<'_, PyAny>>,
     trim: Option<&Bound<'_, PyTuple>>,
@@ -296,7 +322,7 @@ pub fn deformation(
             "thickness must be positive, not {thickness}"
         )));
     }
-    let method = parse_method(method, smoothing, window)?;
+    let method = parse_method(method.map(|m| m.0), smoothing, window.map(|w| w.0))?;
     let modes = parse_modes(modes)?;
     let bending = parse_bending(bending)?;
     let mut measured = displacements([x, y], [ux, uy], uz)?;
@@ -387,14 +413,15 @@ impl Deformation {
     }
 
     /// RMS of the noise in the components of F which changes between load steps, before
-    /// modes are removed. None with fewer than 20 steps, or for "gaussian" without modes.
+    /// modes are removed. None with fewer than 20 steps, or for GAUSSIAN_AVERAGE without
+    /// modes.
     /// Noise of the reference image, the same at every step, is not seen.
     #[getter]
     fn noise(&self) -> Option<f64> {
         self.modes.as_ref()?.noise
     }
 
-    /// Number of modes in time which were kept. None for "gaussian" without modes.
+    /// Number of modes in time which were kept. None for GAUSSIAN_AVERAGE without modes.
     #[getter]
     fn modes_kept(&self) -> Option<usize> {
         self.modes.as_ref().map(|modes| modes.kept)
@@ -414,13 +441,14 @@ impl Deformation {
         self.fields.bending.map(|found| found.bending)
     }
 
-    /// The width for `smoothing` which suits this noise, in grid points, for method
-    /// "linear" and a yield strain (Y0 / E). None if the noise is not known.
+    /// The width for `smoothing` which suits this noise, in grid points, for
+    /// StrainMethod.LINEAR_FIT and a yield strain (Y0 / E). None if the noise is not known.
     fn suggested_smoothing(&self, yield_strain: f64) -> PyResult<Option<f64>> {
         let Method::Linear(sigma) = self.method else {
-            return Err(PyValueError::new_err(
-                "the rule for the width is for method \"linear\"",
-            ));
+            return Err(PyValueError::new_err(format!(
+                "the rule for the width is for {}",
+                MethodName::Linear.written()
+            )));
         };
         if !(yield_strain > 0.0 && yield_strain.is_finite()) {
             return Err(PyValueError::new_err("yield_strain must be positive"));
@@ -432,10 +460,15 @@ impl Deformation {
     /// Prepare the identification, without a copy to Python and back.
     ///
     /// force: in N, one value for each load step, positive in tension.
-    /// formulation: "large" (default) or "small", which takes ln V as the strain.
-    /// The others are those of Problem.large_deformation().
+    /// youngs_modulus: in MPa. poisson_ratio: between -1 and 0.5. Both are known, not
+    /// identified.
+    /// material_angle: in degrees, from x to the rolling direction, positive towards y. The
+    /// pull is along y, so a specimen pulled at 30 degrees to the rolling direction has 60.
+    /// formulation: a Formulation, LARGE_DEFORMATION by default.
+    /// unloading: an Unloading, NONE by default, what to do where noise makes a yielding
+    /// point elastic for a step.
     #[pyo3(signature = (force, *, youngs_modulus, poisson_ratio, material_angle=0.0,
-        formulation="large", unloading="none"))]
+        formulation=Chosen(Formulation::Large), unloading=Chosen(Unloading::Elastic)))]
     #[expect(clippy::too_many_arguments, reason = "keywords in Python")]
     fn problem(
         &self,
@@ -444,19 +477,18 @@ impl Deformation {
         youngs_modulus: f64,
         poisson_ratio: f64,
         material_angle: f64,
-        formulation: &str,
-        unloading: &str,
+        formulation: Chosen<Formulation>,
+        unloading: Chosen<Unloading>,
     ) -> PyResult<Problem> {
         let force = Force::from_vec(Input::new(force, "force")?.steps()?);
-        let formulation = Formulation::parse(formulation)?;
         Problem::from_fields(
             py,
             &self.fields,
-            formulation,
+            formulation.0,
             &force,
             elasticity(youngs_modulus, poisson_ratio)?,
             material_angle,
-            parse_unloading(unloading)?,
+            unloading.0,
         )
     }
 

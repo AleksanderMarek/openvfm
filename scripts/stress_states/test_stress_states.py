@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import vfm_rust as vfm
 from stress_states import KINDS, Surface, kinds, plastic_history, turned
 
 YLD2000 = dict(Y0=164, K=459, n=0.43, a1=1.071, a2=1, a3=0.774, a4=0.899)
@@ -12,8 +13,8 @@ HILL = dict(Y0=180, H=1500, s22=160, s33=210, s12=95)
 @pytest.mark.parametrize(
     "surface",
     [
-        Surface("yld2000", "ludwik", YLD2000),
-        Surface("hill48", "linear", HILL),
+        Surface(vfm.YieldCriterion.YLD2000, vfm.HardeningLaw.LUDWIK, YLD2000),
+        Surface(vfm.YieldCriterion.HILL48, vfm.HardeningLaw.LINEAR, HILL),
     ],
 )
 def test_surface_agrees_with_the_solver(surface):

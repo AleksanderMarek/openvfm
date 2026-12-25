@@ -29,7 +29,7 @@ time = np.linspace(0.05, 1, 30)[:, None, None]
 uy = time * (0.02 * y + 0.12 * np.tanh((y + 12) / 4) * (1 + 0.03 * x))
 ux = time * -0.012 * x
 
-material = vfm.Material("von-mises", "ludwik")  # Y = Y0 + K p^n
+material = vfm.Material(vfm.YieldCriterion.VON_MISES, vfm.HardeningLaw.LUDWIK)
 truth = {"Y0": 174, "K": 504, "n": 0.51}
 
 # The force in N which balances the exact displacements of this material.
@@ -58,15 +58,32 @@ for smoothing in (1.5, 2.65, 4):
 | | |
 |---|---|
 | `deformation(x, y, ux, uy, thickness=...)` | F, areas and noise. `method`, `smoothing`, `window`, `modes`, `bending`, `trim`, `ends` and the defaults are those of the command line |
-| `Deformation.problem(force, ...)` | prepares a test; `material_angle` for anisotropy |
+| `Deformation.problem(force, ...)` | prepares a test; `formulation`, `unloading`, and `material_angle` for anisotropy |
 | `Problem.large_deformation(f, x, y, area, force, ...)`, `Problem.small_strain(strain, ...)` | the same from your own F or strain |
-| `Problem.set_fields(...)` | `"uniform"`, `"total"`, `"incremental"`, or your own virtual fields |
+| `Problem.set_fields(...)` | a `VirtualFields`: the uniform virtual field or sensitivity-based virtual fields (SBVFs); or your own virtual fields |
 | `identify(problems, material, start, ...)` | one or several tests; `lower`, `upper`, `update` |
 | `Problem.stress`, `.plastic_strain`, `.residuals`, `.jacobian` | at given parameters; the last two suit `scipy.optimize.least_squares` |
-| `Material(criterion, hardening)` | `"von-mises"`, `"hill48"`, `"yld2000-rolling"` or `"yld2000"`, each with `"linear"`, `"ludwik"`, `"swift"` or `"voce"`; flow curve, yield stress and r-value against angle |
+| `Material(criterion, hardening)` | a `YieldCriterion` with a `HardeningLaw`; flow curve, yield stress and r-value against angle |
 | `set_threads(n)` | for all calls; use 1 with many processes |
 
 `help(vfm_rust.identify)` and the others have the arguments with their units.
+
+## Choices
+
+Where an argument is a choice between fixed names, it takes a member of an enum, for example `vfm.HardeningLaw.LUDWIK`. Your editor lists the members and shows what each one means. A string is a `TypeError`, whose message names the members.
+
+| Enum | Argument | Members |
+|---|---|---|
+| `YieldCriterion` | `criterion` of `Material` | `VON_MISES` (default), `HILL48`, `YLD2000_ROLLING`, `YLD2000` |
+| `HardeningLaw` | `hardening` of `Material` | `LINEAR` (default), `LUDWIK`, `SWIFT`, `VOCE` |
+| `StrainMethod` | `method` of `deformation` | `LINEAR_FIT` (default), `QUADRATIC_FIT_NEAR_EDGES`, `QUADRATIC_FIT_AT_NOTCHES`, `GAUSSIAN_AVERAGE` |
+| `GaussianWindow` | `window` of `deformation` | `CENTRED` (default), `MATLAB` |
+| `Formulation` | `formulation` of `Deformation.problem` | `LARGE_DEFORMATION` (default), `SMALL_STRAIN` |
+| `VirtualFields` | `fields` of `set_fields` | `UNIFORM` (default), `TOTAL_SBVF`, `INCREMENTAL_SBVF` |
+| `Unloading` | `unloading`, where a test is prepared | `NONE` (default), `HOLD`, `EXTRAPOLATE`, `HOLD_UNTIL_YIELD` |
+| `UpdateRule` | `update` of `identify` | `SELECTIVE` (default), `EVERY_STEP` |
+
+The value of each member is a short word, so `vfm.HardeningLaw("ludwik")` turns a word from a file into the member. The words are those of the command line, with one exception: `--yield yld2000` of the command line is `YieldCriterion.YLD2000_ROLLING`.
 
 - Arrays are `[step, row, column]`, F is `[..., 2, 2]` with `F[..., 0, 1]` = dx/dY, strain and stress are `[..., 3]` with 11, 22, 12 and tensor shear. The rest is in [`docs/conventions.md`](../docs/conventions.md).
 - **Give a start and bounds.** Unlike the command line, there are no default ones.

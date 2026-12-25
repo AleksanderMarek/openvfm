@@ -62,8 +62,8 @@ def steps_in(folder: Path) -> int:
 class Surface:
     """A material with its parameters."""
 
-    criterion: str
-    hardening: str
+    criterion: vfm.YieldCriterion
+    hardening: vfm.HardeningLaw
     parameters: dict[str, float]
     exponent: int | None = None
 
@@ -80,16 +80,16 @@ class Surface:
         """Equivalent stress of (..., 3), components 11, 22, 12 in material axes."""
         s11, s22, s12 = np.moveaxis(np.asarray(stress, float), -1, 0)
         p = self.parameters
-        if self.criterion == "von-mises":
+        if self.criterion is vfm.YieldCriterion.VON_MISES:
             return np.sqrt(s11**2 - s11 * s22 + s22**2 + 3 * s12**2)
-        if self.criterion == "hill48":
+        if self.criterion is vfm.YieldCriterion.HILL48:
             y0 = float(self.flow_stress(np.zeros(1))[0])
             a, b, c = ((y0 / p[n]) ** 2 for n in ("s22", "s33", "s12"))
             h = (1 + a - b) / 2
             return np.sqrt(s11**2 - 2 * h * s11 * s22 + a * s22**2 + c * s12**2)
         alphas = [p.get(f"a{i}", np.nan) for i in range(1, 9)]
         power = self.exponent or 6
-        if self.criterion == "yld2000-rolling":
+        if self.criterion is vfm.YieldCriterion.YLD2000_ROLLING:
             alphas[0] = _rolling_alpha(alphas, power)
         return _yld2000(alphas, power, s11, s22, s12)
 
@@ -318,8 +318,11 @@ def main() -> None:
     )
     parser.add_argument("data", type=Path)
     parser.add_argument("--output", type=Path, required=True, help="PNG, PDF or SVG")
-    parser.add_argument("--criterion", default="von-mises")
-    parser.add_argument("--hardening", default="linear")
+    # The words of the command line of the solver are the values of the enums.
+    criteria = [member.value for member in vfm.YieldCriterion]
+    laws = [member.value for member in vfm.HardeningLaw]
+    parser.add_argument("--criterion", choices=criteria, default="von-mises")
+    parser.add_argument("--hardening", choices=laws, default="linear")
     parser.add_argument("--exponent", type=int, help="of Yld2000-2D, 6 or 8")
     parser.add_argument("--parameters", nargs="+", required=True, metavar="NAME=VALUE")
     parser.add_argument(
@@ -344,7 +347,12 @@ def main() -> None:
     )
     args = parser.parse_args()
     parameters = {k: float(v) for k, v in (p.split("=") for p in args.parameters)}
-    surface = Surface(args.criterion, args.hardening, parameters, args.exponent)
+    surface = Surface(
+        vfm.YieldCriterion(args.criterion),
+        vfm.HardeningLaw(args.hardening),
+        parameters,
+        args.exponent,
+    )
     if missing := set(surface.material.names) ^ set(parameters):
         parser.error(f"parameters missing or unknown: {', '.join(sorted(missing))}")
     if args.ends and (args.data / "F").is_dir():

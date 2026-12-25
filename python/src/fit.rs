@@ -3,12 +3,13 @@
 use numpy::PyArray1;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyString};
 use vfm::fast::{
     Bounds, FastError, LmOptions, UpdateRule, identify_tests, identify_tests_with_sensitivity,
 };
 
 use crate::arrays;
+use crate::choice::{Choice, Chosen};
 use crate::material::{Material, Model, admissible, with_model};
 use crate::problem::Problem;
 use crate::run::compute;
@@ -82,11 +83,18 @@ impl Fit {
     }
 }
 
+impl Choice for UpdateRule {
+    const CLASS: &str = "UpdateRule";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("SELECTIVE", Self::SELECTIVE),
+        ("EVERY_STEP", Self::EveryIteration),
+    ];
+}
+
 fn parse_update(update: &Bound<'_, PyAny>) -> PyResult<UpdateRule> {
-    match update.extract::<String>().as_deref() {
-        Ok("selective") => return Ok(UpdateRule::SELECTIVE),
-        Ok("every") => return Ok(UpdateRule::EveryIteration),
-        _ => {}
+    let member = update.is_instance(&UpdateRule::class(update.py())?)?;
+    if member || update.is_instance_of::<PyString>() {
+        return Ok(update.extract::<Chosen<UpdateRule>>()?.0);
     }
     match update.extract::<(f64, f64)>() {
         Ok((tolerance, tightening)) => Ok(UpdateRule::Selective {
@@ -94,7 +102,7 @@ fn parse_update(update: &Bound<'_, PyAny>) -> PyResult<UpdateRule> {
             tightening,
         }),
         Err(_) => Err(PyValueError::new_err(format!(
-            "update must be \"selective\", \"every\" or a pair (tolerance, divisor), not {}",
+            "update must be an UpdateRule or a pair (tolerance, divisor), not {}",
             update.repr()?
         ))),
     }
@@ -167,14 +175,19 @@ impl Setup {
 ///
 /// problems: a Problem or a list of them; every residual counts equally. All have
 /// sensitivity-based fields, or none.
+/// material: the Material whose parameters are identified. It is the same for all problems.
 /// start: starting point, as a dictionary by name or values in the order of
 /// material.names. Try several, and compare their ssr.
 /// lower, upper: bounds, in the same form. A dictionary may leave parameters out, and
 /// inf is no bound. There are none by default, but the command line has some for every
 /// law except linear: anisotropic materials need them.
-/// update: when sensitivity-based fields are computed again: "selective" (default), once a
-/// step is below 10%, a limit which each update divides by 3.1; (limit, divisor) for other
-/// numbers, as (0.1, 3.1); or "every" accepted step.
+/// update: when sensitivity-based fields are computed again: UpdateRule.SELECTIVE
+/// (default), once a step is below 10%, a limit which each update divides by 3.1; (limit,
+/// divisor) for other numbers, as (0.1, 3.1); or UpdateRule.EVERY_STEP.
+/// max_evaluations: the most evaluations of the model, 100 by default. A fit which needs
+/// more returns with converged False.
+/// step_tolerance: the fit ends once the next step would change every parameter by less
+/// than this part of its value, 1e-6 by default.
 ///
 /// A problem with sensitivity-based fields keeps those of the last update.
 #[pyfunction]

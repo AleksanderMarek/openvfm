@@ -33,6 +33,11 @@ BOUNDS = {
 }
 
 
+def von_mises(law: str) -> vfm.Material:
+    """`law` as the command line and datasets.toml write it."""
+    return vfm.Material(vfm.YieldCriterion.VON_MISES, vfm.HardeningLaw(law))
+
+
 def grid(file: Path) -> np.ndarray:
     return np.genfromtxt(file, delimiter=",", dtype=float, ndmin=2)
 
@@ -92,7 +97,7 @@ def compare(name: str, entry: dict, threads: int) -> bool:
         arrays, options = displacements(folder, entry)
         force = np.loadtxt(folder / "FGlob.csv")
         problem = vfm.deformation(*arrays, **options).problem(force, **settings)
-    material = vfm.Material("von-mises", law)
+    material = von_mises(law)
     count, same = len(material.names), True
     lower, upper = BOUNDS[law]
     for fields in ("uniform", "total"):
@@ -100,7 +105,7 @@ def compare(name: str, entry: dict, threads: int) -> bool:
             options = ["--hardening", law, "--fields", fields, "--threads", str(threads)]
             command_line(["--", name, *options, "--repeats", "1", "--write", out])
             rows = (Path(out) / "fits.csv").read_text().splitlines()[1:]
-        problem.set_fields(fields)
+        problem.set_fields(vfm.VirtualFields(fields))
         for row in rows:
             cells = row.split(",")
             numbers = [float(v) for v in cells[: 2 * count + 1]]
@@ -139,11 +144,11 @@ def dn45() -> bool:
     text = command_line(["--example", "hill48", "--", "real", "1"])
     part = text.split("# Hill48 with Ludwik hardening")[1].split("# Other settings")[0]
     lower, upper = (np.array(eval(b)) for b in re.findall(r"\[[-\d., e]+\]", part)[:2])
-    material = vfm.Material("hill48", "ludwik")
+    material = vfm.Material(vfm.YieldCriterion.HILL48, vfm.HardeningLaw.LUDWIK)
     start, same = first_start(material, lower, upper), True
     for fields in ("uniform", "total", "incremental"):
         line = part.lower().split(f"## {fields} fields")[1].split("\n")[1]
-        problem.set_fields(fields)
+        problem.set_fields(vfm.VirtualFields(fields))
         fit = vfm.identify(
             problem, material, start, lower=lower, upper=upper, max_evaluations=500
         )
@@ -160,7 +165,7 @@ def times(name: str, entry: dict, threads: int) -> None:
     arrays, options = displacements(folder, entry)
     force = np.loadtxt(folder / "FGlob.csv")
     law = entry["truth"]["hardening"]
-    material = vfm.Material("von-mises", law)
+    material = von_mises(law)
     lower, upper = BOUNDS[law]
     start = {"linear": [210, 1600], "ludwik": [300, 1000, 0.6]}[law]
     found: dict[tuple[str, str], list[float]] = {}
@@ -191,7 +196,7 @@ def times(name: str, entry: dict, threads: int) -> None:
             large = vfm.Problem.large_deformation
             note("prepare from NumPy", large, f, *grids, force, **settings)
             for fields in ("uniform", "total"):
-                problem.set_fields(fields)
+                problem.set_fields(vfm.VirtualFields(fields))
                 step = f"fit, {fields}"
                 note(step, vfm.identify, problem, material, start, lower=lower, upper=upper)
             note("stress to NumPy", problem.stress, start, material)

@@ -16,6 +16,7 @@ use vfm::strain::displacement::SpecimenFields;
 use vfm::{Coords, Force, GradientSeries, TimeSeries, VirtualGradient};
 
 use crate::arrays::{self, Input};
+use crate::choice::{Choice, Chosen};
 use crate::material::{Material, Model, admissible, with_model};
 use crate::run::compute;
 
@@ -25,16 +26,32 @@ pub enum Formulation {
     Large,
 }
 
-impl Formulation {
-    pub fn parse(text: &str) -> PyResult<Self> {
-        match text {
-            "small" => Ok(Self::Small),
-            "large" => Ok(Self::Large),
-            _ => Err(PyValueError::new_err(format!(
-                "unknown formulation '{text}': use small or large"
-            ))),
-        }
-    }
+impl Choice for Formulation {
+    const CLASS: &str = "Formulation";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("LARGE_DEFORMATION", Self::Large),
+        ("SMALL_STRAIN", Self::Small),
+    ];
+}
+
+impl Choice for Unloading {
+    const CLASS: &str = "Unloading";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("NONE", Self::Elastic),
+        ("HOLD", Self::Hold),
+        ("EXTRAPOLATE", Self::Extrapolate),
+        ("HOLD_UNTIL_YIELD", Self::HoldUntilYield),
+    ];
+}
+
+/// `None` is the uniform field.
+impl Choice for Option<SensitivityKind> {
+    const CLASS: &str = "VirtualFields";
+    const MEMBERS: &[(&str, Self)] = &[
+        ("UNIFORM", None),
+        ("TOTAL_SBVF", Some(SensitivityKind::Total)),
+        ("INCREMENTAL_SBVF", Some(SensitivityKind::Incremental)),
+    ];
 }
 
 pub fn elasticity(youngs_modulus: f64, poisson_ratio: f64) -> PyResult<Elasticity> {
@@ -49,19 +66,6 @@ pub fn elasticity(youngs_modulus: f64, poisson_ratio: f64) -> PyResult<Elasticit
         )));
     }
     Ok(Elasticity::new(youngs_modulus, poisson_ratio))
-}
-
-pub fn parse_unloading(text: &str) -> PyResult<Unloading> {
-    match text {
-        "none" => Ok(Unloading::Elastic),
-        "hold" => Ok(Unloading::Hold),
-        "extrapolate" => Ok(Unloading::Extrapolate),
-        "hold-until-yield" => Ok(Unloading::HoldUntilYield),
-        _ => Err(PyValueError::new_err(format!(
-            "unknown treatment of unloading '{text}': use none, hold, extrapolate or \
-             hold-until-yield"
-        ))),
-    }
 }
 
 /// The virtual fields now in the prepared problem.
@@ -345,13 +349,13 @@ impl Problem {
     /// youngs_modulus in MPa, poisson_ratio.
     /// material_angle: in degrees, from x to the rolling direction, positive towards y. The
     /// pull is along y, so a specimen pulled at 30 degrees to the rolling direction has 60.
-    /// unloading: "none" (default), "hold", "extrapolate" or "hold-until-yield", what to do
-    /// where noise makes a yielding point elastic for a step.
+    /// unloading: an Unloading, NONE by default, what to do where noise makes a yielding
+    /// point elastic for a step.
     ///
     /// Stress is Cauchy stress in the material frame, which turns with R of F = R U.
     #[staticmethod]
     #[pyo3(signature = (f, x, y, area, force, *, youngs_modulus, poisson_ratio,
-        material_angle=0.0, unloading="none"))]
+        material_angle=0.0, unloading=Chosen(Unloading::Elastic)))]
     #[expect(clippy::too_many_arguments, reason = "keywords in Python")]
     fn large_deformation(
         py: Python<'_>,
@@ -363,10 +367,10 @@ impl Problem {
         youngs_modulus: f64,
         poisson_ratio: f64,
         material_angle: f64,
-        unloading: &str,
+        unloading: Chosen<Unloading>,
     ) -> PyResult<Self> {
         let elasticity = elasticity(youngs_modulus, poisson_ratio)?;
-        let unloading = parse_unloading(unloading)?;
+        let unloading = unloading.0;
         let coords = coords(x, y, area)?;
         let input = Input::new(f, "f")?;
         if input.shape().len() == 4 {
@@ -397,7 +401,7 @@ impl Problem {
     /// those of large_deformation().
     #[staticmethod]
     #[pyo3(signature = (strain, x, y, area, force, *, youngs_modulus, poisson_ratio,
-        material_angle=0.0, unloading="none"))]
+        material_angle=0.0, unloading=Chosen(Unloading::Elastic)))]
     #[expect(clippy::too_many_arguments, reason = "keywords in Python")]
     fn small_strain(
         py: Python<'_>,
@@ -409,10 +413,10 @@ impl Problem {
         youngs_modulus: f64,
         poisson_ratio: f64,
         material_angle: f64,
-        unloading: &str,
+        unloading: Chosen<Unloading>,
     ) -> PyResult<Self> {
         let elasticity = elasticity(youngs_modulus, poisson_ratio)?;
-        let unloading = parse_unloading(unloading)?;
+        let unloading = unloading.0;
         let coords = coords(x, y, area)?;
         let strain = Input::new(strain, "strain")?.tensors(coords.shape())?;
         let force = Force::from_vec(Input::new(force, "force")?.steps()?);
@@ -431,8 +435,9 @@ impl Problem {
 
     /// Replace the virtual fields; the preparation of the strain is kept.
     ///
-    /// fields: "uniform" tension; "total" or "incremental", sensitivity-based, one for each
-    /// parameter, which identify() computes and updates; or a list of your own fields
+    /// fields: a VirtualFields, or a list of your own fields. UNIFORM is one field of
+    /// uniform tension. TOTAL_SBVF and INCREMENTAL_SBVF are sensitivity-based, one for
+    /// each parameter, which identify() computes and updates. Your own fields are pairs
     /// (gradient, displacement). A gradient is [rows, columns, 2, 2] or [steps, rows,
     /// columns, 2, 2] in 1/mm, with g[..., 0, 1] = du_x/dY; displacement is that of the
     /// loaded edge along the pull, a number or one for each step. The field must be zero
@@ -455,18 +460,13 @@ impl Problem {
         dx: Option<f64>,
         scale_fraction: Option<f64>,
     ) -> PyResult<()> {
-        let name = fields.cast::<PyString>().ok();
-        let name = name.map(|name| name.extract::<String>()).transpose()?;
-        let kind = match name.as_deref() {
-            Some("total") => Some(SensitivityKind::Total),
-            Some("incremental") => Some(SensitivityKind::Incremental),
-            Some("uniform") | None => None,
-            Some(other) => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown virtual fields '{other}': use uniform, total, incremental or a list \
-                     of pairs (gradient, displacement)"
-                )));
-            }
+        // A string is a sequence too, so it must not be taken for a list.
+        let named = fields.is_instance(&Option::<SensitivityKind>::class(py)?)?
+            || fields.is_instance_of::<PyString>();
+        let kind = if named {
+            fields.extract::<Chosen<Option<SensitivityKind>>>()?.0
+        } else {
+            None
         };
         if let Some(kind) = kind {
             let default = SensitivityOptions::default();
@@ -485,15 +485,16 @@ impl Problem {
         }
         if mesh.is_some() || dx.is_some() || scale_fraction.is_some() {
             return Err(PyValueError::new_err(
-                "mesh, dx and scale_fraction are for \"total\" and \"incremental\" fields",
+                "mesh, dx and scale_fraction are for sensitivity-based fields, \
+                 VirtualFields.TOTAL_SBVF and VirtualFields.INCREMENTAL_SBVF",
             ));
         }
-        let own = if name.is_some() {
+        let own = if named {
             vec![uniform(&self.coords, self.prepared.strain().ntime())]
         } else {
             let pairs = fields.try_iter().map_err(|_| {
                 PyTypeError::new_err(
-                    "fields must be a name or a list of pairs (gradient, displacement)",
+                    "fields must be a VirtualFields or a list of pairs (gradient, displacement)",
                 )
             })?;
             pairs

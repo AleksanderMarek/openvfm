@@ -4,6 +4,8 @@ The solver has its own tests in Rust. These check that arrays, names and errors 
 between the two languages.
 """
 
+import pickle
+
 import numpy as np
 import pytest
 
@@ -38,7 +40,7 @@ def test_from_displacements_to_parameters(test):
     inside = np.isfinite(fields.x)
     dux_dy, duy_dx = fields.f[-1, ..., 0, 1][inside], fields.f[-1, ..., 1, 0][inside]
     assert abs(np.median(dux_dy) - 0.002) < 5e-4 and np.ptp(duy_dx) > 5e-3
-    material = vfm.Material("von-mises", "ludwik")
+    material = vfm.Material(vfm.YieldCriterion.VON_MISES, vfm.HardeningLaw.LUDWIK)
     truth = {"Y0": 174.0, "K": 504.0, "n": 0.51}
     problem = balanced(fields, material, truth)
     bounds = {"lower": {"n": 0.05}, "upper": {"n": 1}}
@@ -53,14 +55,14 @@ def test_from_displacements_to_parameters(test):
         again.residuals(fit.values, material), problem.residuals(fit.values, material)
     )
     # And with sensitivity-based fields, which this force does not balance.
-    problem.set_fields("total", mesh=(5, 8))
+    problem.set_fields(vfm.VirtualFields.TOTAL_SBVF, mesh=(5, 8))
     problem.update_fields(truth, material)
     assert problem.jacobian(truth, material).shape == (12 * 3, 3)
 
 
 def test_hill48_from_three_angles(test):
     fields = vfm.deformation(*test, thickness=1.5)
-    material = vfm.Material("hill48", "linear")
+    material = vfm.Material(vfm.YieldCriterion.HILL48)
     truth = [180, 1500, 160, 210, 95]
     problems = [balanced(fields, material, truth, material_angle=a) for a in (0, 45, 90)]
     bounds = {"lower": [80, 10, 80, 80, 45], "upper": [400, 5000, 400, 400, 250]}
@@ -89,8 +91,52 @@ def test_wrong_input(test):
         vfm.identify(problem, material, {"Y0": 200, "K": 500})
     with pytest.raises(vfm.VfmError, match="Y0 must be positive"):
         problem.stress([-200, 500], material)
-    problem.set_fields("total")
+    problem.set_fields(vfm.VirtualFields.TOTAL_SBVF)
     with pytest.raises(ValueError, match="update_fields"):
         problem.residuals([200, 500], material)
     with pytest.raises(RuntimeError, match="twice in the list"):
         vfm.identify([problem, problem], material, [200, 500])
+
+
+def test_every_member_of_every_enum(test):
+    strip = {"thickness": 1.5}
+    fields = vfm.deformation(*test, **strip)
+    problem = fields.problem(np.ones(12), **ELASTICITY)
+    material = vfm.Material()
+    for criterion in vfm.YieldCriterion:
+        assert vfm.Material(criterion).criterion is criterion
+    for law in vfm.HardeningLaw:
+        assert vfm.Material(hardening=law).hardening is law
+    for method in vfm.StrainMethod:
+        vfm.deformation(*test, **strip, method=method)
+    for window in vfm.GaussianWindow:
+        vfm.deformation(*test, **strip, window=window)
+    for formulation in vfm.Formulation:
+        fields.problem(np.ones(12), **ELASTICITY, formulation=formulation)
+    for unloading in vfm.Unloading:
+        fields.problem(np.ones(12), **ELASTICITY, unloading=unloading)
+    for kind in vfm.VirtualFields:
+        problem.set_fields(kind)
+    for rule in vfm.UpdateRule:
+        vfm.identify(problem, material, [200, 500], update=rule, max_evaluations=2)
+    member = pickle.loads(pickle.dumps(vfm.HardeningLaw.LUDWIK))
+    assert member is vfm.HardeningLaw.LUDWIK and member.__doc__ == "Y = Y0 + K p^n."
+
+
+def test_a_string_is_refused(test):
+    fields = vfm.deformation(*test, thickness=1.5)
+    problem = fields.problem(np.ones(12), **ELASTICITY)
+    material = vfm.Material()
+    wrong = {
+        "YieldCriterion": lambda: vfm.Material("von-mises"),
+        "HardeningLaw": lambda: vfm.Material(hardening="ludwik"),
+        "StrainMethod": lambda: vfm.deformation(*test, thickness=1.5, method="linear"),
+        "GaussianWindow": lambda: vfm.deformation(*test, thickness=1.5, window="matlab"),
+        "Formulation": lambda: fields.problem([1], **ELASTICITY, formulation="small"),
+        "Unloading": lambda: fields.problem([1], **ELASTICITY, unloading="none"),
+        "VirtualFields": lambda: problem.set_fields("total"),
+        "UpdateRule": lambda: vfm.identify(problem, material, [200, 500], update="every"),
+    }
+    for name, call in wrong.items():
+        with pytest.raises(TypeError, match=rf"enum vfm_rust\.{name}, one of {name}\."):
+            call()

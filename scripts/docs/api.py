@@ -10,6 +10,7 @@ To look at the page alone: uv run --project python python scripts/docs/api.py
 import ast
 import inspect
 import re
+from enum import Enum
 from pathlib import Path
 
 STUB = Path(__file__).resolve().parents[2] / "python" / "vfm_rust.pyi"
@@ -114,7 +115,24 @@ def _member(owner, node, runtime):
     ]
 
 
+def _enum(node, runtime):
+    """An enum: its members with their values and docstrings."""
+    values = {
+        n.targets[0].id: ast.unparse(n.value)
+        for n in node.body
+        if isinstance(n, ast.Assign)
+    }
+    _same(node.name, set(values), set(runtime.__members__))
+    members = [
+        f"- **{node.name}.{name}** (`{value}`): " + " ".join(runtime[name].__doc__.split())
+        for name, value in values.items()
+    ]
+    return [f"## {node.name}", _prose(runtime.__doc__), "\n".join(members)]
+
+
 def _class(node, runtime):
+    if issubclass(runtime, Enum):
+        return _enum(node, runtime)
     out = [f"## {node.name}"]
     members = [n for n in node.body if isinstance(n, ast.FunctionDef)]
     names = []
