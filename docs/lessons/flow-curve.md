@@ -17,7 +17,7 @@ We used an exact simulated test, where strain and force have no noise. We calcul
 - **The residual does not reveal a wrong n.** We set n to 0.45 instead of 0.51. The flow curve changed by at most 1.9%, and the residual was about 4 N. A real load cell often has a larger error.
 - **Larger strain helps.** On another specimen half of the points reached a plastic strain of 0.026, instead of 0.006. All three parameters were then about four times more certain.
 
-**A wrong hardening law can be seen, if the data are good.** Our data were made with Ludwik hardening. With linear hardening, the sum of squared residuals was 28406 N², against 3.4 N² with the Ludwik law. With realistic images this difference is [harder to notice](../demonstrator.md#10-realistic-images).
+**A wrong hardening law can be seen, if the data are good.** Our data were made with Ludwik hardening. With linear hardening, the sum of squared residuals was 28406 N², against 3.4 N² with the Ludwik law. With noisy images the difference is smaller but still clear: in [one test through the whole chain](../demonstrator.md#9-wrong-inputs), the residual with linear hardening is about five times as large.
 
 ## What follows
 

@@ -39,7 +39,7 @@ On a flat sheet the correction should change nothing. We tested this on simulate
 - **With the uniform virtual field**, the change was also small, with one exception: on one dataset the error rose from 1.6% to 4.6%. This is probably an old dataset with faulty points at the edges, so we do not consider it typical.
 - **The fit of the force can suffer.** On one noisy dataset, the sum of squared residuals became 14 times as large with order 4, and twice as large with order 3.
 
-Most of these tests used order 4, the default at that time. On the demonstrator we repeated them with order 3, and the flow curve again changed by about 0.3 points at most.
+Most of these tests used order 4, the default at that time. On the [first demonstrator](README.md#words-which-appear-on-many-pages) we repeated them with order 3, and the flow curve again changed by about 0.3 points at most.
 
 ## What follows
 

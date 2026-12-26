@@ -39,6 +39,12 @@ uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
 uvx ruff@0.17.8 check
 ```
 
+If you change documentation, check the links as well. This is not a part of CI:
+
+```sh
+python3 scripts/docs/check_links.py
+```
+
 CI uses Rust 1.100.1 and no data, so the checks of published numbers are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512. To do the same:
 
 ```sh

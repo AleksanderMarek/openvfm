@@ -12,7 +12,7 @@ A plane assumes that the strain is uniform inside the window. Near a tight notch
 
 We used specimens with a known material. Two of them matter most here:
 
-- **The demonstrator** has two wide notches.
+- **The first demonstrator** has two unequal, wide notches.
 - **The second specimen** has a hole and two tight notches, so its strain changes more quickly.
 
 For each strain fit we identified the flow curve from exact displacements and from realistic images with three different noise patterns. The errors below are the largest error of the flow curve. For noisy data we give the worst of the three patterns.
@@ -23,12 +23,12 @@ A smaller window follows the strain better but removes less noise. We reduced si
 
 | Specimen | Data | Default window | Smaller window |
 |---|---|---|---|
-| Demonstrator | Exact displacements | 1.62% | 1.00% |
-| Demonstrator | With noise | 1.83% | 0.82% |
+| First demonstrator | Exact displacements | 1.62% | 1.00% |
+| First demonstrator | With noise | 1.83% | 0.82% |
 | Second specimen | Exact displacements | 2.98% | 1.82% |
 | Second specimen | With noise | 2.50% | 5.83% |
 
-On the demonstrator the smaller window was better in both cases. On the second specimen, it more than doubled the error with noise. Sensitivity-based virtual fields (SBVFs), which give more weight to points whose stress reacts to the parameters, behaved in the same way.
+On the first demonstrator the smaller window was better in both cases. On the second specimen, it more than doubled the error with noise. Sensitivity-based virtual fields (SBVFs), which give more weight to points whose stress reacts to the parameters, behaved in the same way.
 
 Two other comparisons on the second specimen do not agree with each other. With a simple model of the noise, windows with sigma between about 1.75 and 2.5 were best. With images, a sigma of 1.5 did not help. They used different noise and different measures of the error, so they do not exclude each other. The realistic images in the table are the closest to a real test.
 
@@ -38,7 +38,7 @@ Two other comparisons on the second specimen do not agree with each other. With 
 
 The quadratic strain fit (`--method quadratic`) fits a curved surface instead of a plane where an edge cuts the window. The surface can follow a change of the strain, but it amplifies noise more. The window is therefore 1.5 times wider at the outermost points.
 
-- **Without noise it is much better.** With the uniform virtual field, the error fell from 1.62% to 0.20% on the demonstrator, and from 2.98% to 1.82% on the second specimen.
+- **Without noise it is much better.** With the uniform virtual field, the error fell from 1.62% to 0.20% on the first demonstrator, and from 2.98% to 1.82% on the second specimen.
 - **With noise at tight notches the result is mixed.** The uniform virtual field gained. With SBVFs, the error was 1.81% instead of 1.78%. This difference is smaller than the scatter between noise patterns, so the two fits are equal there.
 - **On our first specimen it was clearly worse** when the noise was new in every image. This specimen has wide notches. With SBVFs, the error rose from 0.15% to 0.85%.
 - **Incremental SBVFs** use only the change of the sensitivity in each load step. With them, the quadratic strain fit was worse on most image data.

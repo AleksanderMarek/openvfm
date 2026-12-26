@@ -60,7 +60,7 @@ Variance A + B x grey level. Shift, rotation, stretch and brightness of every im
 
 ## The demonstrator with realistic images
 
-`run.py --realistic`, 3 noise seeds. The present numbers are in [section 10 of the demonstrator](../../demonstrator.md#10-realistic-images): flow curve 1.80% (uniform) and 0.79% (total) for the worst seed, spread between seeds 0.70 and 0.50%. The first run, of 2026-12-23 with bending kept, gave 1.83 and 0.77%, spread 0.78 and 0.52%, against 1.34 and 0.73%, 0.17 and 0.07% with ideal images.
+`run.py --realistic`, 3 noise seeds. On the specimen of that time, 24 mm wide ([record](demonstrator.md#the-demonstrator-2026-12-23)). The last numbers: flow curve 1.80% (uniform) and 0.79% (total) for the worst seed, spread between seeds 0.70 and 0.50%. The first run, of 2026-12-23 with bending kept, gave 1.83 and 0.77%, spread 0.78 and 0.52%, against 1.34 and 0.73%, 0.17 and 0.07% with ideal images.
 
 - **Worse, but smoothing still dominates.** Twice the noise of DIC adds 0.5% to the worst error of the uniform field and nothing certain to that of total fields.
 - **New misses, with unchanged tolerances**: U and V without noise 0.0034 (0.003), with noise 0.0207 (0.009) and W 0.100 (0.045), both with the vibration in them.
@@ -71,5 +71,6 @@ Variance A + B x grey level. Shift, rotation, stretch and brightness of every im
 uv run --project scripts/dic scripts/dic/static_noise.py --draw <folder> --realistic --noise 0.41 0.0385 1 --vibration 0.02
 uv run --project scripts/dic scripts/dic/static_noise.py <folder>/*.tiff --output virtual.json
 uv run --project scripts/dic scripts/dic/static_noise.py --compare real.json virtual.json
+git checkout aa64480    # the last commit whose run.py has this specimen and --realistic
 uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic
 ```

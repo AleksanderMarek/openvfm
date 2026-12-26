@@ -52,6 +52,8 @@ The default strain fit has Gaussian weights of sigma 2.65 data points, cut at `c
 - **Full support**: the 17 points. This is the number to report as VSG size by Eqn. 7.3, with sigma beside it.
 - **Equivalent window**: the uniformly weighted linear fit which does the same. It has 11.0 points (4.1 sigma) for equal noise of strain, and 11.6 points (4.4 sigma) for equal bias along the derivative. Without the cut and for fine points these are 4.2 and 4.5 sigma. (*Our calculation*, from the weights.) Compare this one with a window size in software with uniform weights.
 
+"Demonstrator" on this page is the first one, a specimen 24 mm wide ([record](../agents/records/demonstrator.md)).
+
 | Data | Subset, step size, pixels | mm per pixel | Full support, 17 points | Equivalent, 11 to 12 points |
 |---|---|---|---|---|
 | Demonstrator | 21, 8 | 0.02027 | **149 px, 3.02 mm** | 101 to 109 px, 2.0 to 2.2 mm |
@@ -115,7 +117,7 @@ The guide expects both measures to be similar (p. 84). Here the spatial one is 1
 | Take the score with care: fewer images can give a better one (Caution 3.11, p. 62) | We print it with the number of poses used, 0.0053 pixels in one record | aligned | none |
 | **Epipolar error of the order of the calibration score; if much larger, find and remove the cause** (Tip 3.17, p. 69) | DC04: 0.49 to 0.80 pixels in four tests, **4.7 and 4.8 in DN-60-2 and DN-30-2** (`docs/agents/records/bending.md`). The calibration is never changed, the error is stated beside the results. Their calibration score was not looked up | real tests: partly, as the cause can no longer be removed. Virtual tests: **not reported** | Print it in `stereo_correlate.py`; report results with and without the two tests |
 | Verify by translating a pattern (sec. 3.3.1.5, p. 67-68) | `known_motions.py`, 12 virtual motions, without lens distortion | aligned for simulation; lens distortion is missing | Add distortion to the virtual cameras |
-| No relative motion of the cameras; vibration adds noise and spoils the calibration (Caution 2.7, p. 23; Caution 2.10-2.11, p. 24-25) | `--vibration`, which exaggerates relative motion (`docs/demonstrator.md`, section 10) | partly | Make most of the motion common to both cameras |
+| No relative motion of the cameras; vibration adds noise and spoils the calibration (Caution 2.7, p. 23; Caution 2.10-2.11, p. 24-25) | `--vibration`, which exaggerates relative motion (`docs/lessons/synthetic-images.md`) | partly | Make most of the motion common to both cameras |
 
 ### Strain
 
@@ -168,7 +170,7 @@ Proposals only; the author of this project decides. Effort: small is one file or
 
 ## Draft report of DIC settings
 
-For the demonstrator with ideal images, in the order of Tables 6.1 and 6.2. Lines marked + are not in those tables. The program could print the second half if it knew the subset size, step size and scale.
+For the demonstrator of 2026-12-24 with ideal images, a specimen 24 mm wide, in the order of Tables 6.1 and 6.2. Lines marked + are not in those tables. The program could print the second half if it knew the subset size, step size and scale.
 
 | Hardware (virtual) | |
 |---|---|

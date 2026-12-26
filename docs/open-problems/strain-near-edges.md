@@ -4,7 +4,7 @@
 
 The strain which we calculate from measured displacements is inaccurate close to the edges of a specimen. This is the largest error in the whole chain from images to material parameters.
 
-The size of the error depends on the shape of the specimen. In the demonstrator, which has wide notches, the flow curve is wrong by up to 1.6%, although the displacements are exact. In a specimen with tight notches it is wrong by up to 3%. If we give the solver the exact strain instead, the error is about 0.1%. The solver is therefore not the cause.
+The size of the error depends on the shape of the specimen. In our first demonstrator, a sheet with two wide notches, the flow curve is wrong by up to 1.6%, although the displacements are exact. In a specimen with tight notches it is wrong by up to 3%. If we give the solver the exact strain instead, the error is about 0.1%. The solver is therefore not the cause.
 
 ## What we understand
 
@@ -24,7 +24,7 @@ Narrow slots cause a separate error. The window then reaches across the slot and
 ## What we tried
 
 - **A quadratic strain fit near edges** is the best method so far. Without noise it reduces the error on both specimens. With strong noise and tight notches it was slightly worse than the linear strain fit with SBVFs. On the first specimen, with noise which was new in every image, it was clearly worse: 0.85% against 0.15%. The author decided to keep the linear strain fit as the default. ([record](../agents/records/linear-or-quadratic.md))
-- **A smaller window** halved the error on the demonstrator, and more than doubled it on the specimen with tight notches and noise. ([record](../agents/records/free-edges.md#other-candidates))
+- **A smaller window** halved the error on the first demonstrator, which has wide notches, and more than doubled it on the specimen with tight notches and noise. ([record](../agents/records/free-edges.md#other-candidates))
 - **A cubic fit in a wide window** amplified the noise too much at tight notches. ([record](../agents/records/free-edges.md#other-candidates))
 - **Removing the points next to all free edges** made the flow curve worse than any smoothing method did, because these points carry part of the load. ([record](../agents/records/free-edges.md#removing-points-at-free-edges))
 - **Removing rows at the two loaded ends** helps the quadratic strain fit, because the corners between a notch and a loaded end are its worst points. With noise and the uniform virtual field it can double the error, and it did not help on the real DC04 tests. It also makes the result worse if the measured region ends outside the notches. ([record](../agents/records/edges-by-kind.md))

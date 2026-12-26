@@ -160,7 +160,7 @@ $run bias demo; $run bias hole
 $run rule                                          # from the stored rows of the others
 $run thin data/dc04/DN-45-3 <folder>/DN-45-3 even  # half of the load steps, for other programs
 ```
-`demo` is the noisy stereo DIC of the demonstrator in `data/demonstrator_bench_t6` for `noise`, and the new FE run otherwise.
+`demo` is the noisy stereo DIC of the demonstrator in `data/demonstrator_bench_t6` for `noise`, and the new FE run otherwise. The specimen 24 mm wide, made by `run.py` up to commit aa64480; later versions have another specimen ([demonstrator.md](demonstrator.md)).
 
 ## Exact F, whole deep-notched sheet, von Mises (2026-12-25)
 

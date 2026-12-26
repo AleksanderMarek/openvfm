@@ -77,4 +77,4 @@ The numbers show what has become practical: a fit which once needed days can now
 - **Real tests are harder.** Here the material follows the model exactly, and the sheet is flat. No real material does this. With real tests on DC04, tests at different angles gave different parameters ([study](../studies/dc04/README.md)).
 - **It is one material, one specimen and one set of noise.** Another choice would give other errors.
 
-To repeat the images and the DIC with other noise, download the part `fe_models` and use the `settings.toml` of the dataset ([README of the dataset](../scripts/dataset/dataset.md)). To see how the whole chain works, from the finite element model to the result, read the [demonstrator](demonstrator.md).
+To repeat the images and the DIC with other noise, download the part `fe_models` and use the `settings.toml` of the dataset ([README of the dataset](../scripts/dataset/dataset.md)). To see how the whole chain works, from the finite element model to the result, read [One test through the whole chain](demonstrator.md). It uses the von Mises test of the same dataset.

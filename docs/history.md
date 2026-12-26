@@ -79,9 +79,11 @@ The project started with two datasets from the MATLAB work, and we could not mak
 
 **Two cameras.** With one camera, a specimen which moves towards the camera seems to stretch. Two cameras avoid this error. We learned two rules for their use. The displacements must be written in axes which tilt with the specimen. Points near an edge must be left out if less than 60% of their DIC subset lies on the specimen. ([record](agents/records/stereo-dic.md))
 
-**The demonstrator** runs the complete chain with one command. Its purpose is trust, so we wrote down the allowed errors before the first run. The first run met 21 of 24 limits. Two of the three missed limits concerned the flow curve with the uniform virtual field, which was wrong by 1.6% and 1.5% instead of at most 1%. The third was the strain itself.
+**The demonstrator** runs the complete chain with one command. Its first purpose was trust, so we wrote down the allowed errors before the first run. The first run met 21 of 24 limits. Two of the three missed limits concerned the flow curve with the uniform virtual field, which was wrong by 1.6% and 1.5% instead of at most 1%. The third was the strain itself.
 
-The author then removed the limits for results from displacements and DIC. Such data contain noise, and the author considers a fixed limit meaningful only for exact deformation from the FE model. The demonstrator now meets 11 of 12 limits. **This is not an improvement of the solver**: the limits were removed after the results were known, and the flow curves are almost the same as before. The [demonstrator page](demonstrator.md) shows the present results.
+The author then removed the limits for results from displacements and DIC. Such data contain noise, and the author considers a fixed limit meaningful only for exact deformation from the FE model. This was not an improvement of the solver: the limits were removed after the results were known.
+
+**The demonstrator now uses the public dataset.** Its first specimen was made for this purpose only, and everybody who wanted to repeat the run needed CalculiX. The present one is the von Mises test of the public dataset, so one download is enough. The page [One test through the whole chain](demonstrator.md) now shows what the program does at each step and what can be studied with it. ([record](agents/records/demonstrator.md))
 
 ## 6. Bending of the sheet
 
