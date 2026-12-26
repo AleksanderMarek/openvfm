@@ -256,3 +256,7 @@ Also: width over thickness strain within 1 mm of the notch at half height (`notc
 - Hill48 differs from the dogbone set by less in width strain at 45 degrees than the notched set does, because its r at 45 is similar.
 - Real tests: no set comes down to the noise. The best one is open. DN-45-3 and DN-45-4 may prefer different sets, since they read 1.90 and 1.55 beside the notch.
 - The force separates the sets by less than 3%.
+
+## Changes to this part
+
+1. Before any forward run: **order 12 along x and 3 along y for Ux and Uy** on the cuts instead of 5 and 2. Order 5 missed Uy of DN-45-3 by 8 um RMS at the last load step, with a pattern; order 12 misses it by 0.5 um. For Uz it stays 5 and 2.

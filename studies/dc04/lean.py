@@ -21,12 +21,9 @@ def read(file: Path) -> np.ndarray:
     return np.genfromtxt(file, delimiter=",")
 
 
-def strain(folder: Path, steps: list[int] | None = None) -> np.ndarray:
+def strain_of(x: np.ndarray, y: np.ndarray, displacements: np.ndarray) -> np.ndarray:
     """Logarithmic strain e11, e22, e12 (steps, 3, rows, columns) by planes with Gaussian
-    weights, on the smallest grid around the points."""
-    x, y = read(folder / "X.csv"), read(folder / "Y.csv")
-    keep = np.ix_(np.isfinite(x).any(1), np.isfinite(x).any(0))
-    x, y = x[keep], y[keep]
+    weights, from Ux, Uy (steps, 2, rows, columns) on a regular grid with NaN outside."""
     ok = np.isfinite(x)
     near = np.arange(-8, 9)
     weight = np.exp(-0.5 * (near[:, None] ** 2 + near[None] ** 2) / SIGMA**2)
@@ -37,12 +34,11 @@ def strain(folder: Path, steps: list[int] | None = None) -> np.ndarray:
     one = total(np.ones_like(x))
     mx, my = total(x) / one, total(y) / one
     xx, yy, xy = total(x * x) / one - mx**2, total(y * y) / one - my**2, total(x * y) / one - mx * my
-    count = len(list((folder / "Ux").glob("*.csv")))
     out = []
-    for t in steps if steps is not None else range(count):
+    for step in displacements:
         f = np.zeros((*x.shape, 2, 2))
-        for i, name in enumerate(("Ux", "Uy")):
-            u = np.where(ok, read(folder / f"{name}/{t}.csv")[keep], 0.0)
+        for i, u in enumerate(step):
+            u = np.where(ok, u, 0.0)
             m = total(u) / one
             ux, uy = total(u * x) / one - m * mx, total(u * y) / one - m * my
             det = xx * yy - xy**2
@@ -55,6 +51,16 @@ def strain(folder: Path, steps: list[int] | None = None) -> np.ndarray:
         log[~ok] = np.nan
         out.append([log[..., 0, 0], log[..., 1, 1], log[..., 0, 1]])
     return np.array(out)
+
+
+def strain(folder: Path, steps: list[int] | None = None) -> np.ndarray:
+    """`strain_of` a folder of displacements, on the smallest grid around the points."""
+    x, y = read(folder / "X.csv"), read(folder / "Y.csv")
+    keep = np.ix_(np.isfinite(x).any(1), np.isfinite(x).any(0))
+    if steps is None:
+        steps = range(len(list((folder / "Ux").glob("*.csv"))))
+    u = [[read(folder / f"{n}/{t}.csv")[keep] for n in ("Ux", "Uy")] for t in steps]
+    return strain_of(x[keep], y[keep], np.array(u))
 
 
 def leaning(e: np.ndarray) -> np.ndarray:

@@ -37,11 +37,17 @@ def beside(folder: Path, levels: tuple[float, float] = (0.05, 0.12)) -> tuple[fl
     """r at the left and right notch, mean of the load steps with these strains; largest strain."""
     x, y = read(folder / "X.csv"), read(folder / "Y.csv")
     keep = np.ix_(np.isfinite(x).any(1), np.isfinite(x).any(0))
-    x, y = x[keep], y[keep]
+    return beside_in(x[keep], y[keep], strain(folder), levels)
+
+
+def beside_in(
+    x: np.ndarray, y: np.ndarray, strains: np.ndarray, levels: tuple[float, float] = (0.05, 0.12)
+) -> tuple[float, float, float]:
+    """`beside` for strains (steps, 3, rows, columns) at x, y."""
     x, y = x - (np.nanmin(x) + np.nanmax(x)) / 2, y - (np.nanmin(y) + np.nanmax(y)) / 2
     near = (np.abs(y) < 1) & (np.hypot(np.abs(x) - 22.5, y) - 11 < 1)
     out, top = [], 0.0
-    for e in strain(folder):
+    for e in strains:
         both = []
         for side in (-1, 1):
             at = near & (np.sign(x) == side)
