@@ -66,7 +66,7 @@ In 2019, a MATLAB program with SBVFs needed 278 hours for a fit of Yld2000-2D, a
 | | 2019 | Here |
 |---|---|---|
 | Data | one test, exact values from the finite element model | three tests, with noise |
-| Points × load steps | 57392 × 27 | 3 × 26347 × 50 |
+| Points × load steps | 20024 × 27 | 3 × 26347 × 50 |
 | Program | MATLAB, stress calculation translated to C | Rust |
 | Computer | Intel Core i5, 3.2 GHz | Ryzen 9 7950X |
 
