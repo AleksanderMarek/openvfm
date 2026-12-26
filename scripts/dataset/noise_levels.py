@@ -14,6 +14,7 @@ Results and settings: docs/agents/records/doubled-noise.md.
 """
 
 import argparse
+import os
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +29,12 @@ from demonstration import ALPHAS, GRID, INK, K, MUTED, N, ROOT, Y0, turned
 from stress_states import _rolling_alpha, _yld2000
 
 # Variance of the camera noise, a and b of settings.toml, by level.
-LEVELS = {"published": (0.41, 0.0385), "doubled": (1.64, 0.154), "none": (0.0, 0.0)}
+LEVELS = {
+    "published": (0.41, 0.0385),
+    "doubled": (1.64, 0.154),
+    "still": (1.64, 0.154),  # doubled, without vibration
+    "none": (0.0, 0.0),
+}
 VIBRATION = 0.02
 SEEDS = {30: 2, 45: 3, 60: 4}  # of seed set 1, the published one
 APART = 10  # between the seeds of two sets
@@ -61,7 +67,8 @@ def without_plane(e: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return e - e @ np.linalg.pinv(columns).T @ columns.T
 
 
-def correlate(rendered: Path, output: Path, noise, seed: int, *more: str) -> None:
+def correlate(rendered, output: Path, level: str, seed: int, *more: str) -> None:
+    noise = LEVELS[level]
     if (output / "FGlob.csv").exists():
         return
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -69,13 +76,21 @@ def correlate(rendered: Path, output: Path, noise, seed: int, *more: str) -> Non
     command += ["python", ROOT / "scripts/dic/stereo_correlate.py"]
     command += ["--images", rendered, "--output", output]
     if any(noise):
-        command += ["--noise", *noise, seed, "--vibration", VIBRATION]
+        command += ["--noise", *noise, seed]
+        command += ["--vibration", 0 if level == "still" else VIBRATION]
         command += ["--unloaded", UNLOADED, f"{output}_unloaded"]
     command += ["--subset", 21, "--max-displacement", 150, "--threads", 1, *more]
+    # --threads does not limit the linear algebra of NumPy.
+    limits = "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"
+    env = os.environ | dict.fromkeys(limits, "1")
     # pyvale leaves a log where it runs.
     with open(f"{output}.log", "w") as log:
         done = subprocess.run(
-            [str(c) for c in command], stdout=log, stderr=log, cwd=output.parent
+            [str(c) for c in command],
+            stdout=log,
+            stderr=log,
+            cwd=output.parent,
+            env=env,
         )
     print(output, "failed" if done.returncode else "done", flush=True)
 
@@ -107,19 +122,20 @@ def trial(args) -> None:
                 (folder / f"exact/{name}/{new - 1}.csv").symlink_to(
                     source / f"exact/{name}/{old - 1}.csv"
                 )
-    jobs = [(level, LEVELS[level], ()) for level in ("published", "doubled")]
-    jobs.append(("doubled_exact_calibration", LEVELS["doubled"], ("--calibration", "exact")))
+    jobs = [(level, level, ()) for level in ("published", "doubled")]
+    jobs.append(("doubled_exact_calibration", "doubled", ("--calibration", "exact")))
     with ThreadPoolExecutor(4) as pool:
         list(
             pool.map(
-                lambda j: correlate(folder, args.output / "trial" / j[0], j[1], 3, *j[2]),
+                lambda j: correlate(
+                    folder, args.output / "trial" / j[0], j[1], 3, *j[2]
+                ),
                 jobs,
             )
         )
     for name, *_ in jobs:
         at = args.output / "trial" / name
         print(name, at_rest(Path(f"{at}_unloaded")), against(at, folder / "exact"))
-
 
 
 PITCH = 0.020242914979757085  # mm per pixel of all tests
@@ -146,14 +162,14 @@ def against(folder: Path, exact: Path) -> np.ndarray:
 
 def dic(args) -> None:
     jobs = [("none", 1)]
-    jobs += [(level, s) for s in args.sets for level in ("doubled", "published")]
+    jobs += [(level, s) for s in args.sets for level in args.levels]
 
     def one(job) -> None:
         level, s, pull = job
         correlate(
             args.work / f"made/yld2000_{pull}/rendered",
             args.output / f"dic/{level}_{s}/{pull}",
-            LEVELS[level],
+            level,
             SEEDS[pull] + APART * (s - 1),
         )
 
@@ -271,7 +287,7 @@ def fitted(folder: Path) -> dict:
         "force": [
             float(v) for v in re.findall(r"^(?:30|45|60) +([\d.]+)%$", text, re.M)
         ],
-        "elastic": float(re.search(r"([\d.]+)% of the", text)[1]),
+        "elastic": float(re.search(r"([\d.]+)% of the \d+ plastic ones", text)[1]),
     }
 
 
@@ -339,32 +355,55 @@ def report(args) -> None:
     print("\nmean [lowest, highest] over the seed sets, of the columns above")
     groups: dict[tuple[str, str], list[str]] = {}
     for name in found:
-        if m := re.fullmatch(r"(published|doubled)_(\d+)(_.*)?", name):
+        if m := re.fullmatch(r"(published|doubled|still)_(\d+)(_.*)?", name):
             groups.setdefault((m[1], m[3] or ""), []).append(name)
     for (level, suffix), names in groups.items():
         v = np.array([rows[n] for n in names])
         print(f"{level + suffix:26} n={len(names)}", end="")
         for column in v.T:
-            print(f"  {column.mean():+.3f} [{column.min():+.3f}, {column.max():+.3f}]", end="")
+            print(
+                f"  {column.mean():+.3f} [{column.min():+.3f}, {column.max():+.3f}]",
+                end="",
+            )
         print()
         for what, k in (("Y %", 0), ("r", 1)):
             all_ = np.array([found[n][("stress", "r")[k]] for n in names])
             e = 100 * (all_ / true[0] - 1) if k == 0 else all_ - true[1]
             print(f"    {what}, mean error at 0 15 .. 90:", e.mean(0)[::15].round(3))
-            print("      scatter (std)              :", e.std(0, ddof=1)[::15].round(3) if len(names) > 1 else "")
+            print(
+                "      scatter (std)              :",
+                e.std(0, ddof=1)[::15].round(3) if len(names) > 1 else "",
+            )
     if args.noise:
-        print("\nnoise: U V W at rest | loaded, pixels | F inside min max, near min max, inside without even strain min max, 1e-6")
+        print(
+            "\nnoise: U V W at rest | loaded, pixels | F inside min max, near min max, inside without even strain min max, 1e-6"
+        )
         for name in found:
-            if not re.fullmatch(r"(published|doubled|none)_\d+(_sigma.*)?", name):
+            if not re.fullmatch(r"(published|doubled|still|none)_\d+(_sigma.*)?", name):
                 continue
             base, _, sigma = name.partition("_sigma")
             line = [name]
             if not sigma:
                 at = args.output / "dic" / base
                 if not base.startswith("none"):
-                    line.append(np.mean([at_rest(Path(f"{at / str(p)}_unloaded")) for p in SEEDS], 0).round(4))
-                line.append(np.mean([against(at / str(p), args.work / f"made/yld2000_{p}/rendered/exact_level") for p in SEEDS], 0).round(4))
-            line.append(np.round(strain_noise(args, base, name[len(base):]), 1))
+                    line.append(
+                        np.mean(
+                            [at_rest(Path(f"{at / str(p)}_unloaded")) for p in SEEDS], 0
+                        ).round(4)
+                    )
+                line.append(
+                    np.mean(
+                        [
+                            against(
+                                at / str(p),
+                                args.work / f"made/yld2000_{p}/rendered/exact_level",
+                            )
+                            for p in SEEDS
+                        ],
+                        0,
+                    ).round(4)
+                )
+            line.append(np.round(strain_noise(args, base, name[len(base) :]), 1))
             print(*line, flush=True)
     draw(args, found, true)
 
@@ -381,7 +420,14 @@ def draw(args, found: dict, true) -> None:
         ("doubled", "#f47230", "s", "doubled noise, 0.02 pixels"),
     )
     for ax, name, k in zip(axes, names, ("stress", "r")):
-        ax.plot(ANGLES, true[0 if k == "stress" else 1], color=INK, lw=2.2, label="truth", zorder=3)
+        ax.plot(
+            ANGLES,
+            true[0 if k == "stress" else 1],
+            color=INK,
+            lw=2.2,
+            label="truth",
+            zorder=3,
+        )
         for level, color, mark, label in looks:
             sets = [n for n in found if re.fullmatch(rf"{level}_\d+", n)]
             for i, n in enumerate(sets):
@@ -412,6 +458,9 @@ def main() -> None:
     parser.add_argument("--work", type=Path, default=data / "public_dataset_work/whole")
     parser.add_argument("--output", type=Path, default=data / "doubled_noise")
     parser.add_argument("--sets", type=int, nargs="+", default=[1, 2, 3])
+    parser.add_argument(
+        "--levels", nargs="+", default=["doubled", "published", "still"]
+    )
     parser.add_argument("--sigmas", nargs="*", default=[], help="wider strain fits")
     parser.add_argument("--hold", action="store_true", help="also --unloading hold")
     parser.add_argument("--noise", action="store_true", help="report it, slow")

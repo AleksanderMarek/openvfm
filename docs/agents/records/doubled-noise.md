@@ -22,3 +22,5 @@ Five seed sets are planned: seeds 2, 3, 4 at 30, 45, 60 degrees, and 10 more for
 | Starts | all converge to one material, up to twice the evaluations | |
 | Sigma 4 instead of 2.65 | r at 0 degrees twice as wrong, 0.15 to 0.2 low; equibiaxial stress better | errors of smoothing grow with sigma squared |
 | `--unloading hold` | removes about half of the bias from noise | [elastic-unloading.md](elastic-unloading.md) |
+
+**Added after the fits with both noises, before these runs**: the same five sets with doubled noise and no vibration. The doubled noise had changed the errors much less than expected, also the equibiaxial stress, so vibration, equal at both levels, is suspected. If it is the cause, the scatter falls to less than half and the equibiaxial stress comes within about 0.3% of the fit without noise.
