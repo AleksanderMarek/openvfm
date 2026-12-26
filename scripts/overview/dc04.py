@@ -130,7 +130,7 @@ def slides() -> None:
             ax.plot(a, np.mean(v), "D", ms=11, color=MEASURED, mec="white", zorder=6)
 
     # 1 Question and answer
-    fig = deck.slide("Yld2000-2D comes closer to DC04 than Hill48, but its r-value at 45 degrees is too high",
+    fig = deck.slide("Yld2000-2D comes closer than Hill48, but its r at 45 degrees is too high",
                      "Fitted to seven notched tests at 30, 45 and 60 degrees. Black: separate tensile tests, never used in a fit.")
     y = [best[m]["r"] for m in ("hill", "yld")]
     text = [
