@@ -6,7 +6,7 @@ The commands are run from the root of the repository. Only the solver is needed 
 |---|---|
 | the solver | Linux, `git`, a C linker, Rust 1.89 or newer |
 | export of `.mat` files | [uv](https://docs.astral.sh/uv/) |
-| the demonstrator | uv, CalculiX and pyvale, as in the next two rows |
+| the [example of the whole chain](demonstrator.md) | uv and pyvale, as in the last row, and the public dataset |
 | new FE data | uv, CalculiX (about 1.3 GB), a few system libraries |
 | speckle images and DIC | uv, about 2.7 GB for [pyvale](https://github.com/Computer-Aided-Validation-Laboratory/pyvale) and what it needs |
 
@@ -64,7 +64,8 @@ The older datasets below are not public. Our records and some examples use them,
 | `image_clean`, `image_noise1pc` | `scripts/dic`, from the author's synthetic images |
 | `fe_hole_notches`, `fe_hole_notches_exact` | made here with CalculiX, [`scripts/fe/README.md`](../scripts/fe/README.md) |
 | `fe_ludwik`, `fe_ludwik_exact` | the same specimen with Ludwik hardening, [`scripts/fe/README.md`](../scripts/fe/README.md) |
-| `demonstrator` | made here by `scripts/demonstrator/run.py`, see below |
+| `vfm_dataset_1.0` | the [public dataset](../scripts/dataset/dataset.md), by `python3 scripts/dataset/download.py` |
+| `demonstrator` | made here by `scripts/demonstrator/run.py` from the public dataset, see below |
 | `paper_2017_linear` | made here with CalculiX, command in [`studies/paper_2017/log.md`](../studies/paper_2017/log.md) |
 
 - [`datasets.toml`](../datasets.toml) lists those which have a name on the command line, with their folder, E, nu and true parameters. Add yours there.
@@ -78,16 +79,19 @@ The older datasets below are not public. Our records and some examples use them,
 
 ## A first result without the author's data
 
-**[`docs/demonstrator.md`](demonstrator.md) shows one virtual test from start to end**: FE with a known flow curve, images by two cameras with noise, stereo DIC, strain, and the identified parameters against the truth, with every tolerance that was met or missed. It needs uv and CalculiX, and one command makes it again:
+The quickest way is the [first example in the README](../README.md#first-steps), which needs only the solver and the public dataset.
+
+[One test through the whole chain](demonstrator.md) goes further. It draws the images of a simulated test, measures the displacements by DIC, calculates the strain and finds the flow curve. It needs uv and the part `von_mises` of the public dataset with its FE model, but not CalculiX:
 
 ```sh
-sh scripts/fe/install_ccx.sh
-export CCX="$HOME/.local/share/vfm-fe/envs/fe/bin/ccx"
-uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick    # about 3 minutes
-uv run --project scripts/demonstrator scripts/demonstrator/run.py            # about 16 minutes
+python3 scripts/dataset/download.py --parts von_mises fe_models
+uv run --project scripts/demonstrator scripts/demonstrator/run.py --quick    # about 1 minute
+uv run --project scripts/demonstrator scripts/demonstrator/run.py            # about 14 minutes
 ```
 
-The quick run writes its own copy of the page to `data/demonstrator_quick/report/demonstrator.md`. The first run also downloads the packages of `scripts/dic`, about 2.7 GB.
+The times are from a desktop computer with 16 cores (Ryzen 9 7950X). The full run needs about 20 GB of memory, because it measures six sets of images at the same time. With less memory, add `--set run.at_once=2`; the page then goes to `data/demonstrator_changed/report/`. The first run also downloads the packages of `scripts/dic`, about 2.7 GB.
+
+The quick run writes its own copy of the page to `data/demonstrator_quick/report/demonstrator.md`. The full run writes the page in `docs/` again.
 
 ## Check the setup
 
@@ -95,7 +99,7 @@ The quick run writes its own copy of the page to `data/demonstrator_quick/report
 |---|---|
 | `cargo --version` | 1.89 or newer |
 | `cargo run --release -- --help` | starts with `Identify Y0 and H` |
-| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test public` | all pass; without the public dataset, `SKIPPED all 11 checks on the public dataset` |
+| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test public` | all pass; without the public dataset, `SKIPPED 11 of 11 checks on the public dataset` |
 | `"$CCX" -v` | `This is Version 2.23` |
 | `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
 | `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |

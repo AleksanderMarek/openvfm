@@ -1,13 +1,12 @@
-"""Calculations of the demonstrator which use neither the Rust code nor CalculiX: the force
-on a plain strip, equilibrium of sections, a second stress update, and flow curves."""
+"""Calculations of the demonstrator which use neither the Rust code nor CalculiX: the exact
+strain at given points, equilibrium of sections, a second stress update, a plain strip and
+flow curves."""
 
 import json
 from pathlib import Path
 
 import numpy as np
-from boundary import to_outline
-from fe import Ludwik, Mesh, solve
-from scipy.optimize import brentq
+from fe import Located, Mesh
 
 
 def read_grid(path: Path) -> np.ndarray:
@@ -36,60 +35,56 @@ def curve_change(params, reference, range_) -> tuple[np.ndarray, np.ndarray]:
     return p, 100 * (yield_stress(params, p) / yield_stress(reference, p) - 1)
 
 
+def curve_error(params, reference, range_) -> float:
+    """RMS of the relative difference in %: the definition in the README of the dataset."""
+    return float(np.sqrt(np.mean(curve_change(params, reference, range_)[1] ** 2)))
+
+
 def largest(params, reference, range_) -> float:
     return float(np.abs(curve_change(params, reference, range_)[1]).max())
 
 
 # --- FE ----------------------------------------------------------------------------------
 
-STRIP = 4.0, 12.0  # width, length in mm
+
+class Model:
+    """The FE model file: mesh, displacements of the nodes and force at every load step."""
+
+    def __init__(self, path: Path, every: int = 1):
+        with np.load(path, allow_pickle=False) as file:
+            names = "nodes", "elements", "bottom", "top", "fixed"
+            self.mesh = Mesh(*(file[name] for name in names))
+            self.displacements = file["displacements"][every - 1 :: every]
+            self.force = file["force"][every - 1 :: every]
+            self.sheet = json.loads(str(file["sheet"]))
+
+    @property
+    def pull(self) -> np.ndarray:
+        """Displacement of the moving grip at every load step, mm."""
+        return self.displacements[:, self.mesh.top, 1].mean(1)
+
+    def gradient(self, x: np.ndarray, y: np.ndarray, steps=slice(None)) -> np.ndarray:
+        """F at points of a grid, NaN outside: (steps, 2, 2, rows, columns)."""
+        valid = np.isfinite(x)
+        located = Located(self.mesh, np.stack([x[valid], y[valid]], 1))
+        if not located.inside.all():
+            raise SystemExit("points of the grid lie outside the FE model")
+        f = np.eye(2) + located.gradient(self.displacements[steps])
+        out = np.full((len(f), 2, 2, *x.shape), np.nan)
+        out[..., valid] = np.moveaxis(f, 1, -1)
+        return out
 
 
-def strip_force(s: dict, pull: float) -> float:
-    """By hand: uniaxial tension, true stress and logarithmic strain."""
-    e, nu = s["elastic"]["youngs_modulus"], s["elastic"]["poisson_ratio"]
-    params = [s["truth"][name] for name in ("y0", "k", "n")]
-    strain = np.log1p(pull / STRIP[1])
-    stress = e * strain
-    if stress > params[0]:
-        # The plastic strain at which elastic and plastic strain add up.
-        plastic = brentq(
-            lambda p: yield_stress(params, p) / e + p - strain, 0, strain, xtol=1e-15
-        )
-        stress = yield_stress(params, plastic)
-    across = -nu * stress / e - 0.5 * (strain - stress / e)
-    return float(stress * STRIP[0] * s["specimen"]["thickness"] * np.exp(2 * across))
-
-
-def strip_check(s: dict, folder: Path) -> None:
-    """A strip in tension, by CalculiX with the settings of the specimen and by hand."""
-    x, y = np.meshgrid(np.linspace(-0.5, 0.5, 3), np.linspace(-0.5, 0.5, 5))
-    nodes = np.c_[x.ravel() * STRIP[0], y.ravel() * STRIP[1]]
-    corner = np.array([3 * r + c for r in range(4) for c in range(2)])
-    elements = corner[:, None] + [0, 1, 4, 3]
-    mesh = Mesh(nodes, elements, np.arange(3), np.arange(12, 15), 0).quadratic()
-    model = s["fe"]
-    part = np.arange(1, model["steps"] + 1) / model["steps"]
-    pulls = 0.1 * STRIP[1] * part ** model["ramp"]
-    material = Ludwik(
-        s["elastic"]["youngs_modulus"], s["elastic"]["poisson_ratio"], **s["truth"]
-    )
-    found = solve(
-        mesh,
-        "CPS8R",
-        s["specimen"]["thickness"],
-        material,
-        pulls,
-        folder,
-        substeps=model["substeps"],
-        threads=2,
-    )
-    table = {
-        "strain": (pulls / STRIP[1]).tolist(),
-        "calculix": found.force.tolist(),
-        "hand": [strip_force(s, pull) for pull in pulls],
-    }
-    (folder / "strip.json").write_text(json.dumps(table, indent=1) + "\n")
+def log_strain(f: np.ndarray) -> np.ndarray:
+    """ln V, components 11, 22, 12 as (steps, 3, rows, columns), from F as (steps, 2, 2,
+    rows, columns) with NaN outside the specimen."""
+    valid = np.isfinite(f).all((0, 1, 2))
+    turn, log = polar(np.moveaxis(f[..., valid], -1, 1))
+    found = turn @ log @ np.swapaxes(turn, -1, -2)
+    out = np.full((len(f), 3, *valid.shape), np.nan)
+    for k, (i, j) in enumerate(((0, 0), (1, 1), (0, 1))):
+        out[:, k, valid] = found[..., i, j]
+    return out
 
 
 def strip_data(s: dict, folder: Path) -> None:
@@ -97,8 +92,8 @@ def strip_data(s: dict, folder: Path) -> None:
     tension on a grid of 12 x 12 points."""
     e, nu = s["elastic"]["youngs_modulus"], s["elastic"]["poisson_ratio"]
     params = [s["truth"][name] for name in ("y0", "k", "n")]
-    # Elastic steps, then plastic strain up to 0.1.
-    plastic = np.r_[0, 0, 0.1 * np.linspace(0.02, 1, 28) ** 1.5]
+    # Elastic steps, then plastic strain up to 0.2.
+    plastic = np.r_[0, 0, 0.2 * np.linspace(0.02, 1, 48) ** 1.5]
     stress = np.where(plastic > 0, yield_stress(params, plastic), params[0])
     stress[:2] *= 0.4, 0.8
     along, across = stress / e + plastic, -nu * stress / e - plastic / 2
@@ -173,32 +168,6 @@ def section_forces(
     return heights, np.array(forces)
 
 
-def strain_of_meshes(
-    x: np.ndarray,
-    y: np.ndarray,
-    first: np.ndarray,
-    second: np.ndarray,
-    mesh,
-    near: float,
-) -> dict[str, dict]:
-    """How far the strain (components, rows, columns) of the second mesh is from that of the
-    first at one load step: RMS and largest of each component, and the number of points, for
-    those within `near` mm of the outline of the specimen and for those inside. The upper and
-    lower end of the region are not part of the outline. Points in one mesh only are left out."""
-    both = np.isfinite(first).all(0) & np.isfinite(second).all(0)
-    close = to_outline(mesh, np.stack([x[both], y[both]], 1)) < near
-    error = (second - first)[:, both]
-    found = {}
-    for name, where in (("inside", ~close), ("near", close), ("all", close | True)):
-        part = error[:, where]
-        found[name] = {
-            "points": int(where.sum()),
-            "rms": np.sqrt((part**2).mean(1)).tolist(),
-            "max": np.abs(part).max(1).tolist(),
-        }
-    return found
-
-
 # --- A second stress update --------------------------------------------------------------
 
 
@@ -232,7 +201,7 @@ def reconstruct(
         t12 = stress[2] + 2 * shear * d12
         plus, minus = t11 + t22, t22 - t11
 
-        def equivalent(x):
+        def equivalent(x, plus=plus, minus=minus, t12=t12):
             """Von Mises stress after a return by the plastic multiplier x."""
             a = plus / (1 + e / (3 * (1 - nu)) * x)
             b, t = minus / (1 + 2 * shear * x), t12 / (1 + 2 * shear * x)

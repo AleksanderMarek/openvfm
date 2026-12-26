@@ -8,13 +8,14 @@ These pages explain what we learned about the solver and its tools. Each page an
 - **Uniform virtual field**: the simplest virtual field. Every point counts in proportion to its volume.
 - **Sensitivity-based virtual fields (SBVFs)**: virtual fields which the program calculates. They give more weight to points whose stress reacts to a material parameter. Without another word, we mean total SBVFs, the default.
 - **Linear strain fit**: the default way from displacements to strain. A plane is fitted to the displacements around each point, and its slope gives the strain.
-- **First specimen, second specimen, demonstrator**: our three main simulated tests with known parameters. The first specimen and the demonstrator have wide notches. The second specimen has a hole and two tight notches.
+- **First specimen, second specimen, first demonstrator**: older simulated tests with known parameters. The first specimen has two equal, wide notches. The second specimen has a hole and two tight notches. The first demonstrator is a sheet 24 mm wide with two unequal, wide notches. The records call it the demonstrator.
+- **The specimen of the public dataset**: a sheet 45 mm wide with two round notches of radius 11 mm. The page [One test through the whole chain](../demonstrator.md) shows it.
 
 The [glossary](../../GLOSSARY.md) explains further terms.
 
 ## The whole chain
 
-- [Calculating strain from displacements makes the largest error](whole-chain.md), larger than that of DIC, camera noise or the solver.
+- [Calculating strain from displacements makes the largest error](whole-chain.md), larger than that of DIC, camera noise or the solver. Shaking cameras make repeated tests differ.
 
 ## From displacements to strain
 

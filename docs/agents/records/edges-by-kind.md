@@ -156,7 +156,7 @@ uv run --project scripts/dic scripts/dic/correlate.py --images D/images/third --
 uv run --project scripts/dic scripts/dic/correlate.py --images D/images/third --job D/images/third --like D/images/third/exact --output D/third_dic/noise1 --noise 0.41 0.0385 1 --vibration 0.02    # and 2, 3; the hole specimen to D/edge_test_clean, D/edge_test_noise1
 uv run --project scripts/dic scripts/dic/stereo_images.py --realistic --calculix D/work/0 --roi 17.6 --margin 100 --output D/images/dn0
 uv run --project scripts/dic scripts/dic/stereo_correlate.py --images D/images/dn0 --output D/dn0_dic/noise1 --noise 0.41 0.0385 1 --vibration 0.02    # and clean, 2, 3
-CCX=$CCX uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic --output D/demonstrator_realistic
+CCX=$CCX uv run --project scripts/demonstrator scripts/demonstrator/run.py --realistic --output D/demonstrator_realistic    # at commit aa64480: later versions have another specimen
 M=p:1:2.65,p:1:2.65+t2,p:1:2.65+t4,p:1:2.65+t8,edges:2.65,edges:2.65+t2,edges:2.65+t4,edges:2.65+t8,by-edge,by-edge+t2,by-edge+t4,by-edge+t8,k:qppp,k:qppp+t2,k:qppp+t4
 cargo run --release --example edge_study -- demonstrator --data D --method $M    # and hole
 cargo run --release --example edge_study -- dn --data D --group 0 --group 90 --method $M

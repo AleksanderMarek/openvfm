@@ -25,7 +25,7 @@ Realistic images are still too good in some respects:
 
 - **Near the edges** they reach only 68 to 81% of the real noise. Real specimens become darker there, and our light does not.
 - **Real noise is partly shared by distant points.** Warm air between the camera and the specimen is a likely cause, but this is not proven.
-- **The vibration is too strong in one respect.** It moves the two cameras against each other twice as much as we measured. Vibration raises the residual of the identification, while camera noise does not.
+- **The vibration is too strong in one respect.** It moves the two cameras against each other twice as much as we measured. Vibration raises the residual of the identification and makes [repeated tests differ](whole-chain.md#what-we-found), while camera noise hardly does.
 
 ## Noise must be new in every image
 

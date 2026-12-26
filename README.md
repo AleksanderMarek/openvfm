@@ -108,7 +108,7 @@ cargo run --release -- path/to/test --thickness 1.5 --youngs-modulus 200000 --po
 | identify parameters from Python | [Python package](python/README.md) |
 | prepare your own measurements | [Preparing measured data](docs/data-preparation.md) |
 | see what the program finds for an anisotropic material | [Three notched tests](docs/yld2000-demonstration.md) |
-| follow one test through the whole chain, from the finite element model to the parameters | [Demonstrator](docs/demonstrator.md) |
+| follow one test through the whole chain, from the finite element model to the flow curve | [One test through the whole chain](docs/demonstrator.md) |
 | understand how the project got here, and what is not solved | [History](docs/history.md) and [open problems](docs/open-problems/strain-near-edges.md) |
 | know what we learned about accuracy, noise and speed | [Lessons](docs/lessons/README.md) |
 | look up a unit, an axis or a sign | [Conventions](docs/conventions.md) |

@@ -37,7 +37,7 @@ The [paper of 2019](https://doi.org/10.1007/s12289-018-1428-1) passed only some 
 Two simulations show the size of the effect:
 
 - **Von Mises with linear hardening and the uniform virtual field.** We added noise of 20 microstrain, new in every load step, to a strain history without other errors. The hardening modulus H was 0.26% too low with 50 load steps, 0.70% with 250 and 1.03% with 500.
-- **The demonstrator with stronger noise and SBVFs.** Noise added an error of at most 0.7% to the flow curve with 28 load steps, and about 2% with 224.
+- **The [first demonstrator](README.md#words-which-appear-on-many-pages) with stronger noise and SBVFs.** Noise added an error of at most 0.7% to the flow curve with 28 load steps, and about 2% with 224.
 
 For comparison, the error from too few load steps can be small. In a test with von Mises, Ludwik hardening and exact strain, the flow curve had an RMS error of 0.03% with 50 load steps and 0.06% with 25. For such a test, noise is the more important reason to choose.
 

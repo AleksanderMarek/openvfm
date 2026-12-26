@@ -61,24 +61,26 @@ fn say(text: &str) {
     let _ = std::io::stderr().write_all(format!("{text}\n").as_bytes());
 }
 
-fn available() -> bool {
+/// Whether a part of the dataset is there. The parts can be downloaded one by one.
+fn available(part: &str) -> bool {
     let required = std::env::var(REQUIRE).is_ok_and(|v| !v.is_empty() && v != "0");
-    let there = folder("").is_dir();
+    let there = folder(part).is_dir();
     assert!(
         there || !required,
-        "no data/{DATASET}, and {REQUIRE} is set"
+        "no data/{DATASET}/{part}, and {REQUIRE} is set"
     );
     there
 }
 
-/// A test for every line, which runs the function of that name if the dataset is there.
+/// A test for every line, which runs the function of that name if its part of the dataset is
+/// there.
 macro_rules! checks {
-    ($($name:ident;)+) => {
+    ($($name:ident needs $part:literal;)+) => {
         mod check {
             $(
                 #[test]
                 fn $name() {
-                    if super::available() {
+                    if super::available($part) {
                         super::$name();
                     } else {
                         super::say(concat!("SKIPPED ", stringify!($name)));
@@ -89,13 +91,16 @@ macro_rules! checks {
 
         #[test]
         fn count_of_skipped_checks() {
-            let count = [$(stringify!($name)),+].len();
-            say(&if available() {
+            let there = [$(available($part)),+];
+            let count = there.len();
+            let skipped = there.iter().filter(|&&t| !t).count();
+            say(&if skipped == 0 {
                 format!("All {count} checks on the public dataset run.")
             } else {
                 format!(
-                    "SKIPPED all {count} checks on the public dataset: no data/{DATASET}. \
-                     scripts/dataset/download.py fetches it; {REQUIRE}=1 makes this an error."
+                    "SKIPPED {skipped} of {count} checks on the public dataset: data/{DATASET} \
+                     is missing or not complete. scripts/dataset/download.py fetches it; \
+                     {REQUIRE}=1 makes this an error."
                 )
             });
         }
@@ -103,17 +108,17 @@ macro_rules! checks {
 }
 
 checks! {
-    stored_strain_is_ln_v_of_f;
-    fe_stress_balances_the_force;
-    stress_update_gives_the_fe_stress;
-    fast_stress_is_that_of_the_scalar_reference;
-    both_optimisers_find_the_same_minimum;
-    sensitivity_fields_match_the_python_version;
-    exact_strain_gives_the_true_flow_curve;
-    displacements_give_the_published_f_and_areas;
-    noisy_von_mises_gives_the_published_flow_curves;
-    three_noisy_yld2000_tests_give_the_published_material;
-    displacements_give_the_same_material_as_f;
+    stored_strain_is_ln_v_of_f needs "von_mises";
+    fe_stress_balances_the_force needs "von_mises";
+    stress_update_gives_the_fe_stress needs "von_mises";
+    fast_stress_is_that_of_the_scalar_reference needs "von_mises";
+    both_optimisers_find_the_same_minimum needs "von_mises";
+    sensitivity_fields_match_the_python_version needs "von_mises";
+    exact_strain_gives_the_true_flow_curve needs "von_mises";
+    displacements_give_the_published_f_and_areas needs "von_mises";
+    noisy_von_mises_gives_the_published_flow_curves needs "von_mises";
+    three_noisy_yld2000_tests_give_the_published_material needs "yld2000";
+    displacements_give_the_same_material_as_f needs "yld2000";
 }
 
 const E: f64 = 200_000.0;
