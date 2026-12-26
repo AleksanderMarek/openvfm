@@ -30,6 +30,7 @@ import shutil
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
@@ -41,7 +42,7 @@ from scipy.spatial import cKDTree
 from correlate import write_grid
 from dc04_stereo import read_job
 from dic import Job, dic, read_image
-from stereo import PARTIAL_SUBSET, Found, Marks, level, on_grid, specimen_axes
+from stereo import PARTIAL_SUBSET, Found, Marks, calib, level, on_grid, specimen_axes
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "export_data"))
 
@@ -134,8 +135,10 @@ def notch(image: np.ndarray, guess: tuple[float, float, float]) -> tuple[np.ndar
     return fit, float(np.sqrt(np.mean(residual(fit) ** 2)))
 
 
-def region(shape: tuple[int, int], circles: list[np.ndarray], size: float) -> np.ndarray:
-    """Pixels of the specimen between the notches, 1.5 mm beyond the region on each side."""
+def region(
+    shape: tuple[int, int], circles: list[np.ndarray], size: float, high: float = HEIGHT / 2 + 1.5
+) -> np.ndarray:
+    """Pixels of the specimen between the notches, up to `high` mm above and below them."""
     (xl, yl, rl), (xr, yr, rr) = circles
     rows, cols = np.mgrid[: shape[0], : shape[1]]
     # Along and across the line from centre to centre.
@@ -144,7 +147,7 @@ def region(shape: tuple[int, int], circles: list[np.ndarray], size: float) -> np
     x = (cols - middle[0]) * along[0] + (rows - middle[1]) * along[1]
     y = -(cols - middle[0]) * along[1] + (rows - middle[1]) * along[0]
     half = np.hypot(xr - xl, yr - yl) / 2
-    inside = (np.abs(y) < (HEIGHT / 2 + 1.5) / size) & (np.abs(x) < half - 6)
+    inside = (np.abs(y) < high / size) & (np.abs(x) < half - 6)
     for cx, cy, r in circles:
         inside &= np.hypot(cols - cx, rows - cy) > r
     inside[:12], inside[-12:], inside[:, :12], inside[:, -12:] = False, False, False, False
@@ -162,37 +165,71 @@ def grid() -> tuple[np.ndarray, np.ndarray]:
     return np.where(inside, x, np.nan), np.where(inside, y, np.nan)
 
 
-def measure(images: Path, output: Path, threads: int, name: str) -> dict:
-    folder, offset = images / name, RAW[name][1]
+@dataclass
+class Setup:
+    """A test before loading, as the two cameras see it."""
+
+    calibration: calib.Calib
+    reference: list[np.ndarray]  # of each camera
+    circles: list[np.ndarray]  # notches in the first image, left one first: x, y, r, pixels
+    from_circle: list[float]  # RMS distance of the edges from them, pixels
+    size: float  # nominal mm per pixel, for masks only
+
+    @property
+    def apart(self) -> float:
+        """Of the centres of the notches, in pixels."""
+        return float(np.hypot(*(self.circles[1][:2] - self.circles[0][:2])))
+
+    def mask(self, high: float = HEIGHT / 2 + 1.5) -> np.ndarray:
+        drawn = [np.array([*c[:2], RADIUS / self.size]) for c in self.circles]
+        return region(self.reference[0].shape, drawn, self.size, high)
+
+
+def read_pair(folder: Path, number: int) -> list[np.ndarray]:
+    return [
+        np.ascontiguousarray(read_image(folder / f"Image_{number:04d}_{c}.tiff")) for c in (0, 1)
+    ]
+
+
+def read_setup(folder: Path) -> Setup:
     calibration, circles = read_job(folder / "Job.m3inp")
     if len(circles) < 2:  # the job of DN-30-1 has none
         circles = ((71, 996, 548), (2313, 1012, 548))
 
-    def image(number: int, camera: int) -> np.ndarray:
-        return read_image(folder / f"Image_{number:04d}_{camera}.tiff")
-
-    reference = [np.ascontiguousarray(image(0, c)) for c in (0, 1)]
+    reference = read_pair(folder, 0)
     fitted = [notch(reference[0], c) for c in sorted(circles)[:: len(circles) - 1]]
-    found_circles = [f[0] for f in fitted]
-    apart = np.hypot(*(found_circles[1][:2] - found_circles[0][:2]))
-    size = WIDTH / apart  # nominal mm per pixel, for the mask only
-    drawn = [np.array([*c[:2], RADIUS / size]) for c in found_circles]
-    mask = region(reference[0].shape, drawn, size)
-    steps = load_steps()[name]
-    pairs = [*UNLOADED, *(k + offset - 2 for k in steps)]
-    middle = (found_circles[0][:2] + found_circles[1][:2]) / 2
+    found = [f[0] for f in fitted]
+    apart = np.hypot(*(found[1][:2] - found[0][:2]))
+    return Setup(calibration, reference, found, [f[1] for f in fitted], WIDTH / apart)
 
-    start = time.monotonic()
+
+@dataclass
+class Tracked:
+    """`found` is in the axes of the specimen, which `origin` and the rows of `axes` give in
+    the frame of the first camera; x = 0 is midway between the notches, `width` mm apart."""
+
+    found: Found
+    origin: np.ndarray
+    axes: np.ndarray
+    width: float
+    epipolar: np.ndarray  # pixels, (pairs with the reference, points)
+
+
+def track(setup: Setup, deformed: list[np.ndarray], mask: np.ndarray, threads: int, name: str) -> Tracked:
+    """Stereo DIC of `deformed`, (pairs, rows, columns) for each camera."""
+    middle = (setup.circles[0][:2] + setup.circles[1][:2]) / 2
     run = partial(
         dic.calculate_3d,
-        reference=reference,
-        deformed=[np.stack([image(n, c) for n in pairs]) for c in (0, 1)],
-        calibration=calibration,
+        reference=setup.reference,
+        deformed=deformed,
+        calibration=setup.calibration,
         roi_mask=np.ascontiguousarray(mask),
         num_threads=threads,
         output_results=False,
         print_level=0,
-        **Job(size, (0, 0), subset=SUBSET, step=STEP, iterations=30, max_displacement=500).settings()
+        **Job(
+            setup.size, (0, 0), subset=SUBSET, step=STEP, iterations=30, max_displacement=500
+        ).settings()
         | {
             "partial_subset": PARTIAL_SUBSET,
             "epi_search_distance": 250,
@@ -209,9 +246,8 @@ def measure(images: Path, output: Path, threads: int, name: str) -> dict:
             print(f"{name}: seed {seed}: {str(error).splitlines()[0]}", flush=True)
     else:
         raise SystemExit(f"{name}: no seed works")
-    seconds = time.monotonic() - start
     positions = np.stack([result.x_mm, result.y_mm, result.z_mm], -1)
-    if len(positions) != len(pairs) + 1:
+    if len(positions) != len(deformed[0]) + 1:
         raise SystemExit(f"{name}: a pair of images equals the reference pair")
     ok = np.asarray(result.converged, bool) & np.isfinite(positions).all(-1)
     epipolar = np.where(ok, np.abs(result.epi_dist_px), np.nan).reshape(len(positions), -1)
@@ -219,12 +255,25 @@ def measure(images: Path, output: Path, threads: int, name: str) -> dict:
     positions = positions.reshape(len(positions), -1, 3)[:, ok[0].ravel()]
 
     # Axes from the centres of the notches. Their true distance is not assumed.
-    marks = Marks(np.array([c[:2] for c in found_circles]), np.array([[0.0, 0], [1.0, 0]]))
-    origin, axes, width = specimen_axes(positions[0], calibration.cam0, marks)
+    marks = Marks(np.array([c[:2] for c in setup.circles]), np.array([[0.0, 0], [1.0, 0]]))
+    origin, axes, width = specimen_axes(positions[0], setup.calibration.cam0, marks)
+    origin = origin + width / 2 * axes[0]
     positions = (positions - origin) @ axes.T
-    positions[..., 0] -= width / 2
     found = Found(positions[0], positions[1:] - positions[0], 1.0)
-    radii = tuple(float(c[2] * width / apart) for c in found_circles)
+    return Tracked(found, origin, axes, float(width), epipolar)
+
+
+def measure(images: Path, output: Path, threads: int, name: str) -> dict:
+    folder, offset = images / name, RAW[name][1]
+    setup = read_setup(folder)
+    steps = load_steps()[name]
+    pairs = [*UNLOADED, *(k + offset - 2 for k in steps)]
+    start = time.monotonic()
+    deformed = [np.stack(views) for views in zip(*(read_pair(folder, n) for n in pairs))]
+    tracked = track(setup, deformed, setup.mask(), threads, name)
+    seconds = time.monotonic() - start
+    found, width, apart, epipolar = tracked.found, tracked.width, setup.apart, tracked.epipolar
+    radii = tuple(float(c[2] * width / apart) for c in setup.circles)
     x, y = grid()
     output.mkdir(parents=True, exist_ok=True)
     lost = int((~np.isfinite(found.displacements).all((0, 2))).sum())
@@ -264,11 +313,11 @@ def measure(images: Path, output: Path, threads: int, name: str) -> dict:
         "epipolar_px_by_pair": [float(v) for v in np.nanpercentile(np.nanmedian(epipolar, 1), [0, 100])],
         "width_mm": float(width),
         "radii_mm": radii,
-        "edge_from_circle_px": [f[1] for f in fitted],
-        "circles_px": [c.tolist() for c in found_circles],
+        "edge_from_circle_px": setup.from_circle,
+        "circles_px": [c.tolist() for c in setup.circles],
         "mm_per_pixel": float(width / apart),
         "initial_shape_rms_mm": float(found.points[:, 2].std()),
-        "points_dic": int(ok[0].sum()),
+        "points_dic": len(found.points),
         "lost_in_some_step": lost,
         "points_grid": int(np.isfinite(x).sum()),
         "extrapolated_beyond_1_5_steps": int(((away > 1.5) & (away <= REACH)).sum()),

@@ -208,3 +208,51 @@ One steel, two or three repeats of an angle, two of them with an epipolar error 
 4. 2026-12-26, after the real `half` fits, for time only: on simulated data `half` runs for 30+45+60 and for any group in which `total` does not converge, not for every group. Where both converge (seven Hill48 groups of the simulated tests, every real Hill48 group, 30+45, 30+60 and 45+60 with Yld2000-2D on the real tests) the parameters are equal within 0.006%, within 0.05% for Hill48 on the real tests at 60 degrees alone and Yld2000-2D on those at 30.
 5. 2026-12-26, after the fits of change 3: **a second solution was looked for, because the MatchID displacements ended there.** It has `alpha_3` at the lower limit of 0.3 of this protocol, or near 0 if the limit is taken away (`DC04_LOWEST=-0.5`), and it is also a point where fields and minimum agree. No start of `all` found it. The rule "converged fit with the smallest SSR" cannot decide between the two: each SSR belongs to its own fields, and the perturbation of a parameter is a share of its value, so the field of `alpha_3` fades as `alpha_3` goes to 0. So `weigh` evaluates both with common fields. The main result stays the solution which the starts found, and the second one is reported beside it wherever r is given.
 6. 2026-12-26, for time only: fits which could not change a statement were left out. With the law held: only `all`, `set1`, `set2` and `good`; half for `set2` was stopped after 28 minutes without an end. Frozen: `all`, `set1`, `set2`, `good`, one group with the other sign, and 30+45+60 of the simulated tests. Total: not run for `keep` and `matchid`.
+
+# Forward check of the r-value at 45 degrees, 2026-12-26
+
+Written before any forward run. Issues 72 and 73. **Question**: the dogbones say r = 1.38 at 45 degrees, the notched fit 1.93. Which one agrees with the strain of a notched test when the test is run forward? Neither is assumed right.
+
+## The forward run
+
+- **Model**: the sheet between two cuts at y = -15 and +15 mm, where it has its full width (the notches end at 11 mm). Eight-node shells, `S8R`, 1.5 mm thick, flat before loading: the initial shape of the real sheet, 0.013 to 0.016 mm RMS, is **not** in the model. The notches have the measured centres and radii.
+- **On both cuts**: Ux, Uy, Uz and the rotation about x, at each node and load step. All other edges are free. Values come from one polynomial for each component, cut and load step, fitted to the DIC points within 1.5 mm of the cut: order 5 along x, order 2 along y. This is the smoothing along the cut. In time nothing is smoothed if the unloaded images show that the noise of the fitted values is below 0.1 um in the plane.
+- **From the face to the middle**: `u_mid = u_face + (h / 2) grad w`, and w plus half of the thinning, as in `src/strain/bending.rs`. The way back is the same with the opposite sign.
+- **DIC of the whole visible sheet**, up to 17 mm from the middle, settings and calibration as before.
+- **Full levelling**: images of the test before loading are deformed with the motion of the face of the model, seen through the calibration of the test, and correlated against the same reference image with the same settings; then the same grid, levelling and strain fit (planes, sigma 2.65). The deformed images come from *other* unloaded pairs than the reference, so they have the noise of the cameras. Bending stays in the strain on both sides.
+- **Load steps compared**: every fifth and the last. The FE runs through all.
+- **No material parameter is changed.** Lean of the rolling direction as found before: DN-45-3 +, DN-45-4 -.
+
+| Set | r at 45 degrees |
+|---|---|
+| dogbone and bulge, Table 4 of the paper | 1.35 |
+| notched fit, main solution | 1.93 |
+| notched fit, second solution with alpha 3 at 0.3 | 1.92 |
+| notched fit, second solution without a limit | 1.94 |
+| Hill48, notched fit | 1.25 |
+
+## Measures
+
+Logarithmic strain, predicted less measured, in microstrain: **width strain (11) first**, then 22 and 12. RMS and mean over
+
+- **middle**: |y| at most 5 mm and at least 3 mm from the notches,
+- **near the notches**: |y| at most 5 mm and at most 2 mm from them.
+
+Also: width over thickness strain within 1 mm of the notch at half height (`notch_ratio.py`), and the force, RMS and mean in %. **Noise level**: the same RMS between unloaded images.
+
+## Stages
+
+1. A flat test with shells and with plane stress elements, both UMATs, and two meshes.
+2. **Control at 45 degrees.** Simulated tests of the whole sheet, 75 mm between the grips, with a bending of the size of the real one, through the cameras and speckles of DN-45-3: one with the dogbone and bulge set, one with the main notched set. Forward runs of the first: true material with exact and with DIC values on the cuts; then, with DIC values, the notched set, Hill48, and the Yld2000-2D set identified from the noisy simulated tests (`sim1`, 30+45+60). Of the second: true material and the dogbone and bulge set, with DIC values. The second also shows whether the reading beside the notch holds for r = 1.93, which lies outside the six known values.
+3. DN-45-3, then DN-45-4, all five sets.
+
+**Stop rule.** Stop after stage 2 if the wrong set (1.93 for 1.35, and the reverse) has an RMS difference of the width strain in the middle, last load step, of less than **twice** that of the true material with DIC values on the cuts.
+
+## Expectations
+
+- Shell and plane stress: force within 1%, strain in the middle within 100 microstrain.
+- True material: below 150 microstrain RMS in the middle, near the noise; exact and DIC values on the cuts differ by less than 100.
+- The two r-values differ by about 1000 microstrain in the middle and several times that beside the notches, where the width strain follows r almost directly. So the control separates them.
+- Hill48 differs from the dogbone set by less in width strain at 45 degrees than the notched set does, because its r at 45 is similar.
+- Real tests: no set comes down to the noise. The best one is open. DN-45-3 and DN-45-4 may prefer different sets, since they read 1.90 and 1.55 beside the notch.
+- The force separates the sets by less than 3%.
