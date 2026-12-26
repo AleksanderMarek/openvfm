@@ -4,9 +4,10 @@ DC04 is a steel for sheet metal forming. This page tells what we learned from te
 
 ## In short
 
-- **Yld2000-2D comes closer to the steel than Hill48.** Fitted to the same notched tests, it finds the peak of the stress near 45 degrees and the high r-value at 0 degrees. Hill48 misses both. Its r-value is almost the same in all directions.
-- **The r-value of Yld2000-2D is still wrong at 45 and 90 degrees.** It is too high there. In the tensile tests, r is much smaller at 45 degrees than at 0 degrees, and the fit hardly shows this.
-- **The high r-value is already in the measured strain.** It is visible beside the notches without any model. We do not know why the notched tests differ from the tensile tests.
+- **Yld2000-2D comes closer to the steel than Hill48.** Fitted to the same notched tests, it finds the peak of the stress near 45 degrees. Hill48 misses it, and its r-value is almost the same in all directions.
+- **The r-value of Yld2000-2D at 45 degrees is too high**: 1.9 instead of 1.4 in the tensile tests.
+- **The r-values at 0 and 90 degrees are not determined.** Several solutions fit our tests at 30, 45 and 60 degrees, and they differ there by 0.4 to 0.7.
+- **A high r-value is already in the measured strain.** It is visible beside the notches without any model. We do not know why the notched tests differ from the tensile tests.
 - **Yld2000-2D needs all three angles.** From two angles, it predicts the third one worse than Hill48.
 - **Both models give a stress in the bulge test which is too low.**
 
@@ -45,17 +46,19 @@ The table compares the fits to all seven tests with separate tensile tests, whic
 | Yld2000-2D | 2.00, 1.93, 2.53 | 281, 302, 292 |
 | Hill48 | 1.22, 1.25, 1.32 | 297, 302, 303 |
 
-**Yld2000-2D gives the correct shape of the stress curve.** The stress is highest near 45 degrees, as in the tensile tests. The r-value agrees at 0 degrees and is highest at 90 degrees, also as in the tensile tests. With Hill48, both curves are nearly flat. When we split the tests into two sets without a common test, the r-values of Yld2000-2D differ by up to 0.24. This is less than its distance from Hill48.
+**Yld2000-2D gives the correct shape of the stress curve.** The stress is highest near 45 degrees, as in the tensile tests. With Hill48, the curves of stress and r-value are nearly flat.
 
-**The r-value at 45 degrees is much too high.** It is 1.93 instead of 1.38. The paper of 2020 had a similar value, 1.86, from its own analysis of the notched tests.
+**The r-value at 45 degrees is much too high.** It is 1.93 instead of 1.38. When we split the tests into two sets without a common test, both give 1.94. The paper of 2020 had a similar value, 1.86, from its own analysis of the notched tests.
 
-**The method does not cause this.** On the simulated steel, Yld2000-2D gives the true r-values within 0.11 and the true stress within 0.5%. Hill48 fails there in the same way as in the real tests, with an r-value near 1.2.
+**The r-values at 0 and 90 degrees depend on the solution.** The value of 2.00 at 0 degrees looks correct, but it is not a firm result. We found two more sets of parameters for the same tests. None of our eight starting points ended there. We noticed them only because the older displacements lead to one of them. One set has r-values of 2.4 at 0 and 2.1 at 90 degrees, the other 2.0 and 1.8. Our tests do not decide between the three sets. At 45 degrees all three give 1.9.
+
+**The method alone does not cause the high r-value.** On the simulated steel, the same method gives the true r-values within 0.11 and the true stress within 0.5%. Hill48 fails there in the same way as in the real tests, with an r-value near 1.2.
 
 **The strain itself shows the high r-value.** At the edge of a notch the sheet is pulled almost in one direction only. The change of width and thickness at this place therefore shows the r-value directly, and no material model is needed. We used simulated tests with known r-values to read it. The seven tests give 1.76 on average, from 1.55 to 1.90. The model of the tensile and bulge tests has 1.35 to 1.51 at the same three angles. The displacements of another DIC program give nearly the same values, and the difference does not depend on the size of the strain.
 
 **Two angles are not enough for Yld2000-2D.** We fitted the tests of two angles and predicted the force at the third. The error is 4 to 8% with Yld2000-2D and 2 to 5% with Hill48. The simulated tests show that more parameters are the reason: there, too, Yld2000-2D finds the material from three angles and not from two.
 
-**The bulge test is not predicted.** The stress is 9% too low with Yld2000-2D and 5% too low with Hill48. In the other direction the prediction works: Yld2000-2D with the parameters of the tensile and bulge tests gives the forces of the notched tests within 2 to 4%. Hill48 from the tensile tests is 9 to 14% away.
+**The bulge test is not predicted.** The stress is 5% too low with Hill48 and 9% too low with Yld2000-2D. With its two other solutions, it is about 17% too low. In the other direction the prediction works: Yld2000-2D with the parameters of the tensile and bulge tests gives the forces of the notched tests within 2 to 4%. Hill48 from the tensile tests is 9 to 14% away.
 
 ## What went wrong at first
 
@@ -105,10 +108,11 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 ## What is not proven
 
 - **We do not know which r-value is right.** The tensile tests and the notched tests disagree, and we did not find the cause. The paper says that all specimens were cut from one sheet.
+- **The r-values at 0 and 90 degrees are not determined**, although one solution agrees with the tensile test at 0 degrees. A test at 0 or 90 degrees would help, but there are none with notches.
 - **We did not show that Yld2000-2D is the correct model.** It is closer than Hill48, but it does not predict the bulge test.
 - **Hill48 is not good enough for this steel, but we cannot give the exact share of the model in the errors.** In [simulated tests](../anisotropy_fe/README.md#how-much-of-the-real-disagreement-does-this-explain), a wrong model causes differences of the same kind as in the real tests.
 - **The evidence is small.** There are two or three good tests for each angle. Three of the seven have a poor calibration of the cameras.
-- **The lean of the rolling direction in DN-45-1 is not known.**
+- **The lean of the rolling direction matters at 60 degrees.** We decided it from the strain field. If the two tests at 60 degrees leaned the other way, r at 90 degrees would be 1.4 and not 2.5. For DN-45-1 we do not know the lean, but it hardly matters there.
 - **The loading speed increased in steps** during the tests, which caused small jumps of the force. The author knows and accepts this limit.
 
 ## What is still open

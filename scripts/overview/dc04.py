@@ -117,18 +117,25 @@ def slides() -> None:
         ax.set_xticks(range(0, 91, 15))
         ax.set_xlabel("Angle to the rolling direction, degrees")
 
+    others = [real[k] for k in ("yld second at the limit all", "yld second all")]
+
+    def second(ax, key: str) -> None:
+        """Other solutions of Yld2000-2D for the same seven tests, which no start found."""
+        for fit in others:
+            ax.plot(angles, fit[key], color=MODEL["yld"], lw=1.6, ls=(0, (4, 3)), zorder=1)
+
     def dogbones(ax, values) -> None:
         for a, v in zip(axes3, values):
             ax.plot([a] * len(v), v, "o", ms=6, mfc="white", mec=MEASURED, mew=1.3, zorder=5)
             ax.plot(a, np.mean(v), "D", ms=11, color=MEASURED, mec="white", zorder=6)
 
     # 1 Question and answer
-    fig = deck.slide("Yld2000-2D comes closer to DC04 than Hill48, but its r-value is too high",
+    fig = deck.slide("Yld2000-2D comes closer to DC04 than Hill48, but its r-value at 45 degrees is too high",
                      "Fitted to seven notched tests at 30, 45 and 60 degrees. Black: separate tensile tests, never used in a fit.")
     y = [best[m]["r"] for m in ("hill", "yld")]
     text = [
         ("Hill48", MODEL["hill"], f"Good stress. The r-value is almost the same in all\ndirections: {y[0][0]:.1f}, {y[0][1]:.1f}, {y[0][2]:.1f} at 0, 45 and 90 degrees."),
-        ("Yld2000-2D", MODEL["yld"], f"Good stress and its peak at 45 degrees.\nr is right at 0 degrees, but too high at 45 and 90:\n{y[1][0]:.1f}, {y[1][1]:.1f}, {y[1][2]:.1f}."),
+        ("Yld2000-2D", MODEL["yld"], f"Finds the peak of the stress at 45 degrees.\nr = {y[1][1]:.1f} at 45 degrees, clearly too high.\nr at 0 and 90 is not determined (dashed)."),
         ("Tensile tests", MEASURED, "r = " + ", ".join(f"{v:.1f}" for v in n["dogbones"]["r"]) + "."),
         ("Why?", SOFT, "The strain beside the notches itself shows a higher r\nthan the tensile tests. No model is involved in that."),
     ]
@@ -137,9 +144,10 @@ def slides() -> None:
         fig.text(0.19, top - 0.003, body, fontsize=17, va="top", linespacing=1.4)
     ax = fig.add_axes([0.69, 0.22, 0.27, 0.57])
     against_angle(ax, "r_all", best)
+    second(ax, "r_all")
     dogbones(ax, n["dogbones"]["r_each"])
     ax.set_title("r-value"); ax.set_ylim(0.8, 3); ax.set_xticks([0, 45, 90])
-    ax.text(88, 2.62, NAMES["yld"], ha="right", fontsize=14); ax.text(88, 1.05, NAMES["hill"], ha="right", fontsize=14)
+    ax.text(88, 2.66, NAMES["yld"], ha="right", fontsize=14); ax.text(88, 1.05, NAMES["hill"], ha="right", fontsize=14)
     deck.add(fig)
 
     # 2 Setup
@@ -231,22 +239,22 @@ def slides() -> None:
     deck.add(fig)
 
     # 6 Main result
-    fig = deck.slide("Yld2000-2D finds the peak of the stress, but its r-value hardly drops at 45 degrees",
-                     "Lines: fit to all seven sound tests. Bands: two fits without a common test. Diamonds: mean of three tensile tests (circles).\n"
-                     "Hill48 misses the peak of the stress at 45 degrees, and its r-value hardly depends on the angle.")
-    ax = fig.add_axes([0.07, 0.24, 0.40, 0.59]); against_angle(ax, "r_all", best, real); dogbones(ax, n["dogbones"]["r_each"])
-    ax.set_title("r-value"); ax.set_ylim(0.8, 3)
-    ax.legend([Line2D([], [], color=MODEL[m]) for m in MODEL] + [Line2D([], [], color=INK, marker="D", ls="", ms=9)], [*NAMES.values(), "Tensile tests"], loc="upper left", fontsize=14)
-    ax = fig.add_axes([0.56, 0.24, 0.40, 0.59]); against_angle(ax, "stress5", best, real); dogbones(ax, n["dogbones"]["at5"])
-    ax.set_title("Flow stress at 5% plastic strain, MPa"); ax.set_ylim(275, 325)
+    fig = deck.slide("Yld2000-2D finds the peak of the stress, but its r at 45 degrees is too high",
+                     "Fit to all seven sound tests. Bands: two fits without a common test. Diamonds: mean of three tensile tests (circles).\n"
+                     "Three solutions of Yld2000-2D fit the notched tests. They agree on r at 45 degrees and differ at 0 and 90.")
+    ax = fig.add_axes([0.07, 0.24, 0.40, 0.59]); against_angle(ax, "r_all", best, real); second(ax, "r_all"); dogbones(ax, n["dogbones"]["r_each"])
+    ax.set_title("r-value"); ax.set_ylim(0.8, 3.2)
+    ax.legend([Line2D([], [], color=MODEL[m]) for m in MODEL] + [Line2D([], [], color=MODEL["yld"], lw=1.6, ls=(0, (4, 3))), Line2D([], [], color=INK, marker="D", ls="", ms=9)], [*NAMES.values(), "Yld2000-2D, other solutions", "Tensile tests"], loc="upper left", fontsize=13, ncols=2, columnspacing=1.2)
+    ax = fig.add_axes([0.56, 0.24, 0.40, 0.59]); against_angle(ax, "stress5", best, real); second(ax, "stress5"); dogbones(ax, n["dogbones"]["at5"])
+    ax.set_title("Flow stress at 5% plastic strain, MPa"); ax.set_ylim(265, 325)
     deck.add(fig)
 
     # 7 Simulated partner
     fig = deck.slide("On a simulated Yld2000-2D steel, the same method finds the true curves",
                      "Known material, same specimen, images with noise, same processing. Hill48 fails here as it does in the real tests.\n"
-                     "The offset of Yld2000-2D at 45 and 90 degrees does not appear. So the method alone does not cause it.")
+                     "The high r of Yld2000-2D at 45 degrees does not appear here. So the method alone does not cause it.")
     sim = {m: [n["sets"][f"sim{s}"][f"{m} half 30+45+60"] for s in (1, 2, 3)] for m in MODEL}
-    for box, key, title, limits in (([0.07, 0.24, 0.40, 0.59], "r_all", "r-value", (0.8, 3)), ([0.56, 0.24, 0.40, 0.59], "stress5", "Flow stress at 5% plastic strain, MPa", (275, 325))):
+    for box, key, title, limits in (([0.07, 0.24, 0.40, 0.59], "r_all", "r-value", (0.8, 3)), ([0.56, 0.24, 0.40, 0.59], "stress5", "Flow stress at 5% plastic strain, MPa", (265, 325))):
         ax = fig.add_axes(box)
         for m in MODEL:
             for fit in sim[m]:
@@ -259,8 +267,8 @@ def slides() -> None:
 
     # 8 Predictions
     fig = deck.slide("For tests which it has not seen, Yld2000-2D is worse than Hill48",
-                     "Left: fit to two angles, force predicted at the third; each dot is one test. Right: fit to all notched tests.\n"
-                     "The parameters of tensile and bulge tests together predict the notched tests about as well as a fit.")
+                     "Left: fit to two angles, force predicted at the third; each dot is one test. Right: fit to all tests.\n"
+                     "The other solutions of Yld2000-2D are 17% too low in the bulge test.")
     ax = fig.add_axes([0.07, 0.24, 0.50, 0.59])
     cases = [("45+60", "30"), ("30+60", "45"), ("30+45", "60")]
     for k, (group, left) in enumerate(cases):

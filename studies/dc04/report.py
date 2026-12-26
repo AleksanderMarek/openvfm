@@ -128,6 +128,17 @@ def fits(name: str) -> dict[str, dict]:
     return out
 
 
+def second(name: str) -> dict[str, str]:
+    """The second solution of Yld2000-2D, `cycle` in `yld2000.sh`, without and with the limit of 0.3."""
+    out = {}
+    for lowest, label in (("-0.5", "second"), ("0.3", "second at the limit")):
+        for file in sorted(FITS.glob(f"second{lowest}-{name}-*.txt")):
+            last = file.read_text().splitlines()[-1]
+            if last.startswith("parameters: "):
+                out[f"yld {label} {file.stem.split('-', 2 if lowest == '0.3' else 3)[-1]}"] = "yld," + last.split(": ")[1]
+    return out
+
+
 def judge(m: dict, against: dict, force: dict[str, list[float]]) -> dict:
     curves = [100 * (stress(m["law"], m["ratio"][i], STRAIN) / c - 1) for i, c in zip(AXES, against["curves"])]
     bulge = [100 * (stress(m["law"], m["biaxial"], at) / c - 1) for at, c in zip(BULGE, against["bulge"])]
@@ -178,7 +189,7 @@ def main() -> None:
             continue
         measured = not name.startswith("sim")
         folder = ROOT / ("data/yld2000_dn/dic" + name[3:] if not measured else "data/dc04_matchid" if name == "matchid" else "data/dc04_dic")
-        sources = {k: v["text"] for k, v in stored.items()} | (SOURCES if measured else {})
+        sources = {k: v["text"] for k, v in stored.items()} | second(name) | (SOURCES if measured else {})
         found = describe(name, sources)
         tests = next(iter(found.values()))["force"]
         force = {t: np.loadtxt(folder / t / "FGlob.csv").tolist() for t in tests}

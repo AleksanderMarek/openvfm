@@ -42,7 +42,7 @@ const Setup = () => {
       <div style={{position: "absolute", left: 0, top: 0, width: 1920, height: 140, background: "white", opacity: 0.93}} />
       <Label at={spot("specimen")} to={by("specimen", 360, 0)} text={"Notched specimen"} opacity={grow(f, 112)} />
       <Label at={spot("straight")} to={by("straight", 330, -150)} text={"Camera, straight"} opacity={grow(f, 130)} />
-      <Label at={spot("across")} to={by("across", -400, 120)} text={"Camera, 11.6° across"} opacity={grow(f, 145)} />
+      <Label at={spot("across")} to={by("across", -430, -40)} text={"Camera, 11.6° across"} opacity={grow(f, 145)} />
       <Caption captions={[[0, "A machine pulls a notched sheet, and two cameras watch it"], [200, "From the images we get the strain in 17,000 points."]]} />
       <Note text="3D model, to scale from the calibration of the cameras. The machine is simplified." />
     </AbsoluteFill>
@@ -71,7 +71,7 @@ const Strain = () => {
         <div style={{height: 28, marginTop: 10, background: "linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)"}} />
         <div style={{display: "flex", justifyContent: "space-between", color: SOFT}}><span>0%</span><span>8%</span><span>16%</span></div>
       </div>
-      <Plot left={180} top={690} width={1020} height={210} xs={[0, 1.05]} ys={[0, 16]} xticks={[0, 0.25, 0.5, 0.75, 1]} yticks={[0, 5, 10, 15]} title="Force, kN" xname="Lengthening of the measured region, mm">
+      <Plot left={180} top={690} width={1020} height={210} xs={[0, 1.3]} ys={[0, 16]} xticks={[0, 0.25, 0.5, 0.75, 1, 1.25]} yticks={[0, 5, 10, 15]} title="Force, kN" xname="Lengthening of the measured region, mm">
         {SHOWN.map(([test, , color]) => <Curve key={test} x={[0, ...data.tests[test].longer]} y={[0, ...data.tests[test].force]} color={color} part={part} width={5} />)}
       </Plot>
     </Page>
@@ -98,14 +98,14 @@ const Meaning = () => {
   return (
     <Page captions={[[0, "The r-value: does the sheet get narrower, or thinner?"]]} note="Sketch, magnified">
       <svg width={1920} height={1080} style={{position: "absolute"}}>
-        {strip(520, 0.1, 0.1, "r = 1", "equally narrower and thinner", 60)}
-        {strip(1360, 0.15, 0.075, "r = 2", "mostly narrower, better for forming", 80)}
+        {strip(520, 0.2, 0.2, "r = 1", "equally narrower and thinner", 60)}
+        {strip(1360, 0.27, 0.13, "r = 2", "mostly narrower, better for forming", 80)}
       </svg>
     </Page>
   );
 };
 
-const Compare: React.FC<{shown: [("hill" | "yld"), number][]; tensile: number; sets?: number}> = ({shown, tensile, sets = 9999}) => {
+const Compare: React.FC<{shown: [("hill" | "yld"), number][]; tensile: number; sets?: number; others?: number}> = ({shown, tensile, sets = 9999, others = 9999}) => {
   const f = useCurrentFrame();
   const plot = (key: "r_all" | "stress5", points: number[][], left: number, title: string, ys: [number, number], yticks: number[]) => (
     <Plot left={left} top={330} width={740} height={520} xs={[-4, 94]} ys={ys} xticks={[0, 15, 30, 45, 60, 75, 90]} yticks={yticks} title={title} xname="Angle to the rolling direction, degrees">
@@ -114,13 +114,14 @@ const Compare: React.FC<{shown: [("hill" | "yld"), number][]; tensile: number; s
         return <Band key={m} x={angles} low={both[0].map((v, i) => Math.min(v, both[1][i]))} high={both[0].map((v, i) => Math.max(v, both[1][i]))} color={COLOR[m]} opacity={grow(f, sets)} />;
       })}
       {shown.map(([m, from]) => <Curve key={m} x={angles} y={(best as any)[m][key]} color={COLOR[m]} part={grow(f, from, 45)} />)}
+      {["yld second at the limit all", "yld second all"].map((k) => <Curve key={k} x={angles} y={real[k][key]} color={YLD} part={grow(f, others, 40)} width={4} dash="14 14" />)}
       {[0, 45, 90].map((a, i) => <Dot key={a} x={a} y={points[i].reduce((p, q) => p + q) / points[i].length} color={INK} diamond opacity={grow(f, tensile + 6 * i)} />)}
     </Plot>
   );
   return (
     <>
       {plot("r_all", data.dogbones.r_each, 170, "r-value", [0.8, 3], [1, 1.5, 2, 2.5, 3])}
-      {plot("stress5", data.dogbones.at5, 1090, "Stress at 5% plastic strain, MPa", [275, 325], [280, 290, 300, 310, 320])}
+      {plot("stress5", data.dogbones.at5, 1090, "Stress at 5% plastic strain, MPa", [265, 325], [270, 280, 290, 300, 310, 320])}
     </>
   );
 };
@@ -133,9 +134,9 @@ const Hill = () => (
 );
 
 const Yld = () => (
-  <Page captions={[[0, "Yld2000-2D has more parameters, and finds the peak of the stress"], [150, "But r is too high at 45 and 90°, in every repeat"]]} note="Bands: two fits without a common test.">
+  <Page captions={[[0, "Yld2000-2D has more parameters, and finds the peak of the stress"], [140, "But r at 45° is too high, in every repeat"], [250, "At 0 and 90° other solutions fit as well: r is not fixed there"]]} note="Bands: two fits without a common test. Dashed: other solutions for the same tests.">
     <Key left={170} top={200} items={[{color: INK, name: "Tensile tests", diamond: true}, {color: HILL, name: "Hill48"}, {color: YLD, name: "Yld2000-2D"}]} />
-    <Compare shown={[["hill", -100], ["yld", 25]]} tensile={-60} sets={100} />
+    <Compare shown={[["hill", -100], ["yld", 25]]} tensile={-60} sets={100} others={250} />
   </Page>
 );
 
@@ -190,9 +191,9 @@ const Predict = () => {
 const End = () => {
   const f = useCurrentFrame();
   const lines: [string, string, string][] = [
-    ["Hill48", "good stress, but almost no direction in r", HILL],
-    ["Yld2000-2D", "finds the peak of the stress, but r is too high at 45 and 90°", YLD],
-    ["Open", "why notched specimens show a higher r than tensile tests", INK],
+    ["Hill48", "good stress, but its r-value hardly depends on the direction", HILL],
+    ["Yld2000-2D", "finds the peak of the stress, but its r-value at 45° is too high", YLD],
+    ["Open", "why r is higher than in tensile tests, and what r is at 0 and 90°", INK],
   ];
   return (
     <Page captions={[[0, "What we learned from seven notched tests"]]} note="OpenVFM. One steel, two or three repeats of each angle. No independent proof of the r-value.">
@@ -207,7 +208,7 @@ const End = () => {
 };
 
 const FADE = 15;
-const SCENES: [React.FC, number][] = [[Question, 180], [Setup, 330], [Strain, 330], [Meaning, 210], [Hill, 270], [Yld, 330], [Notch, 360], [Predict, 300], [End, 270]];
+const SCENES: [React.FC, number][] = [[Question, 180], [Setup, 330], [Strain, 330], [Meaning, 210], [Hill, 270], [Yld, 390], [Notch, 360], [Predict, 300], [End, 270]];
 export const LENGTH = SCENES.reduce((n, [, d]) => n + d, 0) - FADE * (SCENES.length - 1);
 
 export const Overview = () => (

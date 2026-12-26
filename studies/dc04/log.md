@@ -8,6 +8,130 @@ Condensed on 2026-12-25 to the evidence for the present conclusions. The full te
 
 **Data**: `data/dc04`, `data/dc04_w` (W, six tests), `data/dc04_double`. **DN-30-2 and DN-60-2 have an epipolar error of 4.8 and 4.7 pixels**, with the calibration used as measured. Hill48 with Ludwik hardening, E = 200000, nu = 0.3.
 
+## Yld2000-2D and Hill48 on the notched tests, 2026-12-26
+
+Issue 72. Own stereo DIC from the raw images, bending removed (order 3), linear strain fit, SBVFs. Settings, groups, expectations and later changes: last part of [`protocol.md`](protocol.md). *Half*: the parameters move half of the way at each update of the fields. *Second solution*: see below. `all`: the seven sound tests; `set1`, `set2`: no common test; `good`: epipolar error below 1 pixel.
+
+**In short**
+
+- **Yld2000-2D finds the peak of the stress at 45 degrees and higher r-values than Hill48**: r 2.00, 1.93, 2.53 against 1.22, 1.25, 1.32; dogbone 1.89, 1.38, 2.08.
+- **r at 45 degrees is too high in all solutions with three angles**: 1.84 to 1.98 with SBVFs and the sign of the lean which we found, 2.3 to 2.6 with frozen ones, 2.1 to 2.5 with the law held, 2.2 with the other sign at 60.
+- **r at 0 and 90 is not determined.** Three sets satisfy "fields and minimum agree": r at 0 is 2.0 to 2.4, at 90 1.8 to 2.5.
+- **It predicts worse than Hill48**: the angle left out 4.4 to 8.0% against 2.1 to 5.1%, bulge -8.7% (second solutions -15 to -17%) against -5.2%.
+- **The high r is in the strain beside the notches**, without a model. Cause unknown.
+
+```sh
+uv run --project scripts/dic scripts/dic/dc04_displacements.py measure --images data/dc04_images --output data/dc04_dic
+uv run --project scripts/dic python studies/dc04/lean.py
+studies/dc04/yld2000.sh                                      # all fits and second solutions
+uv run --project scripts/dic python studies/dc04/report.py   # all tables
+uv run --project scripts/dic python studies/dc04/notch_ratio.py
+cargo run --release --example dc04_yld2000 -- weigh real all SET1 SET2 SET3
+```
+
+### Input
+
+| | 30-1 | 30-2 | 30-3 | 45-1 | 45-2 | 45-3 | 45-4 | 60-1 | 60-2 | 60-3 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Epipolar error, pixels, calibration as measured | 0.67 | 4.89 | 0.91 | 3.98 | 3.72 | 0.73 | 0.71 | 0.49 | 4.76 | 0.97 |
+| Lean | + | + | - | + assumed | + assumed | + by day | - | + by repeats | + by repeats | - by repeats |
+
+30-3, 45-2 and 60-3 bent and are in no fit. The three tests with - are those of 25 June 2018.
+
+**Against MatchID** (inside, away from edges): displacements differ by 0.17 to 0.50 um RMS, F11 and F22 by 31 to 173e-6; within 8 points of a free edge by 0.1 to 1.5e-3, the largest for 45-1.
+
+### Fits of all angles together
+
+Stress at 0.002, MPa. Errors against dogbone and bulge tests; bulge to a strain of 0.1, mean. Dogbone: 203.2, 219.5, 218.4 at 0.002 from a fit of each curve.
+
+| Fit | Stress | Stress error, % | r | r error | Bulge, % | Converged, same, of 8 |
+|---|---|---|---|---|---|---|
+| Hill48 `all`, half and total | 202.5, 205.4, 206.0 | 2.7 | 1.22, 1.25, 1.32 | 0.59 | -5.2 | 8, 8 |
+| Hill48 `set1` | 200.5, 204.2, 204.2 | 2.6 | 1.22, 1.23, 1.32 | 0.59 | -5.2 | 8, 8 |
+| Hill48 `set2` | 206.4, 205.0, 209.5 | 3.7 | 1.19, 1.29, 1.27 | 0.62 | -4.9 | 8, 8 |
+| Hill48 `all`, frozen | 188.1, 200.3, 189.6 | 2.9 | 1.38, 1.15, 1.43 | 0.50 | -5.7 | 8, 8 |
+| **Yld2000-2D `all`, half** | 194.1, 206.7, 200.3 | 2.3 | 2.00, 1.93, 2.53 | 0.42 | -8.7 | 8, 7 |
+| `set1` | 194.6, 206.0, 199.2 | 2.0 | 1.84, 1.94, 2.45 | 0.39 | -8.7 | 7, 7 |
+| `set2` | 193.1, 206.7, 200.8 | 2.7 | 2.08, 1.94, 2.60 | 0.46 | -8.8 | 8, 8 |
+| `good` | 192.1, 206.1, 200.7 | 2.5 | 2.19, 1.84, 2.74 | 0.50 | -7.6 | 7, 7 |
+| 45-1 turned / 45-3 turned | 193.8, 206.8, 200.0 / 194.0, 206.8, 200.1 | 2.4 | 2.00, 1.93, 2.55 / 2.00, 1.92, 2.52 | 0.42 | -8.8 | 8, 8 |
+| 60-1 and 60-2 turned | 195.5, 205.5, 199.3 | 2.3 | 1.90, 2.20, 1.39 | 0.61 | -14.2 | 7, 7 |
+| `all`, frozen | 191.4, 202.4, 199.7 | 3.2 | 2.71, 2.43, 2.82 | 0.88 | -15.0 | 8, 8 |
+| Law held at the dogbone, `all` | 195.7, 201.0, 193.1 | 2.8 | 1.80, 2.52, 2.79 | 0.77 | -15.2 | 8, 8 |
+| Second solution, alpha 3 at 0.3, `all` | 186.5, 208.2, 199.2 | 4.6 | 2.38, 1.92, 2.06 | 0.42 | -15.3 | one start |
+| Second solution, no limit, `all` | 188.5, 208.1, 195.7 | 4.6 | 1.99, 1.94, 1.83 | 0.36 | -16.9 | one start |
+| MatchID, five tests | 186.0, 206.7, 198.5 | 4.7 | 2.39, 1.98, 2.09 | 0.45 | -16.1 | 6, 1 |
+| ours, same tests, bending kept | 191.8, 204.9, 200.0 | 2.6 | 2.13, 1.94, 2.69 | 0.50 | -8.9 | 8, 7 |
+
+By the words of the protocol, the main solution *gives both* (stress error 2.3 against 2.7, r error lower by 0.17 with a scatter of 0.07 between `set1` and `set2`). The second solutions do not: their stress error is larger. Force of `all` differs by less than 0.5 points between the models, so it does not tell them apart.
+
+**Which DIC** decides which solution has the smallest SSR of a group: MatchID gives the one at the limit of alpha 3, from one start of six. The other five end inside. r at 45 does not depend on it.
+
+### Prediction
+
+RMS of the force, %, of the sound tests at the angle left out.
+
+| | 45+60 to 30 | 30+60 to 45 | 30+45 to 60 |
+|---|---|---|---|
+| Hill48 | 5.1, 4.3 | 3.5, 2.1, 3.7 | 3.6, 3.4 |
+| Yld2000-2D | 8.0, 7.6 | 5.2, 4.4, 4.5 | 5.8, 5.7 |
+| Yld2000-2D, simulated | 5.5 | 1.9 | 2.7 |
+
+Yld2000-2D from dogbone and bulge tests: 1.6 to 4.4%. Hill48 from the dogbones: 9 to 14%.
+
+### Why the usual updates do not converge
+
+With total SBVFs, `all`, `set1`, `set2` and `good` converge from no start in 500 evaluations. `cycle SET yld GROUP 1.0` holds the fields and fits: each fit ends in a few steps, but the update moves the minimum. `all` ends in a cycle of two minima which repeats exactly: SSR 0.2985, r 2.00, 1.78, 2.60 and SSR 0.8443, r 1.96, 2.13, 2.58. `set1` leaves the common point again after coming within 1.4%. So the point exists and the full step is too long. With half a step the same fits converge. Where both converge they agree within 0.05%.
+
+`good` with full steps in `cycle` came to the solution at the limit of alpha 3, not to the main one: near the main one a full step can lead away.
+
+### The second solution
+
+Found by the MatchID displacements, then started on purpose (protocol, change 5). SSRs of different fields cannot be compared, so `weigh` uses common fields. Real `all`; sets 1 main, 2 at the limit, 3 without limit:
+
+| Fields | Set 1 | Set 2 | Set 3 |
+|---|---|---|---|
+| SBVFs of set 1 | **0.471** | 0.561 | 0.599 |
+| SBVFs of set 2 | 0.457 | 0.445 | **0.440** |
+| SBVFs of set 3 | 0.433 | 0.419 | **0.405** |
+| Frozen | 1.260 | **0.964** | 1.093 |
+
+`good`, `set1` and `set2` show the same: with its own fields each side wins, by up to 40%, and frozen fields prefer set 2. **The tests do not decide.** On simulated data, the same start returns to the truth with the limit of 0.3 (three seeds) and, without it, for two of three seeds. Seed 1 ends at r 1.71, 1.51, 1.54, and there both kinds of fields prefer the set near the truth (0.0217 against 0.0373, frozen 0.121 against 0.338). So common fields reject the wrong set on simulated data, and on the real tests they do not.
+
+### Simulated control
+
+Yld2000-2D known: stress 195.7, 204.1, 198.6, r 1.91, 1.35, 2.05, biaxial 1.130. Three seeds of noise, 30+45+60.
+
+| | Stress error, % | r | Bulge, % |
+|---|---|---|---|
+| Yld2000-2D | 0.3 | 1.81, 1.33 to 1.34, 2.00 to 2.04 | 0.0 to 0.1 |
+| Hill48 | 1.9 to 2.1 | 1.13 to 1.14, 1.12, 1.23 | -6.0 |
+
+Two angles do not determine Yld2000-2D (seed 1): r 1.61, 1.59, 1.50 from 30+45; 1.66, 1.55, 1.81 from 30+60; 1.17, 1.48, 1.88 from 45+60.
+
+### r beside the notch
+
+Plastic width strain over thickness strain within 1 mm of the notch, read with the simulated tests: shown = 0.342 + 0.517 r, rest up to 0.020 for six known values.
+
+| | 30-1 | 30-2 | 30-3 | 45-1 | 45-2 | 45-3 | 45-4 | 60-1 | 60-2 | 60-3 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Our DIC | 1.77 | 1.72 | 1.61 | 1.84 | 1.68 | 1.90 | 1.55 | 1.89 | 1.66 | 1.61 |
+| MatchID | 1.77 | | | 1.74 | | 1.89 | 1.47 | 1.88 | | |
+
+Known set of the dogbone and bulge tests: 1.47, 1.35, 1.51 at 30, 45, 60. The excess does not depend on the strain between 2 and 12%. The known values lie between 1.11 and 1.51, so the real ones are read beyond that range.
+
+### Against the expectations
+
+Met: Hill48 r near 1.2 and stress within 3%; force alike in both models; the control; one angle is not enough. **Not met**: the bulge stress of Yld2000-2D is further from the test than that of Hill48. r at 0 and 90 rose by more than half of the gap in the main solution, but at 90 it passed the target, and the second solutions show that it is not determined.
+
+### Limits
+
+- One steel; two or three sound tests of an angle; three of seven with an epipolar error of 4 to 5 pixels.
+- The lean at 60 degrees comes from repeats and the day of the test. r at 90 depends on it: 2.53 or 1.39.
+- Second solutions were searched from one start only. There may be more.
+- `half` is code of the study, not of `src/`.
+- Not run: see protocol, change 6.
+
 ## Hill48 on ten measured DC04 tests, 2026-12-23
 
 Issue 39. Prepared data, total fields, bending as measured, unless stated. Settings, error measures and what each source has seen were committed before the first fit.

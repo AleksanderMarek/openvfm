@@ -6,6 +6,7 @@
 //! cargo run --release --example dc04_yld2000 -- fit SET MODEL FIELDS [GROUP...]
 //! cargo run --release --example dc04_yld2000 -- trace SET MODEL FIELDS GROUP
 //! cargo run --release --example dc04_yld2000 -- cycle SET yld|yldlaw GROUP PART
+//! cargo run --release --example dc04_yld2000 -- weigh SET GROUP PARAMETERS...
 //! cargo run --release --example dc04_yld2000 -- describe SET FILE
 //! ```
 //!
@@ -22,7 +23,9 @@
 //!   the best first: converged, same as the best, SSR, evaluations, parameters.
 //! - `trace` prints the singular values of the Jacobian at the best end.
 //! - `cycle` runs the updates of total SBVFs one by one, moving by PART of the way, to see why a
-//!   fit does not converge.
+//!   fit does not converge. `DC04_START` gives another start, ten parameters with commas.
+//! - `weigh` evaluates several Yld2000-2D sets, ten parameters with commas each, with the same
+//!   virtual fields.
 //! - `describe` reads lines `name,model,parameters...` and prints for each material the law,
 //!   stress ratio and r at every 5 degrees, equibiaxial ratio and strain ratio, and the force
 //!   of every test in SET at every load step, as JSON lines for `studies/dc04/report.py`.
@@ -361,8 +364,10 @@ fn yld_bounds(law_is_held: bool) -> Bounds<Yld> {
     } else {
         (law(50.0, 100.0, 0.1), law(500.0, 1500.0, 1.0))
     };
+    // Another lower limit than that of the protocol, to see what lies beyond it.
+    let lowest = std::env::var("DC04_LOWEST").map_or(0.3, |v| v.parse().unwrap_or(0.3));
     Bounds {
-        lower: all(low, 0.3),
+        lower: all(low, lowest),
         upper: all(high, 3.0),
     }
 }
@@ -372,7 +377,7 @@ fn yld_bounds(law_is_held: bool) -> Bounds<Yld> {
 /// Total SBVFs whose updates go half of the way: the fields are computed at `p`, the fit runs
 /// to its minimum `q` with the fields held, and `p` moves to the middle. Where the usual
 /// updates converge, they end at the same point, since there `q = p`; on the real tests they
-/// swing about it, because each update moves the minimum further than the last.
+/// end in a cycle of two points, one on each side of it.
 fn identify_halfway<M: Model>(
     tests: &mut [(Problem, SensitivityFields<M>)],
     start: M,
@@ -560,7 +565,7 @@ fn cycle<M: Model>(
         let axes = [0.0, 45.0, 90.0];
         let (a, b) = (at.values(), fit.params.values());
         let step = (a.as_ref().iter().zip(b.as_ref()))
-            .map(|(a, b)| (b / a - 1.0).abs())
+            .map(|(a, b)| (b - a).abs() / a.abs().max(0.1))
             .fold(0.0, f64::max);
         println!(
             "{round}: SSR {:.4e}, {} evaluations, converged {}, largest step {step:.1e}, stress {:.1?}, r {:.2?}, biaxial {:.3}, on bounds {:?}",
@@ -575,7 +580,9 @@ fn cycle<M: Model>(
             m.biaxial().0,
             bounds.active(&fit.params)
         );
-        if step < 1e-5 {
+        if step < 1e-4 || round == 39 {
+            let text: Vec<String> = b.as_ref().iter().map(f64::to_string).collect();
+            println!("parameters: {}", text.join(","));
             break;
         }
         let mut next = a;
@@ -583,6 +590,44 @@ fn cycle<M: Model>(
             *x += part * (b - *x);
         }
         at = M::from_values(next);
+    }
+    Ok(())
+}
+
+/// Several Yld2000-2D sets on the same tests with the same virtual fields: the SBVFs of each
+/// set in turn, and the frozen ones. Sums of squares of two solutions which each have their own
+/// fields cannot be compared.
+fn weigh(set_name: &str, group: &str, sets: &[Yld]) -> Result<(), Failure> {
+    let set = Set::parse(set_name)?;
+    let mut sums = vec![vec![0.0; sets.len()]; sets.len() + 1];
+    for name in members(&set, group) {
+        let test = Test::load(&set, &name)?;
+        let mut problem = test.problem()?;
+        let settings = SensitivityOptions::default();
+        let mut fields = SensitivityFields::for_model(&problem, &test.coords, settings)?;
+        for (at, row) in sums.iter_mut().enumerate() {
+            match sets.get(at) {
+                Some(&p) => problem.update_sensitivity_fields(&mut fields, p)?,
+                None => problem.set_virtual_fields(&test.frozen_fields()?)?,
+            }
+            for (sum, &p) in row.iter_mut().zip(sets) {
+                let residuals = problem.evaluate(p)?.residuals;
+                *sum += residuals.iter().map(|r| r * r).sum::<f64>();
+            }
+        }
+    }
+    for (at, row) in sums.iter().enumerate() {
+        let fields = match at < sets.len() {
+            true => format!("SBVFs of set {}", at + 1),
+            false => "frozen SBVFs".to_owned(),
+        };
+        println!(
+            "{set_name} {group}, {fields}: SSR of each set {}",
+            row.iter()
+                .map(|v| format!("{v:.4e}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
     Ok(())
 }
@@ -617,7 +662,7 @@ fn trace<M: Model>(
             let settings = SensitivityOptions::default();
             let mut fields = SensitivityFields::for_model(&problem, &test.coords, settings)?;
             problem.update_sensitivity_fields(&mut fields, params)?;
-                    }
+        }
         for row in problem.evaluate(params)?.jacobian {
             // Relative changes of the parameters.
             rows.extend(row.as_ref().iter().zip(&values).map(|(d, v)| d * v));
@@ -626,7 +671,10 @@ fn trace<M: Model>(
     let columns = values.len();
     let matrix = nalgebra::DMatrix::from_row_slice(rows.len() / columns, columns, &rows);
     let svd = matrix.svd(false, true);
-    println!("{set_name} {model} {fields} {group}: singular values {:.3e}", svd.singular_values.transpose());
+    println!(
+        "{set_name} {model} {fields} {group}: singular values {:.3e}",
+        svd.singular_values.transpose()
+    );
     let v = svd.v_t.ok_or("no vectors")?;
     for weak in columns - 2..columns {
         let row: Vec<_> = (M::NAMES.iter().zip(v.row(weak).iter()))
@@ -708,12 +756,24 @@ fn main() -> Result<(), Failure> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut random = Random(3);
     match words.as_slice() {
-        ["fit", set, "hill", fields @ ("total" | "half" | "frozen"), ..] => {
+        [
+            "fit",
+            set,
+            "hill",
+            fields @ ("total" | "half" | "frozen"),
+            ..,
+        ] => {
             let bounds = hill_bounds();
             let starts: Vec<_> = (0..STARTS).map(|_| random.hill(&bounds)).collect();
             fit((set, "hill", fields), &args[4..], &bounds, &starts)
         }
-        ["fit", set, model @ ("yld" | "yldlaw"), fields @ ("total" | "half" | "frozen"), ..] => {
+        [
+            "fit",
+            set,
+            model @ ("yld" | "yldlaw"),
+            fields @ ("total" | "half" | "frozen"),
+            ..,
+        ] => {
             let held = *model == "yldlaw";
             let mut starts: Vec<_> = (0..STARTS).map(|_| random.yld()).collect();
             if held {
@@ -723,14 +783,42 @@ fn main() -> Result<(), Failure> {
         }
         ["trace", set, "hill", fields, group] => {
             trace((set, "hill", fields), group, hill_bounds().lower)
-        },
+        }
         ["trace", set, model, fields, group] => {
             trace((set, model, fields), group, yld_bounds(false).lower)
-        },
+        }
         ["cycle", set, model, group, part] => {
             let start = (0..STARTS).map(|_| random.yld()).nth(1).ok_or("no start")?;
-            let start = Yld { hardening: LAW, ..start };
-            cycle(set, group, part.parse()?, &yld_bounds(*model == "yldlaw"), start)
+            let mut start = Yld {
+                hardening: LAW,
+                ..start
+            };
+            // Another start: the ten parameters with commas between them.
+            if let Ok(text) = std::env::var("DC04_START") {
+                let values: Vec<f64> = text
+                    .split(',')
+                    .map(|v| v.trim().parse())
+                    .collect::<Result<_, _>>()?;
+                start = Yld::from_values(values.as_slice().try_into()?);
+            }
+            cycle(
+                set,
+                group,
+                part.parse()?,
+                &yld_bounds(*model == "yldlaw"),
+                start,
+            )
+        }
+        ["weigh", set, group, sets @ ..] if !sets.is_empty() => {
+            let mut known = Vec::new();
+            for text in sets {
+                let values: Vec<f64> = text
+                    .split(',')
+                    .map(|v| v.trim().parse())
+                    .collect::<Result<_, _>>()?;
+                known.push(Yld::from_values(values.as_slice().try_into()?));
+            }
+            weigh(set, group, &known)
         }
         ["describe", set, file] => describe(set, Path::new(file)),
         _ => Err("see the head of studies/dc04/yld2000.rs".into()),

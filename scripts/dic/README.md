@@ -10,6 +10,7 @@ Speckle images from FE displacements, and 2D and stereo DIC, all with [pyvale](h
 - `stereo_images.py`, `stereo_correlate.py`, `known_motions.py`: the same with two cameras, see below. `stereo.py` has the parts.
 - `make_images.py`: stereo images, and DIC if asked, from one settings file and without CalculiX, see below. `fe_model.py` makes the small FE model file which it reads.
 - `dc04_stereo.py`: stereo DIC of the raw images of the measured DC04 tests, for the displacement out of the plane, with the calibration as measured. `--raw data/raw_experiments --tests data/dc04 --output data/dc04_w`.
+- `dc04_displacements.py`: stereo DIC of all ten DC04 tests on the regular grid of the simulated ones, from the raw images only. `dc04_against_matchid.py` compares it with the old MatchID files.
 - `image_statistics.py`: contrast, histogram, gradient, light and pattern size of real or virtual images, and the noise of a camera from repeated images, apart from vibration.
 - `static_noise.py`: scatter of DIC on images of a specimen at rest, real or virtual, and virtual images of that kind.
 - `render.py`, `look.py`, `camera.py`, `dic.py`: the parts, to use from Python.
