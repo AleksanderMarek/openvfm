@@ -1,5 +1,5 @@
 #!/bin/sh
-# The forward check of DC04, all stages: forward.sh [flat|control|real], about 3 hours on 28
+# The forward check of DC04, all stages: forward.sh [flat|control|real], about 2 to 3 hours on 28
 # threads of a Ryzen 9 7950X. Needs what forward.py names.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -30,4 +30,5 @@ if [ "$stage" = real ] || [ "$stage" = all ]; then
         python -W ignore studies/dc04/forward.py run {} --threads 4
 fi
 fw report
-fw figure DN-45-3,DN-45-4
+uv run --project scripts/dic --with gmsh --with matplotlib python -W ignore \
+    studies/dc04/forward.py figure DN-45-3,DN-45-4

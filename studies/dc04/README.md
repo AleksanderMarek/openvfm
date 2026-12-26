@@ -76,11 +76,11 @@ The tensile tests say 1.38 at 45 degrees, and our fit of the notched tests says 
 | Our fit of the notched tests, r = 1.93 | 0.17 | 0.37 | 0.14 | 0.53 |
 
 - **No set agrees with the measured strain.** The errors are more than ten times larger than those of the correct set in the control.
-- **The measured strain lies between the two predictions.** If the first set is 0 and the second is 1, DN-45-4 is at 0.3 and DN-45-3 is between 0.4 and 0.5. This does not depend on the load step.
+- **The measured strain lies between the two predictions.** If the first set is 0 and the second is 1, DN-45-4 is at 0.3 and DN-45-3 is between 0.4 and 0.5. It stays between them at all load steps with enough strain.
 - **The rolling direction does not matter here.** We turned it to the other side for DN-45-3, and the result stayed the same.
 - **The force does not help.** Both sets predict it within 3%.
 
-If the r-value alone made the difference, these positions would mean r-values of about 1.5 and 1.6. The ten tensile specimens gave 1.31 to 1.53 at 45 degrees. This is only a rough translation, because the two sets also differ in other parameters.
+If the r-value alone made the difference, these positions would mean r-values of about 1.5 and 1.6. The four tensile specimens at 45 degrees gave 1.31 to 1.53. This is only a rough translation, because the two sets also differ in other parameters.
 
 ## What went wrong at first
 
