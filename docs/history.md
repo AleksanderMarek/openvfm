@@ -133,7 +133,9 @@ Some decisions are explained above. The others are:
 - **Specimens have deep notches for now.** Tests at several angles are simulated. The real specimen DN-30 has the material angle 60 in the code, and DN-60 has 30.
 - **We do not change** the VFM module of pyvale or the `speckle` repository of the author.
 - **Postponed**: a version for graphics processors (issue 9), smoothing which adapts to the strain (issue 30), and the open data of the NUMISHEET benchmark (issue 49).
-- **The project is private for now.** Issue 24 has a list of what is needed before publication.
+- **The measured region contains the whole notch**, and the sheet has its full width at the upper and lower cut (issues 54 and 66). DIC measures some rows more than the identification uses.
+- **Each simulated test has its own speckle pattern, calibration and noise**, as separate experiments would. The seeds are written down.
+- **The project is public since 2026-12-26**, with the name OpenVFM. The [dataset](https://doi.org/10.5281/zenodo.25641009) is on Zenodo.
 
 ## Still open
 
