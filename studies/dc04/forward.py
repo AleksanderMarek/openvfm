@@ -9,6 +9,7 @@ Rules, regions and expectations: last part of `studies/dc04/protocol.md`. Stages
 - `truth NAME...`: simulated tests with a known material, through the cameras of DN-45-3.
 - `run TEST:SET[:exact]...`: the forward run, its images, their DIC. TEST is real or simulated.
 - `report`: tables and `data/dc04_forward/report.json`.
+- `figure TEST[,TEST]...`: maps of the width strain, measured and predicted, and their differences.
 
 Needs data/dc04_images, data/dc04_dic, target/dc04_yld2000 (`yld2000.sh`), and CalculiX with the
 UMATs (`scripts/fe/README.md`): CCX_HILL and CCX_YLD2000, by default where that page puts them.
@@ -321,7 +322,7 @@ def truth(name: str, threads: int) -> None:
     np.savez_compressed(OUT / f"{name}-measured.npz", x=x, y=y, u=u, e=e)
 
 
-GRIP = 0.12, 0.0025  # mm and mm/mm, chosen to bend as DN-45-3 does, see log.md
+GRIP = 0.3, 0.0  # mm and mm/mm, which bends as DN-45-3 does, see log.md
 
 
 def compared(steps: int) -> list[int]:
@@ -486,17 +487,71 @@ def report(_: str, threads: int) -> None:
     (OUT / "report.json").write_text(json.dumps(found, indent=1))
 
 
+def figure(names: str, threads: int) -> None:
+    """TEST,TEST: width strain at the last load step, measured and with two sets, and the
+    differences. The first set is the lower r at 45 degrees."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LinearSegmentedColormap
+
+    tests = names.split(",")
+    ink, muted = "#191919", "#6b6b68"
+    plt.rcParams |= {"font.size": 9, "text.color": ink, "axes.labelcolor": ink, "xtick.color": muted, "ytick.color": muted, "axes.edgecolor": "#c9c8c2"}
+    size = LinearSegmentedColormap.from_list("size", ["#0d366b", "#2a78d6", "#9ec5f4", "#eef5fd"])
+    apart = LinearSegmentedColormap.from_list("apart", ["#1c5cab", "#86b6ef", "#f0efec", "#ec835a", "#a32c2c"])
+    pairs = (("dogbone", "Tensile and bulge set, r = 1.35", "#eb6834"), ("notched", "Notched fit, r = 1.93", "#2a78d6"))
+    fig, axes = plt.subplots(2 * len(tests), 3, figsize=(10.5, 6.4 * len(tests)), layout="constrained", squeeze=False)
+    for k, test in enumerate(tests):
+        runs = {n: np.load(OUT / f"{test}_{n}.npz") for n, *_ in pairs}
+        steps = runs["dogbone"]["at"]
+        x, y, true, force = measured(test, steps)
+        true = 100 * true[-1, 0]
+        kind = "Measured" if test in LEAN else "Simulated test, as measured"
+        low = np.nanpercentile(true, 0.5)
+        top, bottom = axes[2 * k], axes[2 * k + 1]
+        extent = (x.min(), x.max(), y.max(), y.min()) if y[-1, 0] > y[0, 0] else (x.min(), x.max(), y.min(), y.max())
+        ys = np.nanmean(y, 1)
+        row = np.argsort(np.abs(ys))[:3]
+        shown = [(kind, true, ink)] + [(t, 100 * runs[n]["e"][-1, 0], c) for n, t, c in pairs]
+        lines = bottom[0]
+        for ax, (title, values, colour) in zip(top, shown):
+            image = ax.pcolormesh(np.nanmean(x, 0), ys, values, cmap=size, vmin=low, vmax=0, shading="nearest", rasterized=True)
+            ax.set(aspect="equal", title=f"{test}\n{title}" if ax is top[0] else f"\n{title}")
+            ax.invert_yaxis()
+            lines.plot(np.nanmean(x, 0), np.nanmean(values[row], 0), color=colour, lw=2, label=title)
+        fig.colorbar(image, ax=top, label="Width strain, %", shrink=0.8)
+        lines.set(title="Along the middle, y = 0", xlabel="x, mm", ylabel="Width strain, %")
+        lines.grid(color="#ecebe6", lw=0.8)
+        lines.set_axisbelow(True)
+        lines.spines[["top", "right"]].set_visible(False)
+        lines.legend(frameon=False, fontsize=7.5)
+        gaps = [100 * runs[n]["e"][-1, 0] - true for n, *_ in pairs]
+        most = max(np.nanpercentile(np.abs(g), 98) for g in gaps)
+        for ax, gap, (_, title, _) in zip(bottom[1:], gaps, pairs):
+            image = ax.pcolormesh(np.nanmean(x, 0), ys, gap, cmap=apart, vmin=-most, vmax=most, shading="nearest", rasterized=True)
+            ax.set(aspect="equal", title=f"{title.split(',')[0]} less {'measured' if test in LEAN else 'simulated test'}")
+            ax.invert_yaxis()
+        fig.colorbar(image, ax=bottom, label="Difference, % strain", shrink=0.8)
+    folder = OUT.parent / "studies/dc04/overview"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"forward-{'-'.join(tests)}.png"
+    fig.savefig(path, dpi=150)
+    print(path.relative_to(ROOT))
+
+
 SETS = "dogbone", "dogbone_exact", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=("flat", "cuts", "truth", "run", "report"))
+    parser.add_argument("stage", choices=("flat", "cuts", "truth", "run", "report", "figure"))
     parser.add_argument("names", nargs="*")
     parser.add_argument("--threads", type=int, default=6)
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    stage = {"flat": flat, "cuts": cuts, "truth": truth, "run": run, "report": report}[args.stage]
+    stage = {"flat": flat, "cuts": cuts, "truth": truth, "run": run, "report": report, "figure": figure}[args.stage]
     np.seterr(divide="ignore", invalid="ignore")  # outside the specimen
     for name in args.names or [""]:
         stage(name, args.threads)
