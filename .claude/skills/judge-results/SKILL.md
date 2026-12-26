@@ -9,17 +9,24 @@ The usual fault here is not wrong arithmetic. It is a correct table with a clue 
 
 ## 1. Size: is the number plausible?
 
-Say what you expected and why, then compare. Too good is as suspicious as too bad. Rough scales, for steel and the default strain fit:
+Say what you expected and why, then compare. Too good is as suspicious as too bad. For steel:
 
-| Quantity | Scale |
-|---|---|
-| Strain at first yield | 870 microstrain (174 / 200000) |
-| DIC noise of one point, realistic images | 0.01 pixels |
-| Noise of F after the strain fit, public dataset | 50 microstrain inside, 70 to 100 near edges |
-| Flow curve, RMS error, exact F / exact displacements, public dataset | 0.03 / 0.4 to 0.5% |
-| Difference which another FE mesh can cause | 0.1% |
+| Quantity | Real tests | Our simulated data |
+|---|---|---|
+| DIC noise of a point, in the plane | 0.01 pixels in a really good experiment, more often 0.015 (author's experience). 0.01 is typical in the iDICs guide (Tip 5.8). Our static photographs of 2018, 2D DIC: 0.016 to 0.018 | 0.010 to 0.011 pixels: public dataset, `von_mises/noisy`, stereo, linear trend in space removed. Static images, 2D DIC, the fair partner of the photographs: 0.014 |
+| The same, out of the plane | 0.03 pixels typical (iDICs guide) | 0.052 pixels: static realistic images of the first demonstrator |
+| Strain noise | 100 microstrain is the low end, 100 to 400 the normal range in a good experiment (author's experience, from memory) | 47 to 50 microstrain inside, 69 to 96 within 8 points of notches and sides: public dataset, for the smoothing below |
+| Strain at first yield | about 1000 microstrain (DC04, 204 / 200000) | 870 microstrain (174 / 200000) |
+| RMS error of the flow curve, von Mises | unknown | public dataset: 0.03% from exact F, 0.4 to 0.5% from exact displacements |
+| Change of the flow curve by another FE mesh | | up to about 0.1% (largest error, exact F, specimen with tight notches) |
 
-**Quote a number only for the data and the processing it was measured on.** A noise of 26 microstrain was once given for the public dataset. It came from an older dataset and was the change between load steps. Measured on the right data, it was 50. If you cannot name the run behind a number, measure it.
+**The 47 to 50 microstrain** are the RMS error of each component of F in single load steps, over 50 steps, against exact displacements after the same linear strain fit. They contain noise but no error of smoothing. The fit had a sigma of 2.65 points, which is 24 pixels or 0.48 mm. The change between two load steps has nearly the same noise, 44 to 46.
+
+**This is less noise than a good real test has.** The value is right for that dataset and is no scale for real data. A method which works there may not be robust enough for a real test: say so, or try it with more noise (`virtual-test`, step 3).
+
+**State a strain noise only with its smoothing**: sigma and point spacing, or the gauge size, and whether it is for a single step or a change between steps. Sharp gradients need smaller windows, which smooth less and leave more noise, so noise and gradients cannot be judged apart. The command line prints "noise of F which changes between steps", which is not the noise of a single step and does not see that of the reference image.
+
+**Quote a number only for the data and the processing it was measured on.** A noise of 26 microstrain was once given for the public dataset. It came from an older dataset and was the change between load steps. Measured on the right data, the change was 46 and the single step 50. If you cannot name the run behind a number, measure it.
 
 **Choose the quantity which the test determines.** An error of 0.4% in `n` was an RMS error of 0.02% in the flow curve. For anisotropic models use yield stress and r-value against angle.
 
