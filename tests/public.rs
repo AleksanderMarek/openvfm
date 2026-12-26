@@ -525,10 +525,11 @@ fn both_optimisers_find_the_same_minimum() {
         // Both stop when a step changes the parameters by about 1e-6.
         let found = [fast.params.y0, fast.params.k, fast.params.n, fast.ssr];
         let expected = scalar.parameters.iter().chain([&scalar.cost]);
-        let worst = found
-            .iter()
-            .zip(expected)
-            .fold(0.0_f64, |m, (a, b)| m.max((a / b - 1.0).abs()));
+        let worst = found.iter().zip(expected).fold(0.0_f64, |largest, (a, b)| {
+            let difference = (a / b - 1.0).abs();
+            assert!(difference.is_finite(), "{name}: {a} instead of {b}");
+            largest.max(difference)
+        });
         assert!(record(
             &format!(
                 "fast optimiser against the scalar reference, {name}: \
