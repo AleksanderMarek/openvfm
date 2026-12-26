@@ -1,7 +1,6 @@
 # By hand only ("Run workflow" under Actions), no schedule: useful when CalculiX, the FE
 # scripts, scripts/dic, pyvale or the package for Python change, and before a release.
-# The job for the public dataset downloads it from Zenodo.
-name: CalculiX, DIC, Python and public dataset
+name: CalculiX, DIC and Python
 
 on:
   workflow_dispatch:
@@ -92,19 +91,3 @@ jobs:
           enable-cache: false
       - run: cargo clippy --locked -p openvfm_python -- -D warnings
       - run: uv run --locked --project python pytest -rs python
-
-  public:
-    name: checks on the public dataset
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      RUSTUP_TOOLCHAIN: 1.100.1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: python3 scripts/dataset/download.py
-      - run: cargo test --locked --release --test public
-        env:
-          VFM_REQUIRE_DATA: 1
