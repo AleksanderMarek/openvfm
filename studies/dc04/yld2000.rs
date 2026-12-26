@@ -5,6 +5,7 @@
 //! ```text
 //! cargo run --release --example dc04_yld2000 -- fit SET MODEL FIELDS [GROUP...]
 //! cargo run --release --example dc04_yld2000 -- trace SET MODEL FIELDS GROUP
+//! cargo run --release --example dc04_yld2000 -- cycle SET yld|yldlaw GROUP PART
 //! cargo run --release --example dc04_yld2000 -- describe SET FILE
 //! ```
 //!
@@ -13,12 +14,15 @@
 //!   to `sim3` (simulated stereo DIC of a Yld2000-2D material, `data/yld2000_dn/dic1` to `3`),
 //!   also with `:keep`.
 //! - MODEL is `hill`, `yld` or `yldlaw` (Yld2000-2D whose law is held at the dogbone curve at
-//!   0 degrees). FIELDS is `total` or `frozen`.
+//!   0 degrees). FIELDS is `total`, `half` (total SBVFs whose updates
+//!   go half of the way) or `frozen`.
 //! - GROUP is one of [`GROUPS`] or test names joined by `+`; a name with `!` has the rolling
 //!   direction on the other side. For simulated sets it is pulls: `30+45+60`.
 //! - `fit` writes `target/dc04_yld2000/SET-MODEL-FIELDS-GROUP.csv`: one line for each start,
 //!   the best first: converged, same as the best, SSR, evaluations, parameters.
 //! - `trace` prints the singular values of the Jacobian at the best end.
+//! - `cycle` runs the updates of total SBVFs one by one, moving by PART of the way, to see why a
+//!   fit does not converge.
 //! - `describe` reads lines `name,model,parameters...` and prints for each material the law,
 //!   stress ratio and r at every 5 degrees, equibiaxial ratio and strain ratio, and the force
 //!   of every test in SET at every load step, as JSON lines for `studies/dc04/report.py`.
@@ -365,10 +369,50 @@ fn yld_bounds(law_is_held: bool) -> Bounds<Yld> {
 
 // ------------------------------------------------------------------------------ fits
 
+/// Total SBVFs whose updates go half of the way: the fields are computed at `p`, the fit runs
+/// to its minimum `q` with the fields held, and `p` moves to the middle. Where the usual
+/// updates converge, they end at the same point, since there `q = p`; on the real tests they
+/// swing about it, because each update moves the minimum further than the last.
+fn identify_halfway<M: Model>(
+    tests: &mut [(Problem, SensitivityFields<M>)],
+    start: M,
+    bounds: &Bounds<M>,
+) -> Result<Fit<M>, FastError> {
+    let options = LmOptions {
+        max_evaluations: 200,
+        ..Default::default()
+    };
+    let (mut at, mut evaluations) = (start, 0);
+    let mut last = None;
+    for round in 0..60 {
+        for (problem, fields) in tests.iter_mut() {
+            problem.update_sensitivity_fields(fields, at)?;
+        }
+        let problems: Vec<&Problem> = tests.iter().map(|(problem, _)| problem).collect();
+        let mut fit = identify_tests(&problems, at, Some(bounds), &options)?;
+        let mut next = at.values();
+        let mut step = 0.0_f64;
+        for (x, q) in next.as_mut().iter_mut().zip(fit.params.values().as_ref()) {
+            step = step.max((q / *x - 1.0).abs());
+            *x += 0.5 * (q - *x);
+        }
+        evaluations += fit.evaluations;
+        fit.evaluations = evaluations;
+        fit.field_updates = round;
+        fit.converged = step < 1e-4;
+        if fit.converged {
+            return Ok(fit);
+        }
+        last = Some(fit);
+        at = M::from_values(next);
+    }
+    Ok(last.expect("there are rounds"))
+}
+
 /// The fits of all starts, the best first: converged ones before the others, by SSR.
 fn identify<M: Model>(
     tests: &[Test],
-    frozen: bool,
+    kind: &str,
     bounds: &Bounds<M>,
     starts: &[M],
 ) -> Result<Vec<Fit<M>>, Failure> {
@@ -376,6 +420,7 @@ fn identify<M: Model>(
         max_evaluations: 500,
         ..Default::default()
     };
+    let frozen = kind == "frozen";
     let (mut problems, mut with_fields) = (Vec::new(), Vec::new());
     for test in tests {
         let mut problem = test.problem()?;
@@ -392,6 +437,8 @@ fn identify<M: Model>(
     for &start in starts {
         let fit = if frozen {
             identify_tests(&problems, start, Some(bounds), &options)
+        } else if kind == "half" {
+            identify_halfway(&mut with_fields, start, bounds)
         } else {
             let rule = UpdateRule::SELECTIVE;
             identify_tests_with_sensitivity(&mut with_fields, start, Some(bounds), &options, rule)
@@ -434,7 +481,7 @@ fn fit<M: Model>(
             .map(|name| Test::load(&set, name))
             .collect::<Result<Vec<_>, _>>()?;
         let clock = std::time::Instant::now();
-        let fits = identify(&tests, fields == "frozen", bounds, starts)?;
+        let fits = identify(&tests, fields, bounds, starts)?;
         let best = fits[0].params.describe()?;
         let mut text = String::from("converged,same,ssr,evaluations,parameters\n");
         let (mut converged, mut same) = (0, 0);
@@ -474,6 +521,68 @@ fn fit<M: Model>(
             bounds.active(&fits[0].params),
             clock.elapsed().as_secs_f64()
         );
+    }
+    Ok(())
+}
+
+/// The updates of total SBVFs one by one: the fields are computed at `p`, the fit runs to its
+/// minimum `q` with the fields held, and the fields are computed again at `p + part (q - p)`.
+/// If the minima wander although each inner fit converges, the updates are the cause.
+fn cycle<M: Model>(
+    set_name: &str,
+    group: &str,
+    part: f64,
+    bounds: &Bounds<M>,
+    start: M,
+) -> Result<(), Failure> {
+    let set = Set::parse(set_name)?;
+    let options = LmOptions {
+        max_evaluations: 200,
+        ..Default::default()
+    };
+    let mut tests = Vec::new();
+    for name in members(&set, group) {
+        let test = Test::load(&set, &name)?;
+        let problem = test.problem()?;
+        let settings = SensitivityOptions::default();
+        let fields = SensitivityFields::<M>::for_model(&problem, &test.coords, settings)?;
+        tests.push((problem, fields));
+    }
+    let mut at = start;
+    for round in 0..40 {
+        for (problem, fields) in &mut tests {
+            problem.update_sensitivity_fields(fields, at)?;
+        }
+        let (problems, fields): (Vec<_>, Vec<_>) = tests.into_iter().unzip();
+        let fit = identify_tests(&problems, at, Some(bounds), &options)?;
+        tests = problems.into_iter().zip(fields).collect();
+        let m = fit.params.describe()?;
+        let axes = [0.0, 45.0, 90.0];
+        let (a, b) = (at.values(), fit.params.values());
+        let step = (a.as_ref().iter().zip(b.as_ref()))
+            .map(|(a, b)| (b / a - 1.0).abs())
+            .fold(0.0, f64::max);
+        println!(
+            "{round}: SSR {:.4e}, {} evaluations, converged {}, largest step {step:.1e}, stress {:.1?}, r {:.2?}, biaxial {:.3}, on bounds {:?}",
+            fit.ssr,
+            fit.evaluations,
+            fit.converged,
+            axes.map(|a| {
+                let ratio = m.ratio(a);
+                ratio * (m.law.y0 + m.law.k * (0.002 * ratio).powf(m.law.n))
+            }),
+            axes.map(|a| m.lankford(a)),
+            m.biaxial().0,
+            bounds.active(&fit.params)
+        );
+        if step < 1e-5 {
+            break;
+        }
+        let mut next = a;
+        for (x, b) in next.as_mut().iter_mut().zip(b.as_ref()) {
+            *x += part * (b - *x);
+        }
+        at = M::from_values(next);
     }
     Ok(())
 }
@@ -599,12 +708,12 @@ fn main() -> Result<(), Failure> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut random = Random(3);
     match words.as_slice() {
-        ["fit", set, "hill", fields @ ("total" | "frozen"), ..] => {
+        ["fit", set, "hill", fields @ ("total" | "half" | "frozen"), ..] => {
             let bounds = hill_bounds();
             let starts: Vec<_> = (0..STARTS).map(|_| random.hill(&bounds)).collect();
             fit((set, "hill", fields), &args[4..], &bounds, &starts)
         }
-        ["fit", set, model @ ("yld" | "yldlaw"), fields @ ("total" | "frozen"), ..] => {
+        ["fit", set, model @ ("yld" | "yldlaw"), fields @ ("total" | "half" | "frozen"), ..] => {
             let held = *model == "yldlaw";
             let mut starts: Vec<_> = (0..STARTS).map(|_| random.yld()).collect();
             if held {
@@ -618,6 +727,11 @@ fn main() -> Result<(), Failure> {
         ["trace", set, model, fields, group] => {
             trace((set, model, fields), group, yld_bounds(false).lower)
         },
+        ["cycle", set, model, group, part] => {
+            let start = (0..STARTS).map(|_| random.yld()).nth(1).ok_or("no start")?;
+            let start = Yld { hardening: LAW, ..start };
+            cycle(set, group, part.parse()?, &yld_bounds(*model == "yldlaw"), start)
+        }
         ["describe", set, file] => describe(set, Path::new(file)),
         _ => Err("see the head of studies/dc04/yld2000.rs".into()),
     }
