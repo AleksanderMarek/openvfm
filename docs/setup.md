@@ -47,7 +47,15 @@ That list comes from what the libraries link to; it has not been tried on a clea
 
 ## Data
 
-**No data are in git.** Everything goes in `data/`.
+**No data are in git.** Everything goes in `data/`. Start with the public dataset, which everybody can download:
+
+```sh
+python3 scripts/dataset/download.py    # about 200 MB
+```
+
+It holds simulated tension tests with known material parameters ([description](../scripts/dataset/dataset.md)). It is the only dataset which the tests of the program use.
+
+The older datasets below are not public. Our records and some examples use them, but no test does.
 
 | Dataset | Where it comes from |
 |---|---|
@@ -66,7 +74,7 @@ That list comes from what the libraries link to; it has not been tried on a clea
 - `noise_study` and `perturbation_study` need `exact_linear`; `paper_2017` also `paper_2017_linear`.
 - `--help` and `cargo doc` need no data.
 
-`cargo test --release` uses a small specimen made in code; see [Tests](development.md#tests) for the few tests which need datasets.
+`cargo test --release` uses small specimens made in code and the public dataset. Without the dataset, it skips the checks which need it; see [Tests](development.md#tests).
 
 ## A first result without the author's data
 
@@ -87,9 +95,9 @@ The quick run writes its own copy of the page to `data/demonstrator_quick/report
 |---|---|
 | `cargo --version` | 1.89 or newer |
 | `cargo run --release -- --help` | starts with `Identify Y0 and H` |
-| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test published` | all pass; without data, `SKIPPED 37 of 37 checks of published numbers` |
+| `cargo test --release --lib --test cli --test dic --test fast_kernel --test hill_fast --test public` | all pass; without the public dataset, `SKIPPED all 11 checks on the public dataset` |
 | `"$CCX" -v` | `This is Version 2.23` |
 | `uv run --project scripts/fe --with pytest pytest scripts/fe` | all pass, with `CCX` set |
 | `uv run --project scripts/dic --with pytest pytest scripts/dic` | all pass |
 | `uv run --project scripts/demonstrator --with pytest pytest scripts/demonstrator` | all pass |
-| `cargo run --release -- exact_linear` | Y0 = 209.974, H = 1598.580, with that dataset |
+| `cargo run --release -- data/vfm_dataset_1.0/von_mises/exact --hardening ludwik` | Y0 = 174.198, K = 504.183, n = 0.51098, with the public dataset |
