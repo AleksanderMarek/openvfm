@@ -31,6 +31,33 @@ Without the dataset, `cargo test` skips these checks. It counts them as passed, 
 
 All other tests need no download. Most of them use a small notched specimen, which a formula in `tests/common/mod.rs` describes. This specimen yields, unloads, shears and turns. Some tests compare with results which independent Python and Fortran programs wrote into small files in `tests/fixtures`.
 
+## Measured values
+
+Each check of `tests/public.rs` has a limit. A limit catches only a large change: an error can double and stay below its limit. CI therefore also reports the values which the checks measured, such as the errors of the flow curve and the stresses of the Yld2000-2D material.
+
+**On GitHub**, open a run of the workflow "CI" under Actions. Its summary page has a table below the list of jobs. Each row has the value of this run, the value of the last successful run on `master`, and the limit of the check. The last column marks what is different:
+
+| Mark | Meaning |
+|---|---|
+| changed | The value moved by more than 1% of what the check allows. A fitted parameter has no limit, and is marked from a change of 0.001%. |
+| new, gone | Only one of the two runs has the value. |
+| outside the limit | The check fails. |
+
+A mark does not fail the run. To find the push which changed a value, go back through the runs on `master` until the mark appears.
+
+The same values are in the artifact `measured`, at the bottom of the summary page: a CSV file, and a second one with the commit, the version of Rust and the kernel. GitHub deletes an artifact after some time, usually 90 days. The table then has nothing to compare with, and says so.
+
+**On your own computer**, the variable `VFM_MEASURED` names the file for the values. A [script](../.github/scripts/measured_table.py) makes the table, from one file or from two to compare:
+
+```sh
+VFM_BACKEND=avx2 VFM_MEASURED=before.csv VFM_REQUIRE_DATA=1 cargo test --release --test public
+# change the code
+VFM_BACKEND=avx2 VFM_MEASURED=after.csv VFM_REQUIRE_DATA=1 cargo test --release --test public
+python3 .github/scripts/measured_table.py after.csv before.csv
+```
+
+CI uses the AVX2 kernel for these values, so that runs on different machines can be compared. `VFM_BACKEND=avx2` gives your own values the same kernel.
+
 ## CI
 
 GitHub Actions runs these on every push and pull request, one job each ([`ci.yml`](../.github/workflows/ci.yml)). Run them from the root before pushing:
@@ -43,11 +70,15 @@ cargo +1.89 check --all-targets                      # the oldest Rust which is 
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
 uvx ruff@0.17.8 check
+python3 -m unittest discover -s .github/scripts      # the script of the table
+VFM_REQUIRE_DATA=1 cargo test --release --test public    # needs the public dataset
 ```
 
-CI uses Rust 1.100.1 and no data, so the checks on the public dataset are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512.
+CI uses Rust 1.100.1. One job downloads the public dataset, runs its checks and makes the table of the [measured values](#measured-values). It keeps the dataset in the cache of GitHub, so that each version is downloaded only rarely. The other jobs have no data, so their `cargo test` reports these checks as skipped, with a count.
 
-Compiling takes most of this time, so CI compiles only what it runs. It leaves the example programs out of the tests, because `cargo clippy` already checks that they compile. It also skips the tests if a push changes only Markdown files, the licence or files in `docs/`, `scripts/` and `reference/`, which cannot affect them.
+The job for the tests runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512.
+
+Compiling takes most of this time, so CI compiles only what it runs. It leaves the example programs out of the tests, because `cargo clippy` already checks that they compile. It also skips the tests if a push changes only Markdown files, the licence or files in `docs/`, `scripts/` and `reference/`, which cannot affect them. The checks on the public dataset follow the same rule, and also run if the script which downloads the dataset changed.
 
 To test another kernel on your own computer:
 
@@ -55,4 +86,4 @@ To test another kernel on your own computer:
 VFM_BACKEND=portable cargo test --release            # or avx2, avx512
 ```
 
-The tests which run CalculiX, those of `scripts/dic` and `python`, and the checks on the public dataset run only by hand: "CalculiX, DIC, Python and public dataset" under Actions, "Run workflow" ([`manual.yml`](../.github/workflows/manual.yml)). CI sets no limits on speed.
+The tests which run CalculiX and those of `scripts/dic` and `python` run only by hand: "CalculiX, DIC and Python" under Actions, "Run workflow" ([`manual.yml`](../.github/workflows/manual.yml)). CI sets no limits on speed.
