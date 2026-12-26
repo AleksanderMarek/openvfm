@@ -72,6 +72,7 @@ Report timings as the minimum and median of repeated release-mode runs, with fil
 | use, choose or make data | skill `datasets` |
 | make an FE model, images, noise or a dataset | skill `virtual-test` |
 | report numbers or a conclusion, or change a default | skill `judge-results` |
+| finish a study, or make slides or a video of one | skill `study-overview` |
 | write or change text for people, or explain a result of a study to the user | skill `technical-docs` |
 | change the solver, the strain fit, virtual fields, a material or a default | `docs/agents/formulation.md`, the group you touch |
 | write or change software tests or the checks of the public dataset | `docs/agents/testing.md` |

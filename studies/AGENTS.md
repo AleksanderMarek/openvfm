@@ -4,6 +4,7 @@ Read `AGENTS.md` at the root first: its rules on correctness, conventions and su
 
 - A study answers a question. Write the question, the expectations and the limits down **before** the first run, and do not loosen them afterwards.
 - Each study has two texts. `README.md` is for people and follows the skill `technical-docs`: question, work, findings, what is not proven, what is open. `log.md` is the evidence, for agents, and may be dense. Results go to the log first; then correct the page if a conclusion changes.
+- **A study is done only with its overview**: at most 10 slides and a short video, which show the test setup and the key input data before the results. The lead agent of the study makes them with the skill `study-overview`.
 - Once a question is settled, condense its log and name the last commit with the full text. Never drop a miss or a rejected option, and do not make a result look better.
 - Use the public interface of the solver. If something is missing there, make it a general feature with its own `core` ticket.
 - Programs stay `cargo run --release --example <name>`; a new one needs an entry in `Cargo.toml`.
