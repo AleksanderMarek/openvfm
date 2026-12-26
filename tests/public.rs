@@ -13,13 +13,15 @@
 //!
 //! Without the dataset the checks are skipped, which cargo counts as passed; the skipped ones
 //! are printed, and `VFM_REQUIRE_DATA=1` makes them an error.
+//!
+//! `VFM_MEASURED=<file>` writes every measured value to that file as CSV, see [`record`].
 
 mod common;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use common::sbvf::Reference;
 use ndarray::{Array2, s};
@@ -49,6 +51,8 @@ use openvfm::{
 const DATASET: &str = "vfm_dataset_1.0";
 /// Set to 1 to make a missing dataset an error.
 const REQUIRE: &str = "VFM_REQUIRE_DATA";
+/// The path of the file for the measured values.
+const MEASURED: &str = "VFM_MEASURED";
 
 fn folder(name: &str) -> PathBuf {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
@@ -59,6 +63,53 @@ fn folder(name: &str) -> PathBuf {
 /// piece, since other tests print at the same time.
 fn say(text: &str) {
     let _ = std::io::stderr().write_all(format!("{text}\n").as_bytes());
+}
+
+/// What a measured value is held to.
+#[derive(Clone, Copy)]
+enum Limit {
+    Below(f64),
+    /// A published number, and how far the value may be from it.
+    Near(f64, f64),
+    Unlimited,
+}
+
+/// Prints the value and, if [`MEASURED`] is set, writes it to that file. True if the value
+/// is within the limit. Call it before the assertion, so that a value which fails is in the
+/// file too.
+///
+/// The name is that of the check, a colon, and that of the value. CI compares the values of
+/// two runs by name (`.github/scripts/measured_table.py`), so a name appears only once.
+fn record(name: &str, value: f64, unit: &str, limit: Limit) -> bool {
+    println!("{name}: {value} {unit}");
+    if let Some(file) = std::env::var_os(MEASURED).filter(|f| !f.is_empty()) {
+        write_row(Path::new(&file), name, value, unit, limit);
+    }
+    match limit {
+        Limit::Below(limit) => value < limit,
+        Limit::Near(target, tolerance) => (value - target).abs() < tolerance,
+        Limit::Unlimited => true,
+    }
+}
+
+/// Writes the whole file again, with the checks in alphabetical order and the values of one
+/// check in the order of the code. The order is then the same in every run, although the
+/// tests run in parallel.
+fn write_row(file: &Path, name: &str, value: f64, unit: &str, limit: Limit) {
+    static ROWS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    let (limit, target) = match limit {
+        Limit::Below(limit) => (format!("{limit:e}"), String::new()),
+        Limit::Near(target, tolerance) => (format!("{tolerance:e}"), target.to_string()),
+        Limit::Unlimited => Default::default(),
+    };
+    let check = name.split(':').next().unwrap().to_string();
+    // Names have commas, but no quotation marks.
+    let row = format!("\"{name}\",{value:e},{unit},{limit},{target}\n");
+    let mut rows = ROWS.lock().unwrap_or_else(PoisonError::into_inner);
+    rows.push((check, row));
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    let text: String = rows.iter().map(|(_, row)| row.as_str()).collect();
+    std::fs::write(file, format!("name,value,unit,limit,target\n{text}")).unwrap();
 }
 
 /// Whether a part of the dataset is there. The parts can be downloaded one by one.
@@ -202,9 +253,13 @@ fn stored_strain_is_ln_v_of_f() {
             }
         }
     }
-    println!("largest difference {worst:.1e}");
     // Two components of F at most act on one of ln V.
-    assert!(worst < 1e-6);
+    assert!(record(
+        "exact strain, stored ln V against ln V of F: largest difference",
+        worst,
+        "",
+        Limit::Below(1e-6),
+    ));
 }
 
 /// Virtual work without any material model: kinematics, areas, height and units.
@@ -227,8 +282,12 @@ fn fe_stress_balances_the_force() {
     let residuals = compute_residuals(&stress, &[field], &area, force);
     let errors = residuals.iter().zip(&force.values);
     let worst = errors.fold(0.0_f64, |m, (r, f)| m.max((100.0 * r / f).abs()));
-    println!("largest error of the force {worst:.4}%");
-    assert!(worst < 0.01);
+    assert!(record(
+        "force balance of the FE stress: largest error of the force",
+        worst,
+        "%",
+        Limit::Below(0.01),
+    ));
 }
 
 /// At the true parameters, further than two thicknesses (3 mm) from the notches, which are
@@ -263,14 +322,24 @@ fn stress_update_gives_the_fe_stress() {
     assert!(count > 900_000);
     let components = (components / f64::from(3 * count)).sqrt();
     let equivalent = (equivalent / f64::from(count)).sqrt();
-    println!("RMS error of the components {components:.3} MPa, equivalent {equivalent:.3} MPa");
     // The size of the load steps alone moves the components by 0.3 MPa RMS: the difference
     // between fits of all steps and of every second one, which for a method of first order
     // is the error left with all. The limit allows as much again for the FE model.
-    assert!(components < 0.6);
+    let components_fine = record(
+        "stress update against the FE stress: RMS error of the components",
+        components,
+        "MPa",
+        Limit::Below(0.6),
+    );
     // The equivalent stress follows from the flow curve and hardly depends on the steps. An
     // error of 0.2% of Y0 is what the flow curve below may have.
-    assert!(equivalent < 0.002 * TRUTH.y0);
+    let equivalent_fine = record(
+        "stress update against the FE stress: RMS error of the equivalent stress",
+        equivalent,
+        "MPa",
+        Limit::Below(0.002 * TRUTH.y0),
+    );
+    assert!(components_fine && equivalent_fine);
 }
 
 /// Every `stride`-th row and column: `ln V`, F, and coordinates with the area of all points
@@ -319,7 +388,8 @@ fn assert_same_stress<M: Parameters>(
     assert!(yielded > points.len() / 2 && yielded < points.len());
 
     let mut history = StressHistory::for_strain(packed);
-    let (mut stress, mut peeq) = (0.0_f64, 0.0_f64);
+    // The largest errors of stress and plastic strain, of AVX-512 apart from the others.
+    let (mut common, mut wide) = ([0.0_f64; 2], [0.0_f64; 2]);
     for backend in [Backend::Avx512, Backend::Avx2, Backend::Portable] {
         if !backend.is_available() {
             continue;
@@ -327,19 +397,38 @@ fn assert_same_stress<M: Parameters>(
         let model = FastModel::new(ELASTICITY, params).unwrap();
         let model = model.with_backend(backend);
         model.stress_into(packed, &mut history).unwrap();
+        let [stress, peeq] = if backend == Backend::Avx512 {
+            &mut wide
+        } else {
+            &mut common
+        };
         for (i, (found, &(y, x))) in model.plastic_strain(packed).iter().zip(&points).enumerate() {
-            peeq = peeq.max((found - expected_peeq[(y, x)]).abs());
+            *peeq = peeq.max((found - expected_peeq[(y, x)]).abs());
             for (t, expected) in expected.time_steps.iter().enumerate() {
                 let (a, e) = (history.at(i, t), expected.at_point(y, x));
                 for error in [a.0 - e.0, a.1 - e.1, a.2 - e.2] {
                     assert!(error.is_finite());
-                    stress = stress.max(error.abs());
+                    *stress = stress.max(error.abs());
                 }
             }
         }
     }
-    println!("{name}: {stress:.1e} MPa, plastic strain {peeq:.1e}, {yielded} points yield");
-    assert!(stress < 1e-4 && peeq < 1e-8);
+    println!("{name}: {yielded} points yield");
+    // AVX2 and the portable kernel are recorded together, since every machine of CI has
+    // both. Not every one has AVX-512, and a value which comes and goes with the machine
+    // cannot be compared between runs. It is recorded only if it fails.
+    let check = format!("fast stress against the scalar reference, {name}");
+    let limits = [("stress", "MPa", 1e-4), ("plastic strain", "", 1e-8)];
+    let mut fine = true;
+    for (i, (of, unit, limit)) in limits.into_iter().enumerate() {
+        let value = format!("{check}: largest error of {of}");
+        fine &= record(&value, common[i], unit, Limit::Below(limit));
+        if wide[i] >= limit {
+            let value = format!("{value} with AVX-512");
+            fine &= record(&value, wide[i], unit, Limit::Below(limit));
+        }
+    }
+    assert!(fine);
 }
 
 /// Von Mises at every point, with the kernel for linear hardening and the one for all other
@@ -441,9 +530,20 @@ fn both_optimisers_find_the_same_minimum() {
         // Both stop when a step changes the parameters by about 1e-6.
         let found = [fast.params.y0, fast.params.k, fast.params.n, fast.ssr];
         let expected = scalar.parameters.iter().chain([&scalar.cost]);
-        for (a, b) in found.iter().zip(expected) {
-            assert!((a / b - 1.0).abs() < 1e-5, "{name}: {a} instead of {b}");
-        }
+        let worst = found.iter().zip(expected).fold(0.0_f64, |largest, (a, b)| {
+            let difference = (a / b - 1.0).abs();
+            assert!(difference.is_finite(), "{name}: {a} instead of {b}");
+            largest.max(difference)
+        });
+        assert!(record(
+            &format!(
+                "fast optimiser against the scalar reference, {name}: \
+                 largest relative difference of parameters and residuals"
+            ),
+            worst,
+            "",
+            Limit::Below(1e-5),
+        ));
     }
 }
 
@@ -459,8 +559,17 @@ fn sensitivity_fields_match_the_python_version() {
         Problem::large_deformation(ELASTICITY, f, &fields, &coords.area, &data.force).unwrap();
     let errors = reference.compare(&mut problem, coords, ELASTICITY, TRUTH, [10, 10], &[12, 49]);
     // The fixture has 7 digits. Nodes of nearly empty elements are the least certain.
-    assert!(errors.nodal < 1e-5 && errors.scale < 1e-6);
-    assert!(errors.work < 1e-6 && errors.edge < 1e-6);
+    let fine = [
+        ("nodal displacements", errors.nodal, 1e-5),
+        ("residual scales", errors.scale, 1e-6),
+        ("internal virtual work", errors.work, 1e-6),
+        ("edge displacements", errors.edge, 1e-6),
+    ]
+    .map(|(of, error, limit)| {
+        let name = format!("SBVFs against the Python version: largest relative error of {of}");
+        record(&name, error, "", Limit::Below(limit))
+    });
+    assert_eq!(fine, [true; 4]);
 }
 
 // ----------------------------------------------------------------------- noisy fields
@@ -499,15 +608,25 @@ fn displacements_give_the_published_f_and_areas() {
         }
     }
     let area = largest(&found.coords.area, &coords.area, |a, b| a / b - 1.0);
-    println!("F {worst:.1e}, areas {area:.1e}");
     // Everything is rounded to 7 digits: F by 5e-7, displacements by 5e-7 mm and coordinates
     // by 5e-6 mm. The slope of a plane fit of sigma 2.65 points of 0.182 mm is at most 1.7
     // per mm times an error of all points: 8e-7 from the displacements, and 1.7e-6 from the
     // coordinates at a strain of 0.2.
-    assert!(worst < 3e-6);
+    let f_fine = record(
+        "F and areas from the displacements: largest error of F",
+        worst,
+        "",
+        Limit::Below(3e-6),
+    );
     // At an edge a cell is as wide as the distance to its one neighbour, 1e-5 of 0.182 mm
     // off, and there are two sides.
-    assert!(area < 1.1e-4);
+    let area_fine = record(
+        "F and areas from the displacements: largest relative error of the areas",
+        area,
+        "",
+        Limit::Below(1.1e-4),
+    );
+    assert!(f_fine && area_fine);
 }
 
 // --------------------------------------------------------------------- the command line
@@ -550,45 +669,76 @@ fn difference(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// fields follow the change of stress in a single step and feel its size more: their limit
 /// is that of the demonstrator for exact F, which was set before its first identification.
 fn exact_strain_gives_the_true_flow_curve() {
-    for (fields, limit) in [("uniform", 0.2), ("total", 0.2), ("incremental", 0.5)] {
+    let fine = [
+        ("uniform", "uniform virtual field", 0.2),
+        ("total", "SBVFs", 0.2),
+        ("incremental", "incremental SBVFs", 0.5),
+    ]
+    .map(|(fields, of, limit)| {
         let found = ludwik("von_mises/exact", fields);
         let error = difference(found, [TRUTH.y0, TRUTH.k, TRUTH.n]);
-        println!("{fields}: {found:?}, {error:.3}%");
-        assert!(error < limit, "{fields}: {found:?}, {error:.3}%");
-    }
+        println!("{fields}: {found:?}");
+        let name = format!("flow curve from exact strain, {of}: largest error");
+        record(&name, error, "%", Limit::Below(limit))
+    });
+    assert_eq!(fine, [true; 3]);
 }
 
 /// Published numbers: these check the program and not the accuracy.
 fn noisy_von_mises_gives_the_published_flow_curves() {
-    for (fields, published) in [
-        ("uniform", [173.711, 500.541, 0.51101]),
-        ("total", [174.019, 502.464, 0.51198]),
-    ] {
+    let fine = [
+        (
+            "uniform",
+            "uniform virtual field",
+            [173.711, 500.541, 0.51101],
+        ),
+        ("total", "SBVFs", [174.019, 502.464, 0.51198]),
+    ]
+    .map(|(fields, of, published)| {
         let found = ludwik("von_mises/noisy", fields);
-        let change = difference(found, published);
-        assert!(change < 0.01, "{fields}: {found:?}, {change:.4}%");
-    }
+        let check = format!("flow curve from noisy von Mises data, {of}");
+        for (name, value, unit) in [
+            ("Y0", found[0], "MPa"),
+            ("K", found[1], "MPa"),
+            ("n", found[2], ""),
+        ] {
+            record(&format!("{check}: {name}"), value, unit, Limit::Unlimited);
+        }
+        let name = format!("{check}: largest change from the published curve");
+        record(&name, difference(found, published), "%", Limit::Below(0.01))
+    });
+    assert_eq!(fine, [true; 2]);
 }
 
 /// Of the three tests together: yield stress at a plastic strain of 0.002 and r at 0, 45
-/// and 90 degrees to the rolling direction, and the equibiaxial yield stress.
-fn assert_published_material(text: &str) {
+/// and 90 degrees to the rolling direction, and the equibiaxial yield stress. `from` says
+/// which data they were identified from.
+fn assert_published_material(text: &str, from: &str) {
     let row = |name: &str| -> Vec<f64> {
         let mut rows = text.lines().filter(|l| l.split(' ').next() == Some(name));
         let values = rows.next().unwrap().split_whitespace().skip(1);
         values.map(|v| v.parse().unwrap()).collect()
     };
-    for (name, stress, r) in [
+    let check = format!("noisy Yld2000-2D data, from {from}");
+    let near = |name: &str, value: f64, unit: &str, published: f64, tolerance: f64| {
+        let limit = Limit::Near(published, tolerance);
+        record(&format!("{check}: {name}"), value, unit, limit)
+    };
+    let mut fine = Vec::new();
+    for (angle, stress, r) in [
         ("0", 195.83, 1.840),
         ("45", 203.53, 1.374),
         ("90", 197.73, 2.036),
     ] {
-        let found = row(name);
-        assert!((found[1] - stress).abs() < 0.03, "{name}: {found:?}");
-        assert!((found[2] - r).abs() < 0.003, "{name}: {found:?}");
+        let found = row(angle);
+        let name = format!("yield stress at {angle} degrees");
+        fine.push(near(&name, found[1], "MPa", stress, 0.03));
+        let name = format!("r-value at {angle} degrees");
+        fine.push(near(&name, found[2], "", r, 0.003));
     }
-    let found = row("equibiaxial");
-    assert!((found[1] - 221.43).abs() < 0.03, "equibiaxial: {found:?}");
+    let found = row("equibiaxial")[1];
+    fine.push(near("equibiaxial yield stress", found, "MPa", 221.43, 0.03));
+    assert!(fine.iter().all(|&f| f), "{check}: {fine:?}");
 }
 
 /// The part after the list of the tests, which are named by an angle too.
@@ -605,7 +755,7 @@ fn three_noisy_yld2000_tests_give_the_published_material() {
         text.contains("6 of 6 starting points lead to the best minimum, 6 converged"),
         "{text}"
     );
-    assert_published_material(result(&text));
+    assert_published_material(result(&text), "F");
 }
 
 fn displacements_give_the_same_material_as_f() {
@@ -614,5 +764,5 @@ fn displacements_give_the_same_material_as_f() {
         "--yield yld2000 --fields total --from displacements \
          --start 300,1000,0.6,1,1,1,1,1,1,1",
     );
-    assert_published_material(result(&text));
+    assert_published_material(result(&text), "displacements");
 }

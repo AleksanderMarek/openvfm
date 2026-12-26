@@ -1,5 +1,6 @@
 # Checks of every push and pull request, one job each. CalculiX and DIC are in manual.yml.
-# No data are in git, so the checks on the public dataset are reported as skipped.
+# No data are in git. Only the job `public` downloads the public dataset, so `cargo test`
+# reports its checks as skipped.
 name: CI
 
 on:
@@ -57,6 +58,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       test: ${{ steps.compare.outputs.test }}
+      public: ${{ steps.compare.outputs.public }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +83,13 @@ jobs:
             fi
           fi
           echo "test=$test" >> "$GITHUB_OUTPUT"
+          # The checks on the public dataset follow the same rule, but depend on the script
+          # which downloads it too.
+          public=$test
+          if [ "$public" = false ] && grep -qxF scripts/dataset/download.py <<< "$files"; then
+            public=true
+          fi
+          echo "public=$public" >> "$GITHUB_OUTPUT"
 
   test:
     name: cargo test
@@ -122,6 +131,101 @@ jobs:
           # Not part of --tests.
           cargo test --locked --release --doc || status=1
           exit $status
+
+  # The checks of tests/public.rs, and what they measured: a table on the summary page of
+  # the run, compared with the last successful run on master, and the same values in the
+  # artifact `measured`. A changed value is marked and does not fail the job.
+  public:
+    name: checks on the public dataset
+    needs: changes
+    if: needs.changes.outputs.public == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # To download the artifact of an earlier run.
+      actions: read
+    env:
+      # The same kernel on every machine, so that values can be compared between runs.
+      VFM_BACKEND: avx2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-public-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+      # Zenodo is asked once for each version of the dataset. The key has the version and
+      # the checksums of the parts, and download.py checks every file of the cache too.
+      - id: key
+        run: |
+          python3 -B - >> "$GITHUB_OUTPUT" <<'END'
+          import hashlib, sys
+          sys.path.insert(0, "scripts/dataset")
+          import download
+          sums = "".join(download.PARTS[part] for part in download.DEFAULT)
+          print(f"key=dataset-{download.VERSION}-{hashlib.sha256(sums.encode()).hexdigest()}")
+          END
+      - id: dataset
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/vfm_dataset_*
+          key: ${{ steps.key.outputs.key }}
+      - run: python3 scripts/dataset/download.py
+      # Saved here and not at the end of the job, so that a failed check keeps it too.
+      - if: steps.dataset.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/vfm_dataset_*
+          key: ${{ steps.key.outputs.key }}
+      - run: python3 -B -m unittest discover -s .github/scripts
+      - name: checks on the public dataset
+        env:
+          VFM_REQUIRE_DATA: 1
+          VFM_MEASURED: measured/measured.csv
+        run: |
+          mkdir measured
+          rust=$(rustc --version | cut -d ' ' -f 2)
+          printf 'commit,%s\nrustc,%s\nkernel,%s\n' "${GITHUB_SHA::12}" "$rust" "$VFM_BACKEND" \
+              > measured/about.csv
+          cargo test --locked --release --test public
+      # The newest successful run on master which has the artifact. Only runs of a push:
+      # a pull request from a branch of a fork which is named master would count otherwise.
+      - name: values of the last run on master
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api --jq '.workflow_runs[].id' \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&event=push&status=success&per_page=50")
+          for run in $runs; do
+            [ "$run" != "$GITHUB_RUN_ID" ] || continue
+            has=$(gh api --jq '[.artifacts[] | select(.expired | not)] | length' \
+                "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=measured")
+            [ "$has" != 0 ] || continue
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name measured \
+                --dir "$RUNNER_TEMP/before"
+            echo "The values of run $run"
+            break
+          done
+      - name: table of the measured values
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -B .github/scripts/measured_table.py measured/measured.csv \
+              "$RUNNER_TEMP/before/measured.csv" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: measured
+          path: measured/
+          # A second attempt of a run replaces the artifact of the first.
+          overwrite: true
 
   msrv:
     name: cargo check with Rust 1.89
