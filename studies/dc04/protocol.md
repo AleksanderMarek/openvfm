@@ -117,3 +117,85 @@ No truth on DC04; two or three repeats an angle, and two of six tests with a poo
 1. **Load steps left out in memory**, after F and bending (`:even`, `:odd`), and not by `load_steps thin`, which copies `steps.csv` as it is, so the numbers of the load steps would no longer fit those of `data/dc04_w`. Decided before the first of these fits.
 2. **Path error with other images between the load steps** (one or two later): added after the path errors came out larger than expected, to see whether they depend on the image. It judges nothing.
 3. The scatter at 45 degrees is the mean over its pairs. The protocol did not say so; it is set by what the edges question already used.
+
+# Protocol: Yld2000-2D and Hill48 on the real tests, from our own DIC
+
+Written on 2026-12-26 for issue 72, before the first fit of this part and before the lean of the rolling direction was looked at. Changes after that are listed at the end of this part, with reasons.
+
+**Known when this was written**: everything in `log.md` and in `studies/anisotropy_fe/log.md`, so also how Hill48 behaves on both sides and that Yld2000-2D comes back from simulated stereo DIC of 30+45+60 (stress 0.4 to 0.5%, r 0.10) but not from one angle. The paper's Yld2000-2D fits (Table 6). Of the new DIC only pictures, epipolar errors and noise were seen, no parameters.
+
+## Questions
+
+1. Does Yld2000-2D, fitted to the notched tests, give the yield stress **and** the r-value of the dogbone tests against angle, where one Hill48 set does not?
+2. Does it predict tests which it has not seen better than Hill48: the left-out angle, and the bulge test?
+3. Do the differences between the two models on the real tests have the size which they have on a simulated material which is Yld2000-2D?
+
+## Data
+
+**The main input is our own stereo DIC of the raw images**, `scripts/dic/dc04_displacements.py`. The author decided this on 2026-12-26: nobody can say how the old MatchID displacement files (`.mat`) were processed. No fit had run with those files. They are a cross-check only.
+
+| | Choice | Reason |
+|---|---|---|
+| Subset, step | 21, 8 pixels, quadratic shape function | equal to the simulated stereo DIC (0.42 and 0.16 mm; the paper has 21 and 7) |
+| Grid | the regular grid of the simulated tests, 0.162 mm, 17.6 mm high, notches of the drawing | both sides get the same points and the same section |
+| Axes | x through the centres of the two notches in the reference image, y down the image | nothing comes from files processed before |
+| Calibration | that of the job files, never changed; the epipolar error is stated for each test | rule of the author |
+| Image and force | the same row of `Image.csv` | checked against eight `.mat` files: equal to the last digit |
+| Load steps | Table 7 of the paper, image = k + offset - 2 | set by the author in 2020, not from results |
+| Strain | linear strain fit, sigma 2.65, all rows; bending removed with order 3 | the defaults of the program |
+
+Points which would need an extrapolation beyond 2.5 steps at an edge are left out and counted. Simulated partner: `data/yld2000_dn/dic1` to `dic3` with the same strain fit and the same removal of bending. The finite element models are not run again. `data/hill_dn` serves for the lean only.
+
+**Tests**: the seven sound ones are fitted. DN-30-3, DN-45-2 and DN-60-3 bent; they are only predicted.
+
+## Which way the rolling direction leans
+
+Nobody knows it. The material angle is 90 minus the pull angle, or the negative of that, seen in the images. It is decided for each test alone, from the strain field and before any fit.
+
+- A mirror at the pull axis changes the lean and nothing else. A turn by 180 degrees changes nothing. So the lean shows only in the part `P` of the logarithmic strain which survives the turn and changes sign in the mirror: `P = (1 + turn)(1 - mirror) / 4`, for e11, e22 and e12 (the mirror also changes the sign of e12). In-plane bending of one sense is not in `P`. A sideways offset of the grips is, with another pattern.
+- The same `P` comes from the simulated tests at the same angle (mean of three noise seeds), interpolated to the same median axial strain, for the Yld2000-2D and for the Hill48 material. Slope `s = <P real, P sim> / <P sim, P sim>`: 1 is the lean of the simulation, -1 its mirror image, 0 no signal. Cosine `c` of the two patterns.
+- **Clear**: over all load steps with a median axial strain of at least 1%, `s` has one sign, the same for both simulated materials, and the median of `|c|` is at least 0.5 for both. Otherwise **unclear**.
+- An unclear test at 30 or 60 degrees is fitted with both signs, and the change is reported. At 45 degrees little signal and little harm are expected; an unclear test there takes the lean of the clear tests, and one group is run with the other sign to show the harm. The sign is never chosen by a residual or by better parameters.
+
+## Fits
+
+- **Models**: Hill48 (6 parameters) and Yld2000-2D with exponent 6 (`Yld2000Rolling`, 10 parameters), both with Ludwik hardening, E = 200000 MPa, nu = 0.3, large deformation.
+- **Virtual fields**: total SBVFs with the defaults are the main result. Frozen SBVFs (the nine of `fixed` above, equal for both models) are the check.
+- **Starts**: eight for each model, the same for all groups. Hill48: bounds and starts of the first part. Yld2000-2D: `alphas` 0.5 to 1.5 and the law within 50 to 200% of the dogbone curve at 0 degrees, bounds 0.3 to 3 for `alphas`, Y0 50 to 500, K 100 to 1500, n 0.1 to 1, as in `yld2000_fe`. At most 500 evaluations.
+- The result is the converged fit with the smallest SSR. Two ends are the same if the curves in tension agree within 0.1% and r within 0.01, since equal materials can have different `alphas`.
+- **Second analysis, planned**: Yld2000-2D with its law held at the dogbone curve at 0 degrees, as in the paper. Then the yield stress at 0 degrees is an input and no result.
+
+| Group | Tests | Purpose |
+|---|---|---|
+| **all** | the seven sound tests | main result |
+| set 1; set 2 | 30-2, 45-3, 60-2; 30-1, 45-1, 60-1 | no common test: **scatter of repeats** |
+| good | without DN-30-2 and DN-60-2 | effect of the two poor calibrations |
+| 30+45, 30+60, 45+60 | sound tests | predict the angle left out |
+| 30, 45, 60 | sound tests | what one angle gives |
+
+Simulated: 30+45+60, the three pairs and the three single angles, each with three seeds.
+
+## Error measures
+
+As in the first part: curves in tension at 0, 45 and 90 degrees (RMS over plastic strain 0.002 to 0.1), r at 0, 45 and 90 against the dogbone tests (scatter of three specimens in the paper: 0.08, 0.09, 0.13), membrane stress of the bulge test to 0.1 and from 0.1 to 0.3, strain ratio rb, force with the uniform virtual field. Added: yield stress at 0.002 and r at every 5 degrees; `r error` is the RMS over the three angles, `stress error` the RMS of the three curve errors. In the simulated tests the truth takes the place of the dogbone tests.
+
+**What the answers mean.** Yld2000-2D *gives both* if its stress error is no larger than that of Hill48 by more than the scatter of repeats, and its r error is smaller by more than the scatter. It *predicts better* if the force error of the left-out angles is smaller by more than the scatter between the tests of one angle. These words order the numbers; there is no limit on accuracy.
+
+## Expectations
+
+- Hill48 on `all`: r near 1.2 at 0, 45 and 90 degrees, as before, and stress within 3%.
+- Yld2000-2D on `all`: r at 0 and 90 rises towards the dogbone tests by at least half of the gap, stress within 3%, and the equibiaxial stress nearer to the bulge test than that of Hill48. The scatter of the equibiaxial stress is larger than that of the uniaxial ones.
+- The force will not tell the two models apart: less than 0.5 points.
+- One angle alone does not determine Yld2000-2D; not all starts converge. Pairs may go either way.
+- On the simulated side Hill48 with noise gives what `anisotropy_fe` has, r near 1.2 from 30+45+60, and Yld2000-2D the truth within 0.5% and 0.1.
+- The lean is clear at 30 and 60 degrees and unclear at 45.
+
+## Checks before the results count
+
+1. pyvale against MatchID on the same points, for one test at each angle at least: displacements and F, inside and at edges. The fits of the sound tests which have a `.mat` file are repeated with the MatchID displacements, bending as measured on both sides, since those files have no W. If a conclusion depends on the DIC, it goes to the top.
+2. The simulated control: Yld2000-2D from 30+45+60 as expected above.
+3. If fits do not converge: trace them, look at the singular values of the Jacobian, and switch one suspected cause off at a time (updates of the fields, number of parameters, start).
+
+## Limits set beforehand
+
+One steel, two or three repeats of an angle, two tests with an epipolar error near 5 pixels. The dogbone and bulge tests are the reference, not the truth: their anisotropy changes with strain and neither model follows that. The simulated material is made from the same dogbone and bulge tests. One stereo pair saw one face, so bending is an estimate.
