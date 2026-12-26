@@ -169,7 +169,7 @@ Nobody knows it. The material angle is 90 minus the pull angle, or the negative 
 |---|---|---|
 | **all** | the seven sound tests | main result |
 | set 1; set 2 | 30-2, 45-3, 60-2; 30-1, 45-1, 60-1 | no common test: **scatter of repeats** |
-| good | without DN-30-2 and DN-60-2 | effect of the two poor calibrations |
+| good | sound tests with an epipolar error below 1 pixel, see change 1 | effect of the poor calibrations |
 | 30+45, 30+60, 45+60 | sound tests | predict the angle left out |
 | 30, 45, 60 | sound tests | what one angle gives |
 
@@ -198,4 +198,8 @@ As in the first part: curves in tension at 0, 45 and 90 degrees (RMS over plasti
 
 ## Limits set beforehand
 
-One steel, two or three repeats of an angle, two tests with an epipolar error near 5 pixels. The dogbone and bulge tests are the reference, not the truth: their anisotropy changes with strain and neither model follows that. The simulated material is made from the same dogbone and bulge tests. One stereo pair saw one face, so bending is an estimate.
+One steel, two or three repeats of an angle, two of them with an epipolar error near 5 pixels (see change 1 for a third). The dogbone and bulge tests are the reference, not the truth: their anisotropy changes with strain and neither model follows that. The simulated material is made from the same dogbone and bulge tests. One stereo pair saw one face, so bending is an estimate.
+
+## Changes to this part
+
+1. 2026-12-26, before the lean and before any fit: **DN-45-1 also has a poor calibration**, epipolar error 4.0 pixels, which nobody knew because its images had not been correlated by us before (DN-45-2, bent: 3.7). The group `good` is therefore DN-30-1, DN-45-3, DN-45-4 and DN-60-1, the sound tests below 1 pixel.

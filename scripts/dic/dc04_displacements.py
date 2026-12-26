@@ -183,12 +183,12 @@ def measure(images: Path, output: Path, threads: int, name: str) -> dict:
     middle = (found_circles[0][:2] + found_circles[1][:2]) / 2
 
     start = time.monotonic()
-    result = dic.calculate_3d(
+    run = partial(
+        dic.calculate_3d,
         reference=reference,
         deformed=[np.stack([image(n, c) for n in pairs]) for c in (0, 1)],
         calibration=calibration,
         roi_mask=np.ascontiguousarray(mask),
-        seed=[tuple(int(v) for v in middle)],
         num_threads=threads,
         output_results=False,
         print_level=0,
@@ -198,7 +198,17 @@ def measure(images: Path, output: Path, threads: int, name: str) -> dict:
             "epi_search_distance": 250,
             "epi_distance_threshold": 10,
         },
-    ).stereo
+    )
+    # The first match between the cameras can fail at a point; the seed changes nothing else.
+    for shift in ((0, 0), (0, 150), (0, -150), (200, 0), (-200, 0), (100, 100)):
+        seed = tuple(int(v + d) for v, d in zip(middle, shift))
+        try:
+            result = run(seed=[seed]).stereo
+            break
+        except RuntimeError as error:
+            print(f"{name}: seed {seed}: {str(error).splitlines()[0]}", flush=True)
+    else:
+        raise SystemExit(f"{name}: no seed works")
     seconds = time.monotonic() - start
     positions = np.stack([result.x_mm, result.y_mm, result.z_mm], -1)
     if len(positions) != len(pairs) + 1:
