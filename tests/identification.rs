@@ -98,8 +98,7 @@ fn recovers_parameters_from_synthetic_forces() {
     }
 }
 
-/// With a force which no parameters balance. `tests/published` has the numbers of
-/// `full_data`.
+/// With a force which no parameters balance. `tests/public.rs` does the same on the public dataset.
 #[test]
 fn every_start_finds_the_minimum_of_the_fast_path() {
     let data = data();

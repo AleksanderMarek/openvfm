@@ -1,5 +1,5 @@
 //! Yld2000-2D in the fast path: against the scalar reference and differences.
-//! `tests/published` repeats the comparison on `full_data`.
+//! `tests/public.rs` repeats the comparison on points of the public dataset.
 
 mod common;
 

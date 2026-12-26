@@ -809,7 +809,6 @@ fn unloaded_images_remove_the_noise_of_the_reference() {
 }
 
 /// The notched sheet of `common::sheet`, against the parameters behind its force.
-/// `tests/published` does the same with displacements from images.
 #[test]
 fn local_fits_of_a_notched_sheet_give_its_parameters() {
     let elasticity = Elasticity {

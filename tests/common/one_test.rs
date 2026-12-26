@@ -1,5 +1,5 @@
-//! What one test with the uniform virtual field says about Hill48: for the small specimen in
-//! `tests/hill_plasticity.rs` and for `full_data` in `tests/published`.
+//! What one test with the uniform virtual field says about Hill48, for
+//! `tests/hill_plasticity.rs`.
 
 use nalgebra::DMatrix;
 use openvfm::constitutive::hardening::{Hardening, LinearHardening, SwiftHardening};
@@ -126,7 +126,6 @@ pub fn conditioning(names: &[&str], jacobian: &DMatrix<f64>) -> Conditioning {
 }
 
 pub const LINEAR_NAMES: [&str; 5] = ["Y0", "H", "s22", "s33", "s12"];
-pub const SWIFT_NAMES: [&str; 6] = ["K", "e0", "n", "s22", "s33", "s12"];
 
 /// Identify from `scale` times the parameters of `truth`. Gives identified over
 /// true parameters.

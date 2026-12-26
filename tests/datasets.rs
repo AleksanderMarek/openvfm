@@ -1,5 +1,5 @@
 //! Datasets: loading a folder, and the list of those with known parameters. The accuracy on
-//! the real ones is checked in `tests/published`.
+//! the public one is checked in `tests/public.rs`.
 
 mod common;
 

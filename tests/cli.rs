@@ -1,5 +1,5 @@
-//! The command line on raw displacements in a folder. Named datasets are in
-//! `tests/published`.
+//! The command line on small folders of raw and prepared data. The public dataset is in
+//! `tests/public.rs`.
 
 mod common;
 
@@ -678,6 +678,16 @@ fn a_folder_with_dataset_toml_needs_no_options_and_options_win() {
     assert!(text.contains("truth: Y0 = 250, H = 2000 MPa") && text.contains("error"));
     let (y0, h) = fit(&plain);
     assert!((y0 - Y0).abs() < 0.01 && (h - H).abs() < 1.0, "{y0}, {h}");
+
+    // The truth is shown, but a fit with another law is not compared with it.
+    let mut args = plain.to_vec();
+    args.extend(["--hardening", "ludwik"]);
+    let text = output(&args);
+    assert!(text.contains("truth: Y0 = 250, H = 2000 MPa"), "{text}");
+    let note = "made with linear hardening, and the fit is with Ludwik";
+    assert!(text.contains(note), "{text}");
+    let header = text.lines().find(|l| l.starts_with("start (")).unwrap();
+    assert!(!header.contains("error"), "{header}");
 
     // Every value of the file, replaced.
     let mut args = plain.to_vec();

@@ -21,7 +21,6 @@ use openvfm::fast::{
     VoceParams, YieldStresses, Yld2000Law, Yld2000Params, Yld2000Rolling, identify_tests,
     identify_tests_with_sensitivity,
 };
-use openvfm::io::datasets::Dataset;
 use openvfm::reference::kinematics::{apply_elastic_volume_change, log_strain, spatial_log_strain};
 use openvfm::{Coords, Force, Gradient2D, GradientSeries, Tensor2D, TimeSeries, VirtualGradient};
 
@@ -962,22 +961,6 @@ fn the_command_line_explains_voce_hardening() {
 
 // -------------------------------------------------------------------------- timing
 
-/// The made-up sheet with as many points as `full_data`, or the strain of the dataset
-/// named by `VFM_TIMING_DATASET`.
-fn timing_data() -> Data {
-    let Ok(name) = std::env::var("VFM_TIMING_DATASET") else {
-        return made_up(0.05, (145, 120), 50);
-    };
-    let dataset = Dataset::find(&name).unwrap();
-    let data = dataset.load().unwrap();
-    Data {
-        deformation: dataset.load_deformation(&data).unwrap(),
-        uniform: data.uniform_gradient(),
-        strain: data.strain,
-        coords: data.coords,
-    }
-}
-
 /// Milliseconds of `repeats` runs.
 fn time(repeats: usize, mut run: impl FnMut()) -> Vec<f64> {
     let times = (0..repeats).map(|_| {
@@ -1014,7 +997,8 @@ fn law_times<L: Yld2000Law + Parameters>(problem: &Problem, law: L) -> [[Vec<f64
 #[test]
 #[ignore = "timings for docs/agents/records/voce-hardening.md, prints only; run alone and in release mode"]
 fn study_timings() {
-    let data = timing_data();
+    // About as many points as a real test.
+    let data = made_up(0.05, (145, 120), 50);
     let problem = data.problem(true, 0.0);
     println!("{} points", problem.strain().len());
     type Run<'a> = dyn Fn() -> [[Vec<f64>; 2]; 3] + Sync + 'a;

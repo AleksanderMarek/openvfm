@@ -570,8 +570,7 @@ fn specimen_fields_are_trimmed_together_after_computing() {
     assert_eq!(area[[0, 0]], 2.0);
 }
 
-// The notched sheet of `common::sheet`, whose exact gradient is known. `tests/published`
-// has the same questions for the image deformation dataset.
+// The notched sheet of `common::sheet`, whose exact gradient is known.
 
 const ELASTICITY: Elasticity = Elasticity {
     youngs_modulus: 205_000.0,

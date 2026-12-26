@@ -1,5 +1,5 @@
-//! The fast kernel against the scalar reference. `tests/published` repeats the comparison
-//! on every point of `full_data`.
+//! The fast kernel against the scalar reference. `tests/public.rs` repeats the comparison
+//! on every point of the public dataset.
 
 mod common;
 
