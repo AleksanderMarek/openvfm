@@ -45,7 +45,11 @@ The first command downloads about 200 MB from [Zenodo](https://doi.org/10.5281/z
 
 The yield stresses are for a plastic strain of 0.2%. They are correct within 0.5% in tension and 0.8% under equal tension in both directions. No test loaded the sheet at 0 or 90 degrees, so these two rows are predictions for other tests.
 
-**The r-value at 0 degrees is too low, and we know the main reason.** Each strain value is an average over neighbouring points, which flattens the peaks of the strain near the notches. We repeated the fit with exact values of F from the finite element model, and it gave 1.90. With exact displacements and the same strain fit, it gave 1.83. The noise is therefore not the main cause. The calculation of strain near edges is an [open problem](open-problems/strain-near-edges.md).
+**The r-value at 0 degrees is too low, and we know the main reason.** Each strain value is an average over neighbouring points, which flattens the peaks of the strain near the notches. We repeated the fit with exact values of F from the finite element model, and it gave 1.90. With exact displacements at the points of the DIC and the same strain fit, it gave 1.85. The noise is therefore not the main cause. The calculation of strain near edges is an [open problem](open-problems/strain-near-edges.md).
+
+### Twice the noise changes little
+
+The displacements in these tests have a noise of about 0.01 pixels, as in a very good experiment. Real tests often have more. We therefore doubled the noise of the cameras, which gave about 0.02 pixels, and repeated the images, the DIC and the fit with five sets of random noise. In all five, the yield stress was correct within 0.9% and the r-value within 0.08 at every angle. The stress under equal tension in both directions was up to 1.1% too low ([record](agents/records/doubled-noise.md)).
 
 ### One test is not enough
 
@@ -75,6 +79,6 @@ The numbers show what has become practical: a fit which once needed days can now
 ## What this does not show
 
 - **Real tests are harder.** Here the material follows the model exactly, and the sheet is flat. No real material does this. With real tests on DC04, tests at different angles gave different parameters ([study](../studies/dc04/README.md)).
-- **It is one material, one specimen and one set of noise.** Another choice would give other errors.
+- **It is one material and one specimen.** Another choice would give other errors.
 
 To repeat the images and the DIC with other noise, download the part `fe_models` and use the `settings.toml` of the dataset ([README of the dataset](../scripts/dataset/dataset.md)). To see how the whole chain works, from the finite element model to the result, read [One test through the whole chain](demonstrator.md). It uses the von Mises test of the same dataset.
