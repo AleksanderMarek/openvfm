@@ -7,7 +7,8 @@ Rules, regions and expectations: last part of `studies/dc04/protocol.md`. Stages
 - `flat MATERIAL:ELEMENT:SIZE:SIZE...`: shells against plane stress elements, and meshes.
 - `cuts TEST...`: DIC of the whole visible sheet of a real test, and the motion of both cuts.
 - `truth NAME...`: simulated tests with a known material, through the cameras of DN-45-3.
-- `run TEST:SET[:exact]...`: the forward run, its images, their DIC. TEST is real or simulated.
+- `run TEST:SET[:exact|:turned]...`: the forward run, its images, their DIC. TEST is real or
+  simulated. `turned`: the rolling direction leans to the other side.
 - `report`: tables and `data/dc04_forward/report.json`.
 - `figure TEST[,TEST]...`: maps of the width strain, measured and predicted, and their differences.
 
@@ -29,14 +30,14 @@ from scipy.spatial.transform import Rotation
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts/dic"), str(ROOT / "scripts/fe")]
 
-import dc04_displacements as dc04
-from deform import View, deform
-from fe import Hill, Located, Mesh, Yld2000
-from fe import solve as plane_solve
-from shells import nodal_gradient, offset, solve
-from lean import read, strain, strain_of
-from notch_ratio import beside_in
-from stereo import level, on_grid
+import dc04_displacements as dc04  # noqa: E402
+from deform import View, deform  # noqa: E402
+from fe import Hill, Located, Mesh, Yld2000  # noqa: E402
+from fe import solve as plane_solve  # noqa: E402
+from shells import nodal_gradient, offset, solve  # noqa: E402
+from lean import read, strain, strain_of  # noqa: E402
+from notch_ratio import beside_in  # noqa: E402
+from stereo import level, on_grid  # noqa: E402
 
 IMAGES, OUT = ROOT / "data/dc04_images", ROOT / "data/dc04_forward"
 FITS = ROOT / "target/dc04_yld2000"
@@ -345,7 +346,8 @@ def run(job: str, threads: int) -> None:
         motion, quality = np.concatenate([located.displacement(true["middle"]), slope], -1), {}
     else:
         held, motion, quality = on_cuts(mesh, seen["points"], seen["level"], half)
-    m = material(name, 45.0 * LEAN.get(test, 1))
+    turned = -1 if more == ["turned"] else 1
+    m = material(name, 45.0 * LEAN.get(test, 1) * turned)
     result = solve(mesh, THICKNESS, m, held, motion, OUT / "work" / job.replace(":", "_"), SUBSTEPS, threads, program(m))
     face = result.face
     at = compared(len(face))
@@ -511,7 +513,6 @@ def figure(names: str, threads: int) -> None:
         kind = "Measured" if test in LEAN else "Simulated test, as measured"
         low = np.nanpercentile(true, 0.5)
         top, bottom = axes[2 * k], axes[2 * k + 1]
-        extent = (x.min(), x.max(), y.max(), y.min()) if y[-1, 0] > y[0, 0] else (x.min(), x.max(), y.min(), y.max())
         ys = np.nanmean(y, 1)
         row = np.argsort(np.abs(ys))[:3]
         shown = [(kind, true, ink)] + [(t, 100 * runs[n]["e"][-1, 0], c) for n, t, c in pairs]
@@ -520,7 +521,7 @@ def figure(names: str, threads: int) -> None:
             image = ax.pcolormesh(np.nanmean(x, 0), ys, values, cmap=size, vmin=low, vmax=0, shading="nearest", rasterized=True)
             ax.set(aspect="equal", title=f"{test}\n{title}" if ax is top[0] else f"\n{title}")
             ax.invert_yaxis()
-            lines.plot(np.nanmean(x, 0), np.nanmean(values[row], 0), color=colour, lw=2, label=title)
+            lines.plot(np.nanmean(x, 0), np.nanmean(values[row], 0), color=colour, lw=4 if colour == ink else 1.6, label=title)
         fig.colorbar(image, ax=top, label="Width strain, %", shrink=0.8)
         lines.set(title="Along the middle, y = 0", xlabel="x, mm", ylabel="Width strain, %")
         lines.grid(color="#ecebe6", lw=0.8)
@@ -541,7 +542,7 @@ def figure(names: str, threads: int) -> None:
     print(path.relative_to(ROOT))
 
 
-SETS = "dogbone", "dogbone_exact", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill"
+SETS = "dogbone", "dogbone_exact", "dogbone_turned", "notched_turned", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill"
 
 
 def main() -> None:

@@ -98,7 +98,6 @@ def label(ax, text: str, xy, to, **style) -> None:
 def slides() -> None:
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-    from matplotlib.patches import Rectangle
 
     from theme import ANGLE, INK, MEASURED, MODEL, NAMES, REGION, ROLLING, SOFT, Deck
 
@@ -146,27 +145,38 @@ def slides() -> None:
     against_angle(ax, "r_all", best)
     second(ax, "r_all")
     dogbones(ax, n["dogbones"]["r_each"])
-    ax.set_title("r-value"); ax.set_ylim(0.8, 3); ax.set_xticks([0, 45, 90])
-    ax.text(88, 2.66, NAMES["yld"], ha="right", fontsize=14); ax.text(88, 1.05, NAMES["hill"], ha="right", fontsize=14)
+    ax.set_title("r-value")
+    ax.set_ylim(0.8, 3)
+    ax.set_xticks([0, 45, 90])
+    ax.text(88, 2.66, NAMES["yld"], ha="right", fontsize=14)
+    ax.text(88, 1.05, NAMES["hill"], ha="right", fontsize=14)
     deck.add(fig)
 
     # 2 Setup
     fig = deck.slide("The test: a notched sheet is pulled, and two cameras follow its surface",
                      "Model drawn to scale from the calibration of DN-30-1: stereo angle 11.6 degrees, 663 mm to the sheet. Machine simplified.\n"
                      "Rolling direction as found in the images of DN-30-1. In other sessions: 12.7 to 16.2 degrees and 651 to 781 mm.")
-    ax = fig.add_axes([0.03, 0.17, 0.62, 0.72]); ax.axis("off")
-    picture = plt.imread(OUT / "setup/setup.png"); h, w = picture.shape[:2]
+    ax = fig.add_axes([0.03, 0.17, 0.62, 0.72])
+    ax.axis("off")
+    picture = plt.imread(OUT / "setup/setup.png")
+    h, w = picture.shape[:2]
     ax.imshow(picture)
     spots = json.loads((OUT / "setup/anchors.json").read_text())["frames"][0]
     at = lambda name: (spots[name][0] * w, spots[name][1] * h)  # noqa: E731
-    label(ax, "Specimen", at("specimen"), (0.50 * w, 0.09 * h)); label(ax, "Grips pull\nup and down", at("lower_grip"), (0.13 * w, 0.33 * h))
-    label(ax, "Camera across,\n11.6 degrees", at("across"), (0.37 * w, 0.83 * h)); label(ax, "Camera straight\nat the sheet", at("straight"), (0.90 * w, 0.40 * h))
+    label(ax, "Specimen", at("specimen"), (0.50 * w, 0.09 * h))
+    label(ax, "Grips pull\nup and down", at("lower_grip"), (0.13 * w, 0.33 * h))
+    label(ax, "Camera across,\n11.6 degrees", at("across"), (0.37 * w, 0.83 * h))
+    label(ax, "Camera straight\nat the sheet", at("straight"), (0.90 * w, 0.40 * h))
     label(ax, "Light", at("light"), (0.62 * w, 0.17 * h))
-    ax = fig.add_axes([0.665, 0.17, 0.32, 0.72]); ax.axis("off"); ax.set_aspect("equal")
-    picture = plt.imread(OUT / "close/setup.png"); h, w = picture.shape[:2]
+    ax = fig.add_axes([0.665, 0.17, 0.32, 0.72])
+    ax.axis("off")
+    ax.set_aspect("equal")
+    picture = plt.imread(OUT / "close/setup.png")
+    h, w = picture.shape[:2]
     spots = json.loads((OUT / "close/anchors.json").read_text())["frames"][0]
     cut = slice(int(0.22 * w), int(0.78 * w))
-    ax.imshow(picture[:, cut]); wide = cut.stop - cut.start
+    ax.imshow(picture[:, cut])
+    wide = cut.stop - cut.start
     mid = (spots["region"][0] * w - cut.start, spots["region"][1] * h)
     label(ax, "45 mm wide, 135 mm\nlong, 1.5 mm thick", (0.5 * wide, 0.20 * h), (0.5 * wide, 0.06 * h))
     label(ax, "Notch,\nradius 11 mm", (mid[0] + 0.125 * wide, mid[1]), (0.86 * wide, mid[1] - 0.02 * h))
@@ -186,14 +196,17 @@ def slides() -> None:
         k = len(n["tests"][test]["force"]) - 1
         e = strain(DIC / f"DN-{test}", [k])[0, 1]
         image = ax.imshow(e, extent=(np.nanmin(gx), np.nanmax(gx), np.nanmax(gy), np.nanmin(gy)), cmap="viridis", vmin=0, vmax=0.16)
-        ax.axis("off"); ax.set_xlim(-22, 22)
+        ax.axis("off")
+        ax.set_xlim(-22, 22)
         rolling(ax, float(test[:2]), LEAN[test], 5.5)
         bad = test in POOR
         ax.set_title(f"DN-{test}" + (", bent" if test in BENT else ""), fontsize=14, color=SOFT if test in BENT else INK, pad=3, loc="center")
         ax.text(0, 10.6, f"{n['tests'][test]['epipolar']:.1f} px" + (", poor" if bad else "") + (", lean not known" if test in UNKNOWN else ""), ha="center", fontsize=12, color="#b3261e" if bad else SOFT, va="center")
     for pull, row in ((30, 0), (45, 1), (60, 2)):
         fig.text(0.045, 0.75 - 0.245 * row, f"{pull}°", fontsize=22, weight="bold", va="center")
-    bar = fig.colorbar(image, cax=fig.add_axes([0.93, 0.2, 0.012, 0.6])); bar.set_label("Logarithmic strain along the pull"); bar.outline.set_visible(False)
+    bar = fig.colorbar(image, cax=fig.add_axes([0.93, 0.2, 0.012, 0.6]))
+    bar.set_label("Logarithmic strain along the pull")
+    bar.outline.set_visible(False)
     bar.ax.yaxis.set_label_position("left")
     deck.add(fig)
 
@@ -206,12 +219,17 @@ def slides() -> None:
     for test in TESTS:
         t = n["tests"][test]
         ax.plot(t["longer"], t["force"], "-" if test not in BENT else ":", marker="o", ms=3.5, lw=1.4, color=ANGLE[int(test[:2])], alpha=0.9)
-    ax.set_xlabel("Lengthening of the measured region, mm"); ax.set_ylabel("Force, kN"); ax.set_ylim(0); ax.set_xlim(-0.02)
+    ax.set_xlabel("Lengthening of the measured region, mm")
+    ax.set_ylabel("Force, kN")
+    ax.set_ylim(0)
+    ax.set_xlim(-0.02)
     ax.legend([Line2D([], [], color=ANGLE[a]) for a in (30, 45, 60)] + [Line2D([], [], color=SOFT, ls=":")], ["30°", "45°", "60°", "bent"], loc="lower right", title="Pull to rolling direction")
     for k, (which, name) in enumerate(((0, "DN-45-3, before loading"), (-1, "DN-45-3, last load step"))):
-        ax = fig.add_axes([0.55, 0.53 - 0.345 * k, 0.41, 0.315]); ax.axis("off")
+        ax = fig.add_axes([0.55, 0.53 - 0.345 * k, 0.41, 0.315])
+        ax.axis("off")
         photo, outline = raw("45-3", which)
-        ax.imshow(photo, cmap="gray", vmin=0, vmax=np.quantile(photo, 0.995)); ax.plot(*outline, color=REGION, lw=2.4)
+        ax.imshow(photo, cmap="gray", vmin=0, vmax=np.quantile(photo, 0.995))
+        ax.plot(*outline, color=REGION, lw=2.4)
         ax.set_title(name, fontsize=14, pad=4)
     deck.add(fig)
 
@@ -221,7 +239,8 @@ def slides() -> None:
                      "before any fit. At 45 degrees the signal is weak. For DN-45-1 the lean is not known.")
     ax_places = ["30-1", "30-2", "30-3", "60-1", "60-2", "60-3"]
     for k, test in enumerate(ax_places):
-        ax = fig.add_axes([0.05 + 0.155 * (k % 3) , 0.56 - 0.36 * (k // 3), 0.15, 0.22]); ax.axis("off")
+        ax = fig.add_axes([0.05 + 0.155 * (k % 3) , 0.56 - 0.36 * (k // 3), 0.15, 0.22])
+        ax.axis("off")
         count = len(n["tests"][test]["force"])
         part = np.nanmean(leaning(strain(DIC / f"DN-{test}", list(range(count - 6, count)))), 0)[1]
         ax.imshow(part * 1e2, cmap="RdBu_r", vmin=-0.4, vmax=0.4)
@@ -230,23 +249,34 @@ def slides() -> None:
         rolling(ax, float(test[:2]), LEAN[test], 32, at=np.array([(part.shape[1] - 1) / 2, (part.shape[0] - 1) / 2]))
     fig.text(0.05, 0.835, "Measured, strain along the pull. Pink names: 25 June 2018", fontsize=14)
     for k, pull in enumerate((30, 60)):
-        ax = fig.add_axes([0.60, 0.56 - 0.36 * k, 0.15, 0.22]); ax.axis("off")
+        ax = fig.add_axes([0.60, 0.56 - 0.36 * k, 0.15, 0.22])
+        ax.axis("off")
         part = np.nanmean([leaning(strain(ROOT / f"data/yld2000_dn/dic{s}/{pull}", [49]))[0] for s in (1, 2, 3)], 0)[1]
         image = ax.imshow(part * 1e2, cmap="RdBu_r", vmin=-0.4, vmax=0.4)
         ax.set_title(f"Simulated, {pull}°", fontsize=14, loc="center", pad=3)
         rolling(ax, pull, 1, 32, at=np.array([(part.shape[1] - 1) / 2, (part.shape[0] - 1) / 2]))
-    bar = fig.colorbar(image, cax=fig.add_axes([0.80, 0.25, 0.012, 0.48])); bar.set_label("Strain, %"); bar.outline.set_visible(False)
+    bar = fig.colorbar(image, cax=fig.add_axes([0.80, 0.25, 0.012, 0.48]))
+    bar.set_label("Strain, %")
+    bar.outline.set_visible(False)
     deck.add(fig)
 
     # 6 Main result
     fig = deck.slide("Yld2000-2D finds the peak of the stress, but its r at 45 degrees is too high",
                      "Fit to all seven sound tests. Bands: two fits without a common test. Diamonds: mean of three tensile tests (circles).\n"
                      "Three solutions of Yld2000-2D fit the notched tests. They agree on r at 45 degrees and differ at 0 and 90.")
-    ax = fig.add_axes([0.07, 0.24, 0.40, 0.59]); against_angle(ax, "r_all", best, real); second(ax, "r_all"); dogbones(ax, n["dogbones"]["r_each"])
-    ax.set_title("r-value"); ax.set_ylim(0.8, 3.2)
+    ax = fig.add_axes([0.07, 0.24, 0.40, 0.59])
+    against_angle(ax, "r_all", best, real)
+    second(ax, "r_all")
+    dogbones(ax, n["dogbones"]["r_each"])
+    ax.set_title("r-value")
+    ax.set_ylim(0.8, 3.2)
     ax.legend([Line2D([], [], color=MODEL[m]) for m in MODEL] + [Line2D([], [], color=MODEL["yld"], lw=1.6, ls=(0, (4, 3))), Line2D([], [], color=INK, marker="D", ls="", ms=9)], [*NAMES.values(), "Yld2000-2D, other solutions", "Tensile tests"], loc="upper left", fontsize=13, ncols=2, columnspacing=1.2)
-    ax = fig.add_axes([0.56, 0.24, 0.40, 0.59]); against_angle(ax, "stress5", best, real); second(ax, "stress5"); dogbones(ax, n["dogbones"]["at5"])
-    ax.set_title("Flow stress at 5% plastic strain, MPa"); ax.set_ylim(265, 325)
+    ax = fig.add_axes([0.56, 0.24, 0.40, 0.59])
+    against_angle(ax, "stress5", best, real)
+    second(ax, "stress5")
+    dogbones(ax, n["dogbones"]["at5"])
+    ax.set_title("Flow stress at 5% plastic strain, MPa")
+    ax.set_ylim(265, 325)
     deck.add(fig)
 
     # 7 Simulated partner
@@ -260,7 +290,10 @@ def slides() -> None:
             for fit in sim[m]:
                 ax.plot(angles, fit[key], color=MODEL[m], lw=1.8)
         ax.plot(angles, n["truth"][key], color=INK, ls=(0, (4, 3)), lw=2)
-        ax.set_title(title); ax.set_ylim(*limits); ax.set_xticks(range(0, 91, 15)); ax.set_xlabel("Angle to the rolling direction, degrees")
+        ax.set_title(title)
+        ax.set_ylim(*limits)
+        ax.set_xticks(range(0, 91, 15))
+        ax.set_xlabel("Angle to the rolling direction, degrees")
         if key == "r_all":
             ax.legend([Line2D([], [], color=MODEL[m]) for m in MODEL] + [Line2D([], [], color=INK, ls=(0, (4, 3)))], [f"{v}, three sets of noise" for v in NAMES.values()] + ["Truth"], loc="upper left", fontsize=14)
     deck.add(fig)
@@ -277,17 +310,26 @@ def slides() -> None:
             ax.plot(np.full(len(v), k + 0.24 * (j - 1)), v, "o", ms=10, color=MODEL[m], mec="white")
         v = [e for t, e in real["dogbones and bulge, Yld2000-2D, 10 MPa"]["force_rms"].items() if t[3:5] == left and t[3:] not in BENT]
         ax.plot(np.full(len(v), k + 0.24), v, "D", ms=8, color=INK, mec="white")
-    ax.set_xticks(range(3), [f"{l}° left out" for _, l in cases]); ax.set_ylim(0); ax.set_xlim(-0.5, 2.5); ax.grid(axis="x", visible=False)
+    ax.set_xticks(range(3), [f"{l}° left out" for _, l in cases])
+    ax.set_ylim(0)
+    ax.set_xlim(-0.5, 2.5)
+    ax.grid(axis="x", visible=False)
     ax.set_title("Force error of the unseen angle, RMS in %")
     ax.legend([Line2D([], [], color=MODEL[m], marker="o", ls="", ms=10) for m in MODEL] + [Line2D([], [], color=INK, marker="D", ls="", ms=8)], [*NAMES.values(), "Yld2000-2D from tensile and bulge tests"], fontsize=13, loc="upper left")
-    top = max(max(real[f"{m} half {g}"]["force_rms"].values()) for m in MODEL for g, _ in cases); ax.set_ylim(0, top * 1.45)
+    top = max(max(real[f"{m} half {g}"]["force_rms"].values()) for m in MODEL for g, _ in cases)
+    ax.set_ylim(0, top * 1.45)
     ax = fig.add_axes([0.70, 0.24, 0.26, 0.59])
     for j, m in enumerate(MODEL):
         v = best[m]["bulge_mean"][0]
-        ax.bar(j, v, 0.5, color=MODEL[m]); ax.text(j, v - 0.35, f"{v:.1f}%", ha="center", va="top")
+        ax.bar(j, v, 0.5, color=MODEL[m])
+        ax.text(j, v - 0.35, f"{v:.1f}%", ha="center", va="top")
         both = [real[f"{m} half {s}"]["bulge_mean"][0] for s in ("set1", "set2")]
         ax.plot([j, j], both, "_", color=INK, ms=16, mew=1.8)
-    ax.axhline(0, color=INK, lw=1.2); ax.set_xticks([0, 1], NAMES.values()); ax.set_ylim(-12, 1); ax.set_xlim(-0.6, 1.6); ax.grid(axis="x", visible=False)
+    ax.axhline(0, color=INK, lw=1.2)
+    ax.set_xticks([0, 1], NAMES.values())
+    ax.set_ylim(-12, 1)
+    ax.set_xlim(-0.6, 1.6)
+    ax.grid(axis="x", visible=False)
     ax.set_title("Stress in the bulge test, % off")
     deck.add(fig)
 
@@ -310,7 +352,11 @@ def slides() -> None:
         ax.plot([k - 0.36, k + 0.36], [n["truth"]["r_all"][p]] * 2, color=INK, lw=3)
         for m in MODEL:
             ax.plot([k - 0.36, k + 0.36], [best[m]["r_all"][p]] * 2, color=MODEL[m], lw=2.4, ls="--")
-    ax.set_xticks(range(3), ["30°", "45°", "60°"]); ax.set_xlim(-0.5, 3.3); ax.set_ylim(1, 2.4); ax.grid(axis="x", visible=False); ax.set_title("r-value in the direction of the pull")
+    ax.set_xticks(range(3), ["30°", "45°", "60°"])
+    ax.set_xlim(-0.5, 3.3)
+    ax.set_ylim(1, 2.4)
+    ax.grid(axis="x", visible=False)
+    ax.set_title("r-value in the direction of the pull")
     ax.legend([Line2D([], [], color=INK, lw=3)] + [Line2D([], [], color=MODEL[m], ls="--") for m in MODEL] + [Line2D([], [], color=SOFT, marker="o", ls="", ms=11), Line2D([], [], mec=SOFT, mfc="white", mew=2, marker="o", ls="", ms=11, color=SOFT), Line2D([], [], color=INK, marker="x", ls="", mew=2)],
               ["Tensile and bulge tests", "Fit, Hill48", "Fit, Yld2000-2D", "Strain at the notch", "the same, bent", "MatchID"], loc="center right", fontsize=13)
     deck.add(fig)

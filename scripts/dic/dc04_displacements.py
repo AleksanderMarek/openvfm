@@ -128,7 +128,7 @@ def notch(image: np.ndarray, guess: tuple[float, float, float]) -> tuple[np.ndar
                 edge.append((fit[0] + r * np.cos(a), fit[1] + r * np.sin(a)))
         edge = np.array(edge)
 
-        def residual(p: np.ndarray) -> np.ndarray:
+        def residual(p: np.ndarray, edge: np.ndarray = edge) -> np.ndarray:
             return np.hypot(edge[:, 0] - p[0], edge[:, 1] - p[1]) - p[2]
 
         fit = least_squares(residual, fit, loss="soft_l1", f_scale=1.0).x

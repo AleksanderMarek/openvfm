@@ -212,7 +212,7 @@ def main() -> None:
     centres = {"straight": Vector((0, -d, 0)), "across": Vector((-d * math.tan(s), -d, 0))}
     corners = [(x, -0.3, z) for x, z in ((-region[0][0], -a.region / 2), (region[0][0], -a.region / 2), (region[0][0], a.region / 2), (-region[0][0], a.region / 2))]
     rail_z = -205
-    for name, centre in centres.items():
+    for centre in centres.values():
         f = camera_frame(centre)
         # Lens of 126 mm, 78 mm wide; its projection centre lies near its middle.
         rod((0, 0, -58), (0, 0, 50), 36, black, 2, f)

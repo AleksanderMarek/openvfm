@@ -22,7 +22,7 @@ def test_photographs_follow_a_known_motion():
     pixels = np.stack(np.meshgrid(np.arange(200), np.arange(160)), -1).reshape(-1, 2)
     for camera in (0, 1):
 
-        def place(height: float) -> np.ndarray:
+        def place(height: float, camera: int = camera) -> np.ndarray:
             """Points of the plane z = height which the camera sees at the pixels."""
             corners = np.array([[0, 0], [4, 0], [4, 3], [0, 3.0]])
             seen = view.project(np.c_[corners, np.full(4, height)], camera)

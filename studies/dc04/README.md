@@ -7,7 +7,7 @@ DC04 is a steel for sheet metal forming. This page tells what we learned from te
 - **Yld2000-2D comes closer to the steel than Hill48.** Fitted to the same notched tests, it finds the peak of the stress near 45 degrees. Hill48 misses it, and its r-value is almost the same in all directions.
 - **The r-value of Yld2000-2D at 45 degrees is too high**: 1.9 instead of 1.4 in the tensile tests.
 - **The r-values at 0 and 90 degrees are not determined.** Several solutions fit our tests at 30, 45 and 60 degrees, and they differ there by 0.4 to 0.7.
-- **A high r-value is already in the measured strain.** It is visible beside the notches without any model. We do not know why the notched tests differ from the tensile tests.
+- **The strain of two notched tests lies between both r-values at 45 degrees.** We simulated these tests with each set of parameters. One test is clearly closer to the tensile tests, and the other is in the middle. The value of 1.9 from our fit lies above both.
 - **Yld2000-2D needs all three angles.** From two angles, it predicts the third one worse than Hill48.
 - **Both models give a stress in the bulge test which is too low.**
 
@@ -54,11 +54,32 @@ The table compares the fits to all seven tests with separate tensile tests, whic
 
 **The method alone does not cause the high r-value.** On the simulated steel, the same method gives the true r-values within 0.11 and the true stress within 0.5%. Hill48 fails there in the same way as in the real tests, with an r-value near 1.2.
 
-**The strain itself shows the high r-value.** At the edge of a notch the sheet is pulled almost in one direction only. The change of width and thickness at this place therefore shows the r-value directly, and no material model is needed. We used simulated tests with known r-values to read it. The seven tests give 1.76 on average, from 1.55 to 1.90. The model of the tensile and bulge tests has 1.35 to 1.51 at the same three angles. The displacements of another DIC program give nearly the same values, and the difference does not depend on the size of the strain.
+**The strain itself shows the high r-value.** At the edge of a notch the sheet is pulled almost in one direction only. The change of width and thickness at this place therefore shows the r-value directly, and no material model is needed. We used simulated tests with known r-values to read it. The seven tests give 1.76 on average, from 1.55 to 1.90. The model of the tensile and bulge tests has 1.35 to 1.51 at the same three angles. The displacements of another DIC program give nearly the same values, and the difference does not depend on the size of the strain. Later we simulated a steel with an r-value of 1.93. The reading was 2.05, so high readings are about 0.1 too high.
 
 **Two angles are not enough for Yld2000-2D.** We fitted the tests of two angles and predicted the force at the third. The error is 4 to 8% with Yld2000-2D and 2 to 5% with Hill48. The simulated tests show that more parameters are the reason: there, too, Yld2000-2D finds the material from three angles and not from two.
 
 **The bulge test is not predicted.** The stress is 5% too low with Hill48 and 9% too low with Yld2000-2D. With its two other solutions, it is about 17% too low. In the other direction the prediction works: Yld2000-2D with the parameters of the tensile and bulge tests gives the forces of the notched tests within 2 to 4%. Hill48 from the tensile tests is 9 to 14% away.
+
+## Which r-value agrees with the notched tests?
+
+The tensile tests say 1.38 at 45 degrees, and our fit of the notched tests says 1.93. To compare them, we turned the question around. We gave a finite element model the parameters, simulated the notched test, and compared the strain with the measured one. This uses no virtual fields and no fit.
+
+**The model** is the part of the sheet between two lines above and below the notches. On these lines, it moves exactly as the real sheet moved, also out of the plane. We then deformed the first photographs of the test with the calculated motion and measured them with the same DIC. So both sides have the same noise and the same smoothing.
+
+**The control.** First we did this with two simulated tests of a known steel, one with each set of parameters. The correct set misses the strain across the width by 0.01% in the middle of the specimen. The wrong set misses it by 0.13% there, and by more than 0.6% near the notches. The method can therefore tell the two r-values apart.
+
+**The real tests.** The table shows the error of the strain across the width at the last load step, in % strain.
+
+| | DN-45-3, middle | DN-45-3, near the notches | DN-45-4, middle | DN-45-4, near the notches |
+|---|---|---|---|---|
+| Tensile and bulge tests, r = 1.35 | 0.15 | 0.39 | 0.11 | 0.26 |
+| Our fit of the notched tests, r = 1.93 | 0.17 | 0.37 | 0.14 | 0.53 |
+
+- **No set agrees with the measured strain.** The errors are more than ten times larger than those of the correct set in the control.
+- **The measured strain lies between the two predictions.** If the first set is 0 and the second is 1, DN-45-4 is at 0.3 and DN-45-3 is between 0.4 and 0.5. This does not depend on the load step.
+- **The force does not help.** Both sets predict it within 3%.
+
+If the r-value alone made the difference, these positions would mean r-values of about 1.5 and 1.6. The ten tensile specimens gave 1.31 to 1.53 at 45 degrees. This is only a rough translation, because the two sets also differ in other parameters.
 
 ## What went wrong at first
 
@@ -107,7 +128,7 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 
 ## What is not proven
 
-- **We do not know which r-value is right.** The tensile tests and the notched tests disagree, and we did not find the cause. The paper says that all specimens were cut from one sheet.
+- **We do not know the correct r-value at 45 degrees.** The two notched tests which we simulated do not agree with each other. The model also has an error which both sets of parameters share: the real sheet becomes narrower than predicted between the middle and the notches. We do not know the reason.
 - **The r-values at 0 and 90 degrees are not determined**, although one solution agrees with the tensile test at 0 degrees. A test at 0 or 90 degrees would help, but there are none with notches.
 - **We did not show that Yld2000-2D is the correct model.** It is closer than Hill48, but it does not predict the bulge test.
 - **Hill48 is not good enough for this steel, but we cannot give the exact share of the model in the errors.** In [simulated tests](../anisotropy_fe/README.md#how-much-of-the-real-disagreement-does-this-explain), a wrong model causes differences of the same kind as in the real tests.
@@ -117,7 +138,11 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 
 ## What is still open
 
-- **Why is the r-value higher in the notched tests?** Did the tensile and the notched specimens differ in anything, for example in the place in the sheet, the paint or the date?
+- **Why does the fit of the notched tests give a higher r-value than their strain shows?** The simulated tests did not show this problem. Three explanations for the difference to the tensile tests are unlikely now:
+  - *The way of measuring.* The r-value of the tensile tests also comes from DIC, from the mean strain of the measured length.
+  - *The strain.* Their r-value is nearly constant from 2 to 12% strain.
+  - *The speed.* The strain rates were similar: up to 0.0009 per second in the tensile tests, and mostly 0.0001 to 0.001 in the notched ones.
+- **Do the tests at 30 and 60 degrees show the same?** We have not simulated them with the measured motion yet.
 - **Should the program move only half of the way by default?** It helped here, but it needs more time. This is a decision of the author.
 - **How much bending should be removed?** The bending is calculated from a polynomial. Orders 2 and 3 give the same parameters, but order 4 changes the stress by up to 3% with SBVFs. Order 3 is the default, and we do not know which order is right.
 - **What happens at the loaded ends?** If we leave out rows there, one test changes by more than repeated tests differ. In simulated tests this hardly matters. We did not look for the reason.
