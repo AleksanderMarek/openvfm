@@ -8,12 +8,12 @@ operations: dense strain-displacement matrix, pinv, point-in-element search.
         tests/fixtures/sbvf_small_strain.csv small
     uv run --with numpy python tests/sbvf_reference.py small_field \
         tests/fixtures/sbvf_large_deformation.csv large
-    uv run --with numpy python tests/sbvf_reference.py data/full_data \
-        tests/fixtures/sbvf_full_data_large.csv large
+    uv run --with numpy python tests/sbvf_reference.py data/vfm_dataset_1.0/von_mises/exact \
+        tests/fixtures/sbvf_public_large.csv large
 
 `small_field` is the specimen of small_field.py, which needs no data; small strain is
-ln V of its deformation gradient. The last command is for the comparison on the whole
-dataset in tests/published.
+ln V of its deformation gradient, and hardening is linear. The last command is for the
+comparison on the whole public dataset in tests/public.rs, with Ludwik hardening.
 
 With large deformation it departs from MATLAB on purpose, as the Rust code does: the
 material frame turns with R of each step, J is exp((1 - 2 nu) / E tr(stress)), and P
@@ -39,11 +39,14 @@ PARAMS = np.array([210.0, 1600.0])
 DX = 0.15
 ELEMENTS = (10, 10)
 SCALING_FRACTION = 0.3
-STEPS = (3, 12, 49)
+STEPS = (12, 49)
 
 
-def von_mises(strain, y0, h):
-    """Stress history (point, component, step) by plane-stress radial return."""
+def von_mises(strain, y0, h, n_=1.0):
+    """Stress history (point, component, step) by plane-stress radial return.
+
+    The yield stress is y0 + h p^n_.
+    """
     g = E / (2 * (1 + NU))
     d = E / (1 - NU**2) * np.array([[1, NU, 0], [NU, 1, 0], [0, 0, 1 - NU]])
     n, _, nt = strain.shape
@@ -56,7 +59,7 @@ def von_mises(strain, y0, h):
         a2 = (tr[:, 1] - tr[:, 0]) ** 2 / 2 + 2 * tr[:, 2] ** 2
         c1, c2 = E / (3 * (1 - NU)), 2 * g
         xi = lambda x: a1 / (1 + c1 * x) ** 2 + a2 / (1 + c2 * x) ** 2
-        flow = lambda x: np.sqrt(1.5 * xi(x)) - y0 - h * (p + x * np.sqrt(2 / 3 * xi(x)))
+        flow = lambda x: np.sqrt(1.5 * xi(x)) - y0 - h * (p + x * np.sqrt(2 / 3 * xi(x))) ** n_
         plastic = flow(np.zeros(n)) > 0
         # Bisection: slow, but nothing can go wrong.
         lo, hi = np.zeros(n), np.full(n, 1.0)
@@ -137,7 +140,7 @@ def spatial_log_strain(grids):
 
 
 def main(source, output, large):
-    global ELEMENTS, STEPS
+    global ELEMENTS, STEPS, E, PARAMS
     lines = []
     if source == "small_field":
         ELEMENTS, STEPS = small_field.ELEMENTS, small_field.NODAL_STEPS
@@ -147,6 +150,7 @@ def main(source, output, large):
         if not large:
             grids = spatial_log_strain(grids)
     else:
+        E, PARAMS = 200000.0, np.array([174.0, 504.0, 0.51])
         x, y, area, force, grids = load(Path(source), large)
     nt = len(force)
     valid = np.isfinite(grids).all((0, 1))
@@ -203,7 +207,7 @@ def main(source, output, large):
     lines.append(["singular", sv[0], sv[keep][-1],
                   *(sv[~keep][:1] if (~keep).any() else [0.0]), keep.sum()])
     reference = stress(*PARAMS)
-    for i in range(2):
+    for i in range(len(PARAMS)):
         varied = PARAMS.copy()
         varied[i] *= 1 - DX
         total = reference - stress(*varied)
@@ -223,7 +227,8 @@ def main(source, output, large):
             lines.append(["edge", kind, i, *edge])
             res = work - force * edge
             print(kind, i, "alpha", alpha, "scaled residual norm", np.linalg.norm(alpha * res))
-    text = lambda v: f"{v:.9g}" if isinstance(v, float) else str(v)
+    digits = 9 if source == "small_field" else 7  # to keep the fixture small
+    text = lambda v: f"{v:.{digits}g}" if isinstance(v, float) else str(v)
     output.write_text("".join(",".join(map(text, line)) + "\n" for line in lines))
 
 

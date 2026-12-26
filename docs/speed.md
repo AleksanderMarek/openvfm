@@ -81,7 +81,7 @@ The letters are those of the last column of the first table:
 ```sh
 cargo run --release --example yld2000 -- bench                                  # Y
 cargo run --release --example hill48 -- bench                                   # H
-cargo test --release --test ludwik study_timings -- --ignored --nocapture       # L
+cargo test --release --test voce study_timings -- --ignored --nocapture         # L, on a made-up specimen
 cargo run --release -- full_data --fields total --threads 8 --repeats 20        # a whole identification
 ```
 

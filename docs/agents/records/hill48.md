@@ -72,6 +72,8 @@ Truth Y0 = 180, H = 1500, s22 = 160, s33 = 210, s12 = 95, small strain, strain o
 - **Several tests alone do not cure it all.** Three tests with the uniform field have one false minimum, (201.3, 2148, 177.1, 107.0, 200.2), at 86 N RMS: 6 of 30 starts end there. It is easy to reject by its residual.
 - **Against force noise** both cures work: scatter falls from 8 to 17% to at most 1.4% with sensitivity-based fields and 0.5% with three tests.
 - **Strain noise is not cured.** At 200 microstrain, unsmoothed and independent in every step, every combination is biased, by 8% at best, and scatter is far smaller than the bias. At 20 microstrain the bias is at most 1% with sensitivity-based fields. The cause was studied [with von Mises](noise-bias.md), not repeated for Hill48.
+- **One test with the uniform field determines about three combinations of the five parameters** (linear hardening, strain of `full_data`, every 4th row and column): three singular values of the Jacobian are above 1000 N at every angle, where 10 N of force noise, 0.1% of the largest force, changes a combination by 1%. The largest is more than 500 times the smallest. With three tests together all five are above 1000 N.
+- **Even three free parameters have a second minimum in one test.** With s22 = 160 and s33 = 210 held, the start (120, 500, 70) for Y0, H and s12 ends at Y0 = 148 in place of 180, with 4.6 N RMS. Both points were checked by `tests/published/hill.rs`, last in commit `aa64480`.
 - The uniform-field failures at 0 and 90 degrees mostly stop at the limit of 500 evaluations in a flat valley, not at a minimum.
 
 ## Real test at 45 degrees

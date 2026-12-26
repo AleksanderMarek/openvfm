@@ -1,5 +1,5 @@
 //! Hill48 in the fast path: against the scalar reference, von Mises, and differences.
-//! `tests/published` repeats the comparison on every point of `full_data`.
+//! `tests/public.rs` repeats the comparison on points of the public dataset.
 
 mod common;
 

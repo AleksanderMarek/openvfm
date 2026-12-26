@@ -8,22 +8,28 @@ How to test a change of the code, and what GitHub checks. The structure of the p
 cargo test --release
 ```
 
-Most tests need no data. They use a small notched specimen made from a formula in `tests/common/mod.rs`, which yields, unloads, shears and turns, and small fixtures from independent Python and Fortran versions in `tests/fixtures`.
+The tests use two sources of data: the public dataset, which everybody can download, and small specimens which are made in code. No test needs any other data.
 
-`tests/published` holds the checks of published numbers, which need the datasets (see [Data](setup.md#data)). Those whose dataset is missing are skipped, with a count and the names of the missing datasets. To make missing data an error instead:
+### The public dataset
 
-```sh
-VFM_REQUIRE_DATA=1 cargo test --release
-```
-
-`tests/public.rs` does the same with the [public dataset](../scripts/dataset/dataset.md), which everybody can download:
+The [public dataset](../scripts/dataset/dataset.md) holds simulated tension tests of steel sheets, whose material parameters we know. The download is about 200 MB. The first command downloads it into `data/`, and the second one runs the checks of [`tests/public.rs`](../tests/public.rs):
 
 ```sh
 python3 scripts/dataset/download.py
 VFM_REQUIRE_DATA=1 cargo test --release --test public
 ```
 
-With exact strain, the program must find the true flow curve within 0.2%. With noisy data, it must give the numbers which we published. The second check shows that the program works as it did, and not that the result is accurate.
+There are three kinds of checks:
+
+- **Comparison with something independent.** The fast code must agree with a slow and simple version of the same equations, with the stress of the FE model, and with a Python version of the sensitivity-based virtual fields.
+- **Exact strain against the true parameters.** The strain comes from the FE model, without measurement errors. With the uniform virtual field, the program must find the true flow curve within 0.2%. A comment in the code gives the reason for each limit.
+- **Noisy data against our published numbers.** The strain comes from simulated images with noise, so the result has an error for which we set no limit. The program must give the same numbers as those which we published. This shows that the program works as it did, and not that the result is accurate.
+
+Without the dataset, `cargo test` skips these checks. It counts them as passed, but it prints the name of each skipped check. The variable `VFM_REQUIRE_DATA=1` makes a missing dataset an error.
+
+### Specimens made in code
+
+All other tests need no download. Most of them use a small notched specimen, which a formula in `tests/common/mod.rs` describes. This specimen yields, unloads, shears and turns. Some tests compare with results which independent Python and Fortran programs wrote into small files in `tests/fixtures`.
 
 ## CI
 
@@ -39,7 +45,11 @@ uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
 uvx ruff@0.17.8 check
 ```
 
-CI uses Rust 1.100.1 and no data, so the checks of published numbers are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512. To do the same:
+CI uses Rust 1.100.1 and no data, so the checks on the public dataset are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512.
+
+Compiling takes most of this time, so CI compiles only what it runs. It leaves the example programs out of the tests, because `cargo clippy` already checks that they compile. It also skips the tests if a push changes only Markdown files, the licence or files in `docs/`, `scripts/` and `reference/`, which cannot affect them.
+
+To test another kernel on your own computer:
 
 ```sh
 VFM_BACKEND=portable cargo test --release            # or avx2, avx512

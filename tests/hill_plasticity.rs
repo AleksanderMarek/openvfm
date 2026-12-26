@@ -442,8 +442,7 @@ fn data() -> &'static Data {
     DATA.get_or_init(|| specimen().measurements(Force::new(10)).into())
 }
 
-/// How many combinations of parameters one test determines depends on the specimen: see
-/// `tests/published` for `full_data`.
+/// How many combinations of parameters one test determines depends on the specimen.
 #[test]
 fn one_test_is_ill_conditioned_and_three_tests_are_better() {
     let (single, together) = one_and_three_tests(data());

@@ -1,5 +1,6 @@
-//! Sensitivity-based virtual fields, for small strain and large deformation. The numbers
-//! of `exact_linear` and `full_data` are checked in `tests/published`.
+//! Sensitivity-based virtual fields, for small strain and large deformation. On exact data
+//! almost any field gives the true parameters, so the comparison with the Python version is
+//! what shows that the fields are right. `tests/public.rs` repeats it on the public dataset.
 
 mod common;
 

@@ -94,7 +94,7 @@ At sigma 2.7 with modes, change of Y0 and H from each source, in MPa:
 
 Without modes in time, the linear fit has a smaller error in H than the Gaussian in every column. Both specimens have now been seen, so a choice made from this table needs a third one as a test.
 
-**With these defaults**, `cargo run --release -- <dataset> --fields <f>`, from (210, 1600); the other two starts agree. Y0 / H in MPa, then SSR (uniform in N², sensitivity-based fields scaled, without unit). `tests/published` pins two of the rows.
+**With these defaults**, `cargo run --release -- <dataset> --fields <f>`, from (210, 1600); the other two starts agree. Y0 / H in MPa, then SSR (uniform in N², sensitivity-based fields scaled, without unit). No test checks these rows any more (#68).
 
 | Dataset | Uniform | Total | Incremental |
 |---|---|---|---|

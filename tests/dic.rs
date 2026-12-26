@@ -1,5 +1,4 @@
-//! The measure of plastic strain in the noise studies. The displacements of `scripts/dic`
-//! are checked in `tests/published`.
+//! The measure of plastic strain in the noise studies.
 
 use openvfm::TimeSeries;
 use openvfm::fast::{Elasticity, LinearHardeningParams, PackedStrain};

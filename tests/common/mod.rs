@@ -1,10 +1,8 @@
-//! Shared by the tests: a small specimen made from a formula, and the datasets in `data/`
-//! which only the checks of published numbers need.
+//! Shared by the tests: a small specimen made from a formula, and comparisons.
 
 // Every test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]
 
-pub mod data;
 pub mod one_test;
 pub mod sbvf;
 pub mod sheet;

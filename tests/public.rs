@@ -1,30 +1,511 @@
-//! Checks on the public dataset, for everybody:
+//! Checks on the public dataset, for everybody. No test needs other data.
 //!
 //! ```sh
 //! python3 scripts/dataset/download.py
-//! cargo test --release --test public
+//! VFM_REQUIRE_DATA=1 cargo test --release --test public
 //! ```
 //!
-//! With exact strain, the program must find the parameters which made the data. With noisy
-//! data, it must give the numbers which we published: that checks the program and says
-//! nothing about how good they are. Without the dataset the checks are skipped;
-//! `VFM_REQUIRE_DATA=1` makes that an error.
+//! There are three kinds. The fast code is compared with something independent on a whole
+//! mechanical test: the scalar reference, FE results, or the Python version of the virtual
+//! fields. With exact strain, the program must find the parameters which made the data.
+//! With noisy data, it must give the numbers which we published: that checks the program and
+//! says nothing about how accurate they are.
+//!
+//! Without the dataset the checks are skipped, which cargo counts as passed; the skipped ones
+//! are printed, and `VFM_REQUIRE_DATA=1` makes them an error.
 
 mod common;
 
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
+
+use common::sbvf::Reference;
+use ndarray::{Array2, s};
+use openvfm::constitutive::hardening::{Hardening, LudwikHardening};
+use openvfm::constitutive::hill_plasticity::HillPlasticity;
+use openvfm::constitutive::vm_plasticity::VMPlasticity;
+use openvfm::constitutive::yld2000::{Yld2000, Yld2000Plasticity};
+use openvfm::fast::{
+    Backend, Elasticity, FastModel, HillParams, LinearHardeningParams, LmOptions, LudwikParams,
+    PackedStrain, Parameters, Problem, StressHistory, YieldStresses, Yld2000Params,
+};
+use openvfm::io::datasets::{Measurements, coords_and_force, deformation_from_folder};
+use openvfm::reference::cost_func::compute_residuals;
+use openvfm::reference::kinematics::{
+    Polar, apply_elastic_volume_change, log_strain, material_virtual_field, spatial_log_strain,
+};
+use openvfm::reference::optimization::LevenbergMarquardtOptimizer;
+use openvfm::strain::bending::Bending;
+use openvfm::strain::displacement::Displacements;
+use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
+use openvfm::strain::modes::Modes;
+use openvfm::vfs::create_uniform_c22_virtual_field;
+use openvfm::{
+    Coords, Gradient2D, GradientSeries, StrainInput, Tensor2D, TimeSeries, VirtualGradient,
+};
 
 const DATASET: &str = "vfm_dataset_1.0";
-const CHECKS: [&str; 4] = [
-    "exact_strain_gives_the_true_flow_curve",
-    "noisy_von_mises_gives_the_published_flow_curves",
-    "three_noisy_yld2000_tests_give_the_published_material",
-    "displacements_give_the_same_material_as_f",
-];
+/// Set to 1 to make a missing dataset an error.
+const REQUIRE: &str = "VFM_REQUIRE_DATA";
 
-fn available(check: usize) -> bool {
-    common::data::available(CHECKS[check], &[DATASET])
+fn folder(name: &str) -> PathBuf {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    data.join(DATASET).join(name)
 }
+
+/// Past the capture of the test harness, which hides what a passing test prints. In one
+/// piece, since other tests print at the same time.
+fn say(text: &str) {
+    let _ = std::io::stderr().write_all(format!("{text}\n").as_bytes());
+}
+
+fn available() -> bool {
+    let required = std::env::var(REQUIRE).is_ok_and(|v| !v.is_empty() && v != "0");
+    let there = folder("").is_dir();
+    assert!(
+        there || !required,
+        "no data/{DATASET}, and {REQUIRE} is set"
+    );
+    there
+}
+
+/// A test for every line, which runs the function of that name if the dataset is there.
+macro_rules! checks {
+    ($($name:ident;)+) => {
+        mod check {
+            $(
+                #[test]
+                fn $name() {
+                    if super::available() {
+                        super::$name();
+                    } else {
+                        super::say(concat!("SKIPPED ", stringify!($name)));
+                    }
+                }
+            )+
+        }
+
+        #[test]
+        fn count_of_skipped_checks() {
+            let count = [$(stringify!($name)),+].len();
+            say(&if available() {
+                format!("All {count} checks on the public dataset run.")
+            } else {
+                format!(
+                    "SKIPPED all {count} checks on the public dataset: no data/{DATASET}. \
+                     scripts/dataset/download.py fetches it; {REQUIRE}=1 makes this an error."
+                )
+            });
+        }
+    };
+}
+
+checks! {
+    stored_strain_is_ln_v_of_f;
+    fe_stress_balances_the_force;
+    stress_update_gives_the_fe_stress;
+    fast_stress_is_that_of_the_scalar_reference;
+    both_optimisers_find_the_same_minimum;
+    sensitivity_fields_match_the_python_version;
+    exact_strain_gives_the_true_flow_curve;
+    displacements_give_the_published_f_and_areas;
+    noisy_von_mises_gives_the_published_flow_curves;
+    three_noisy_yld2000_tests_give_the_published_material;
+    displacements_give_the_same_material_as_f;
+}
+
+const E: f64 = 200_000.0;
+const NU: f64 = 0.3;
+const ELASTICITY: Elasticity = Elasticity {
+    youngs_modulus: E,
+    poisson_ratio: NU,
+};
+const TRUTH: LudwikParams = LudwikParams {
+    y0: 174.0,
+    k: 504.0,
+    n: 0.51,
+};
+
+fn scalar_law(law: LudwikParams) -> Box<dyn Hardening> {
+    Box::new(LudwikHardening {
+        yield_stress_0: law.y0,
+        hardening_modulus: law.k,
+        n: law.n,
+    })
+}
+
+// ------------------------------------------------------- exact fields, with the library
+
+/// `von_mises/exact`.
+struct Exact {
+    /// With `ln V` as stored, computed by the FE scripts in Python.
+    data: Measurements,
+    f: GradientSeries,
+    /// Cauchy stress of CalculiX, turned from x and y to the material frame of the solver.
+    fe_stress: TimeSeries,
+}
+
+fn exact() -> &'static Exact {
+    static DATA: OnceLock<Exact> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let folder = folder("von_mises/exact");
+        let data = Measurements::from_strain(&folder).unwrap();
+        let f = deformation_from_folder(&folder, &data.coords, &data.force).unwrap();
+        let mut fe_stress = TimeSeries::from_folder(&folder.join("stress")).unwrap();
+        for (stress, f) in fe_stress.time_steps.iter_mut().zip(&f.time_steps) {
+            for (y, x) in data.strain.iter_points() {
+                if stress.is_nan_at(y, x) {
+                    continue;
+                }
+                // R' s R
+                let Polar { cos, sin, .. } = Polar::new(f.at_point(y, x)).unwrap();
+                let (s11, s22, s12) = stress.at_point(y, x);
+                let (cc, ss, cs) = (cos * cos, sin * sin, cos * sin);
+                stress.set_point(
+                    y,
+                    x,
+                    cc * s11 + ss * s22 + 2.0 * cs * s12,
+                    ss * s11 + cc * s22 - 2.0 * cs * s12,
+                    cs * (s22 - s11) + (cc - ss) * s12,
+                );
+            }
+        }
+        Exact { data, f, fe_stress }
+    })
+}
+
+/// Zero where there is no specimen, because the sums of the scalar reference go over the
+/// whole grid.
+fn or_zero(grid: &Array2<f64>) -> Array2<f64> {
+    grid.mapv(|v| if v.is_nan() { 0.0 } else { v })
+}
+
+/// The dataset stores 7 significant digits, so each component of F is off by up to 5e-7.
+/// `c12` as engineering shear, a wrong frame or a transposed F would be off by up to 1e-2.
+fn stored_strain_is_ln_v_of_f() {
+    let Exact { data, f, .. } = exact();
+    let mut worst = 0.0_f64;
+    let found = spatial_log_strain(f);
+    for (a, b) in found.time_steps.iter().zip(&data.strain.time_steps) {
+        for (y, x) in found.iter_points().filter(|&(y, x)| !b.is_nan_at(y, x)) {
+            let (a, b) = (a.at_point(y, x), b.at_point(y, x));
+            for error in [a.0 - b.0, a.1 - b.1, a.2 - b.2] {
+                assert!(error.is_finite());
+                worst = worst.max(error.abs());
+            }
+        }
+    }
+    println!("largest difference {worst:.1e}");
+    // Two components of F at most act on one of ln V.
+    assert!(worst < 1e-6);
+}
+
+/// Virtual work without any material model: kinematics, areas, height and units.
+///
+/// The smallest part of it which must be seen is the elastic volume change J, which adds up
+/// to 0.07% to the force here. The limit is a seventh of that. Rounding to 7 digits is far
+/// below it, so what is left is the sum over points in place of an integral.
+fn fe_stress_balances_the_force() {
+    let Exact { data, f, fe_stress } = exact();
+    let field = material_virtual_field(f, &data.uniform_gradient()).unwrap();
+    let steps = fe_stress.time_steps.iter();
+    let mut stress = TimeSeries {
+        time_steps: steps
+            .map(|s| Tensor2D::from_components(or_zero(&s.c11), or_zero(&s.c22), or_zero(&s.c12)))
+            .collect(),
+        shape: fe_stress.shape,
+    };
+    apply_elastic_volume_change(&mut stress, E, NU);
+    let (area, force) = (or_zero(&data.coords.area), &data.force);
+    let residuals = compute_residuals(&stress, &[field], &area, force);
+    let errors = residuals.iter().zip(&force.values);
+    let worst = errors.fold(0.0_f64, |m, (r, f)| m.max((100.0 * r / f).abs()));
+    println!("largest error of the force {worst:.4}%");
+    assert!(worst < 0.01);
+}
+
+/// At the true parameters, further than two thicknesses (3 mm) from the notches, which are
+/// 73% of the points. Closer to them the FE model, as thick as the sheet, is not in plane
+/// stress, and stress is interpolated where it is steepest: up to 62 MPa off.
+fn stress_update_gives_the_fe_stress() {
+    const NOTCH_CENTRE: f64 = 22.5; // on both sides, at y = 0
+    const NOTCH_RADIUS: f64 = 11.0;
+    let Exact { data, f, fe_stress } = exact();
+    let increments = log_strain(f).unwrap().compute_increments();
+    let packed = PackedStrain::from_increments(&increments).unwrap();
+    let mut history = StressHistory::for_strain(&packed);
+    let model = FastModel::new(ELASTICITY, TRUTH).unwrap();
+    model.stress_into(&packed, &mut history).unwrap();
+    let ours = history.to_time_series(&packed);
+
+    let mises = |(a, b, c): (f64, f64, f64)| (a * a + b * b - a * b + 3.0 * c * c).sqrt();
+    let (mut components, mut equivalent, mut count) = (0.0, 0.0, 0);
+    for (a, e) in ours.time_steps.iter().zip(&fe_stress.time_steps) {
+        for (y, x) in ours.iter_points().filter(|&(y, x)| !e.is_nan_at(y, x)) {
+            let at = data.coords.at_point(y, x);
+            if (at.0.abs() - NOTCH_CENTRE).hypot(at.1) < NOTCH_RADIUS + 3.0 {
+                continue;
+            }
+            let (a, e) = (a.at_point(y, x), e.at_point(y, x));
+            let errors = [a.0 - e.0, a.1 - e.1, a.2 - e.2];
+            components += errors.iter().map(|v| v * v).sum::<f64>();
+            equivalent += (mises(a) - mises(e)).powi(2);
+            count += 1;
+        }
+    }
+    assert!(count > 900_000);
+    let components = (components / f64::from(3 * count)).sqrt();
+    let equivalent = (equivalent / f64::from(count)).sqrt();
+    println!("RMS error of the components {components:.3} MPa, equivalent {equivalent:.3} MPa");
+    // The size of the load steps alone moves the components by 0.3 MPa RMS: the difference
+    // between fits of all steps and of every second one, which for a method of first order
+    // is the error left with all. The limit allows as much again for the FE model.
+    assert!(components < 0.6);
+    // The equivalent stress follows from the flow curve and hardly depends on the steps. An
+    // error of 0.2% of Y0 is what the flow curve below may have.
+    assert!(equivalent < 0.002 * TRUTH.y0);
+}
+
+/// Every `stride`-th row and column: `ln V`, F, and coordinates with the area of all points
+/// which are left out added, so that force and stress have about the right ratio.
+fn thinned(stride: usize) -> (TimeSeries, GradientSeries, Coords) {
+    let Exact { data, f, .. } = exact();
+    let thin = |a: &Array2<f64>| a.slice(s![..;stride, ..;stride]).to_owned();
+    let strain = data.strain.time_steps.iter();
+    let strain =
+        strain.map(|e| Tensor2D::from_components(thin(&e.c11), thin(&e.c22), thin(&e.c12)));
+    let gradients = f.time_steps.iter().map(|f| Gradient2D {
+        c11: thin(&f.c11),
+        c12: thin(&f.c12),
+        c21: thin(&f.c21),
+        c22: thin(&f.c22),
+    });
+    let area = or_zero(&thin(&data.coords.area)) * (stride * stride) as f64;
+    let coords = Coords::from_arrays(thin(&data.coords.x), thin(&data.coords.y), area);
+    let shape = coords.shape();
+    let strain = TimeSeries {
+        time_steps: strain.collect(),
+        shape,
+    };
+    let f = GradientSeries {
+        time_steps: gradients.collect(),
+        shape,
+    };
+    (strain, f, coords)
+}
+
+/// On every kernel. The strain increments are stored as `f32`, which rounds one of 0.006, the
+/// largest here, by up to 2.3e-10. E times that is 5e-5 MPa, and two components add up.
+fn assert_same_stress<M: Parameters>(
+    name: &str,
+    params: M,
+    packed: &PackedStrain,
+    increments: &TimeSeries,
+    (expected, expected_peeq): (TimeSeries, Array2<f64>),
+) {
+    let first = &increments.time_steps[0];
+    let points = increments.iter_points();
+    let points: Vec<_> = points.filter(|&(y, x)| !first.is_nan_at(y, x)).collect();
+    assert_eq!(points.len(), packed.len());
+    // Both regimes must be present for the comparison to mean anything.
+    let yielded = points.iter().filter(|&&at| expected_peeq[at] > 0.0).count();
+    assert!(yielded > points.len() / 2 && yielded < points.len());
+
+    let mut history = StressHistory::for_strain(packed);
+    let (mut stress, mut peeq) = (0.0_f64, 0.0_f64);
+    for backend in [Backend::Avx512, Backend::Avx2, Backend::Portable] {
+        if !backend.is_available() {
+            continue;
+        }
+        let model = FastModel::new(ELASTICITY, params).unwrap();
+        let model = model.with_backend(backend);
+        model.stress_into(packed, &mut history).unwrap();
+        for (i, (found, &(y, x))) in model.plastic_strain(packed).iter().zip(&points).enumerate() {
+            peeq = peeq.max((found - expected_peeq[(y, x)]).abs());
+            for (t, expected) in expected.time_steps.iter().enumerate() {
+                let (a, e) = (history.at(i, t), expected.at_point(y, x));
+                for error in [a.0 - e.0, a.1 - e.1, a.2 - e.2] {
+                    assert!(error.is_finite());
+                    stress = stress.max(error.abs());
+                }
+            }
+        }
+    }
+    println!("{name}: {stress:.1e} MPa, plastic strain {peeq:.1e}, {yielded} points yield");
+    assert!(stress < 1e-4 && peeq < 1e-8);
+}
+
+/// Von Mises at every point, with the kernel for linear hardening and the one for all other
+/// laws. The anisotropic criteria, whose reference is slow, at every fourth row and column.
+fn fast_stress_is_that_of_the_scalar_reference() {
+    let increments = log_strain(&exact().f).unwrap().compute_increments();
+    let packed = PackedStrain::from_increments(&increments).unwrap();
+    // The strain of the dataset does not depend on the law which it is tried with.
+    let linear = LinearHardeningParams {
+        y0: 210.0,
+        h: 1600.0,
+    };
+    let expected = VMPlasticity::with_linear_hardening(E, NU, linear.y0, linear.h)
+        .calc_stress_from_increments(&increments);
+    assert_same_stress("linear", linear, &packed, &increments, expected);
+    let expected =
+        VMPlasticity::new(E, NU, scalar_law(TRUTH)).calc_stress_from_increments(&increments);
+    assert_same_stress("Ludwik", TRUTH, &packed, &increments, expected);
+
+    const ANGLE: f64 = 30.0;
+    let (_, f, _) = thinned(4);
+    let increments = log_strain(&f).unwrap().compute_increments();
+    let packed = PackedStrain::from_increments(&increments).unwrap();
+    let packed = packed.with_material_angle(ANGLE).unwrap();
+    let yield_stresses = YieldStresses {
+        s22: 160.0,
+        s33: 210.0,
+        s12: 95.0,
+    };
+    let expected = HillPlasticity::new(E, NU, scalar_law(TRUTH), yield_stresses, ANGLE)
+        .unwrap()
+        .calc_stress_from_increments(&increments);
+    let hill = HillParams {
+        hardening: TRUTH,
+        yield_stresses,
+    };
+    assert_same_stress("Hill48", hill, &packed, &increments, expected);
+    let alphas = [1.071, 1.000, 0.774, 0.899, 0.923, 0.880, 0.975, 1.010];
+    let criterion = Yld2000::new(alphas, 6.0).unwrap();
+    let expected = Yld2000Plasticity::new(E, NU, scalar_law(TRUTH), criterion, ANGLE)
+        .unwrap()
+        .calc_stress_from_increments(&increments);
+    let yld2000 = Yld2000Params::<_, 6> {
+        hardening: TRUTH,
+        alphas,
+    };
+    assert_same_stress("Yld2000-2D", yld2000, &packed, &increments, expected);
+}
+
+/// The fast optimiser with exact derivatives against the scalar reference with its own
+/// optimiser and differences. Neither formulation gives the truth: small strain is wrong for
+/// strains this large, and every fourth row and column balances the force only roughly. So
+/// this is a minimum with residuals, which both must find.
+fn both_optimisers_find_the_same_minimum() {
+    let (strain, f, coords) = thinned(4);
+    let (area, force) = (&coords.area, &exact().data.force);
+    let height = exact().data.coords.calc_roi_height();
+    let field = VirtualGradient::uniform_tension(f.shape, f.ntime(), height);
+    let fields = std::slice::from_ref(&field);
+    let start = LudwikParams {
+        y0: 200.0,
+        k: 600.0,
+        n: 0.6,
+    };
+    let (rows, columns, steps) = (f.shape.0, f.shape.1, f.ntime());
+    for (name, large, increments, scalar_field, problem) in [
+        (
+            "small strain",
+            false,
+            strain.compute_increments(),
+            create_uniform_c22_virtual_field(rows, columns, steps, steps, height),
+            Problem::small_strain(ELASTICITY, &strain, fields, area, force),
+        ),
+        (
+            "large deformation",
+            true,
+            log_strain(&f).unwrap().compute_increments(),
+            material_virtual_field(&f, &field).unwrap(),
+            Problem::large_deformation(ELASTICITY, &f, fields, area, force),
+        ),
+    ] {
+        let mut model = VMPlasticity::new(E, NU, scalar_law(start));
+        let optimiser = LevenbergMarquardtOptimizer {
+            volume_change: large,
+            ..Default::default()
+        };
+        let strain = StrainInput::StrainIncr(increments);
+        let scalar = optimiser
+            .optimize(&mut model, &strain, &[scalar_field], &coords, force)
+            .unwrap();
+        let lm = LmOptions::default();
+        let fast = problem.unwrap().identify(start, &lm).unwrap();
+        println!(
+            "{name}: scalar {:?} {}, fast {fast:?}",
+            scalar.parameters, scalar.cost
+        );
+        assert!(scalar.converged && fast.converged);
+        assert!(fast.ssr > 100.0);
+        // Both stop when a step changes the parameters by about 1e-6.
+        let found = [fast.params.y0, fast.params.k, fast.params.n, fast.ssr];
+        let expected = scalar.parameters.iter().chain([&scalar.cost]);
+        for (a, b) in found.iter().zip(expected) {
+            assert!((a / b - 1.0).abs() < 1e-5, "{name}: {a} instead of {b}");
+        }
+    }
+}
+
+/// On exact data almost any virtual field gives the true parameters, so only this shows that
+/// the fields are right. `tests/sensitivity_fields.rs` and `tests/hill_fast.rs` do the same
+/// on a small specimen, for small strain and Hill48 too. Here some elements of the virtual
+/// mesh lie in the notches, so singular values are dropped, and hardening is a power law.
+fn sensitivity_fields_match_the_python_version() {
+    let Exact { data, f, .. } = exact();
+    let reference = Reference::parse(include_str!("fixtures/sbvf_public_large.csv"));
+    let (coords, fields) = (&data.coords, [data.uniform_gradient()]);
+    let mut problem =
+        Problem::large_deformation(ELASTICITY, f, &fields, &coords.area, &data.force).unwrap();
+    let errors = reference.compare(&mut problem, coords, ELASTICITY, TRUTH, [10, 10], &[12, 49]);
+    // The fixture has 7 digits. Nodes of nearly empty elements are the least certain.
+    assert!(errors.nodal < 1e-5 && errors.scale < 1e-6);
+    assert!(errors.work < 1e-6 && errors.edge < 1e-6);
+}
+
+// ----------------------------------------------------------------------- noisy fields
+
+/// F and areas from the displacements, point by point, against those of the dataset, which
+/// this program made. The noise of F is 5e-5, far above these limits.
+fn displacements_give_the_published_f_and_areas() {
+    let folder = folder("von_mises/noisy");
+    let measured = Displacements::from_folder(&folder).unwrap();
+    let (coords, force) = coords_and_force(&folder).unwrap();
+    let published = deformation_from_folder(&folder, &coords, &force).unwrap();
+    let options = FitOptions {
+        fit: LocalFit::linear(2.65),
+        modes: Modes::All,
+        trim: None,
+        bending: Bending::default(),
+    };
+    let (found, _) = fitted_fields(&measured, 1.5, &options).unwrap();
+    let largest = |a: &Array2<f64>, b: &Array2<f64>, error: fn(f64, f64) -> f64| {
+        assert_eq!(a.dim(), b.dim());
+        a.iter().zip(b).fold(0.0_f64, |largest, (&a, &b)| {
+            assert_eq!(a.is_nan(), b.is_nan());
+            if a.is_nan() {
+                largest
+            } else {
+                largest.max(error(a, b).abs())
+            }
+        })
+    };
+    let mut worst = 0.0_f64;
+    let steps = &found.deformation.time_steps;
+    assert_eq!(steps.len(), published.time_steps.len());
+    for (a, b) in steps.iter().zip(&published.time_steps) {
+        for (a, b) in a.components().iter().zip(b.components()) {
+            worst = worst.max(largest(a, b, |a, b| a - b));
+        }
+    }
+    let area = largest(&found.coords.area, &coords.area, |a, b| a / b - 1.0);
+    println!("F {worst:.1e}, areas {area:.1e}");
+    // Everything is rounded to 7 digits: F by 5e-7, displacements by 5e-7 mm and coordinates
+    // by 5e-6 mm. The slope of a plane fit of sigma 2.65 points of 0.182 mm is at most 1.7
+    // per mm times an error of all points: 8e-7 from the displacements, and 1.7e-6 from the
+    // coordinates at a strain of 0.2.
+    assert!(worst < 3e-6);
+    // At an edge a cell is as wide as the distance to its one neighbour, 1e-5 of 0.182 mm
+    // off, and there are two sides.
+    assert!(area < 1.1e-4);
+}
+
+// --------------------------------------------------------------------- the command line
 
 fn output(folder: &str, options: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_vfm"))
@@ -38,7 +519,6 @@ fn output(folder: &str, options: &str) -> String {
     assert!(out.status.success(), "{folder} {options}: {stderr}");
     String::from_utf8(out.stdout).unwrap()
 }
-
 /// Y0, K and n from the first start.
 fn ludwik(folder: &str, fields: &str) -> [f64; 3] {
     let text = output(folder, &format!("--fields {fields}"));
@@ -59,24 +539,22 @@ fn difference(a: [f64; 3], b: [f64; 3]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-#[test]
+/// The error is that of the load steps: with every second one left out (`--check-steps`)
+/// the curve changes by about 0.1%, and the error of stress falls in proportion to the
+/// steps, so about as much is left with all of them. The limit is twice that. Incremental
+/// fields follow the change of stress in a single step and feel its size more: their limit
+/// is that of the demonstrator for exact F, which was set before its first identification.
 fn exact_strain_gives_the_true_flow_curve() {
-    if !available(0) {
-        return;
-    }
-    // 0.06 and 0.10% when this was written, from the size of the load steps.
-    for fields in ["uniform", "total"] {
+    for (fields, limit) in [("uniform", 0.2), ("total", 0.2), ("incremental", 0.5)] {
         let found = ludwik("von_mises/exact", fields);
-        let error = difference(found, [174.0, 504.0, 0.51]);
-        assert!(error < 0.2, "{fields}: {found:?}, {error:.3}%");
+        let error = difference(found, [TRUTH.y0, TRUTH.k, TRUTH.n]);
+        println!("{fields}: {found:?}, {error:.3}%");
+        assert!(error < limit, "{fields}: {found:?}, {error:.3}%");
     }
 }
 
-#[test]
+/// Published numbers: these check the program and not the accuracy.
 fn noisy_von_mises_gives_the_published_flow_curves() {
-    if !available(1) {
-        return;
-    }
     for (fields, published) in [
         ("uniform", [173.711, 500.541, 0.51101]),
         ("total", [174.019, 502.464, 0.51198]),
@@ -115,11 +593,8 @@ fn result(text: &str) -> &str {
         .expect("table of tension")..]
 }
 
-#[test]
+/// Published numbers of three mechanical tests: these check the program and not the accuracy.
 fn three_noisy_yld2000_tests_give_the_published_material() {
-    if !available(2) {
-        return;
-    }
     let text = output("yld2000", "--yield yld2000 --fields total");
     assert!(
         text.contains("6 of 6 starting points lead to the best minimum, 6 converged"),
@@ -128,21 +603,11 @@ fn three_noisy_yld2000_tests_give_the_published_material() {
     assert_published_material(result(&text));
 }
 
-#[test]
 fn displacements_give_the_same_material_as_f() {
-    if !available(3) {
-        return;
-    }
     let text = output(
         "yld2000",
         "--yield yld2000 --fields total --from displacements \
          --start 300,1000,0.6,1,1,1,1,1,1,1",
     );
     assert_published_material(result(&text));
-}
-
-#[test]
-fn count_of_skipped_checks() {
-    let checks = CHECKS.map(|name| (name, &[DATASET][..]));
-    common::data::report_skipped(&checks);
 }

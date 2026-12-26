@@ -61,6 +61,6 @@ Standard deviations for 10 N of noise in every force, uniform field, truth (180,
 | 4 | Yld2000-2D | Ludwik | 8.17 / 9.02 | 15.03 / 15.69 |
 | 4 | Yld2000-2D | **Voce** | 7.28 / 7.97 | 13.01 / 14.14 |
 
-    VFM_TIMING_DATASET=full_data cargo test --release --test voce study_timings -- --ignored --nocapture
+    cargo test --release --test voce study_timings -- --ignored --nocapture
 
-Without the variable it uses a made-up field of about the same size.
+The table was made with the strain of `full_data` (last commit which can read it: `aa64480`, with `VFM_TIMING_DATASET=full_data`). Since #68 the test uses a made-up field of about the same size.

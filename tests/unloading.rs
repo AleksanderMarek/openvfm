@@ -400,8 +400,7 @@ fn holding_the_stress_reduces_the_bias_from_noise() {
     for kind in [None, Some(SensitivityKind::Total)] {
         let [elastic, hold, _, until] = OPTIONS.map(|option| fit(option, kind));
         println!("{kind:?}: error of H {elastic:.3}, {hold:.3} held, {until:.3} until yield");
-        // With the uniform field the gain depends on the specimen: see `tests/published` for
-        // `exact_linear`.
+        // With the uniform field the gain depends on the specimen.
         assert!(kind.is_none() || (until < 0.7 * hold && hold < 0.8 * elastic));
     }
 }

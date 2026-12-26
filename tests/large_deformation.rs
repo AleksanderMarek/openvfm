@@ -1,5 +1,4 @@
-//! Large deformation: identification from the deformation gradient. The numbers of
-//! `full_data` are checked in `tests/published`.
+//! Large deformation: identification from the deformation gradient.
 
 mod common;
 
