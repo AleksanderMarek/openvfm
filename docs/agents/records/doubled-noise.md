@@ -21,7 +21,7 @@ RMS, ranges over tests, seed sets and components of F.
 
 - F is compared with exact displacements after the same fit, single load steps, all 50.
 - **The noise is paired**: with the same seed the change of the grey levels correlates by 0.98 between the levels. Its size is 1.93 times, not 2, because of rounding. Vibration is identical.
-- **Noise on the calibration plate** changes nothing here: with the exact calibration the noise in the trial was the same in all printed digits.
+- **Noise on the calibration plate** hardly matters: with the exact calibration, the RMS errors of the trial (45 degrees, three load steps) changed by at most 0.0002 pixels. Its effect on the parameters was not tested apart.
 
 ## Errors of five seed sets
 
@@ -89,7 +89,7 @@ All 6 starts of all 15 fits converged to one material. The flow curve is the one
 
 ## Expectations and what happened
 
-- **Too pessimistic**: yield stress at 90 degrees (expected 1.3 to 2.8% low, found 0.06% on average, 0.48% in the worst set), equibiaxial stress (2 to 4% low, found 0.56, worst 1.13), points elastic after a plastic step (2 to 5%, found 0.9%), flow curve (0.5 to 1.5%, found 0.17 to 0.53). I took the difference between set 1 and exact displacements for an effect of camera noise. It was vibration.
+- **Too pessimistic**: yield stress at 90 degrees (expected 1.3 to 2.8% low, found 0.06% on average, 0.47% in the worst set), equibiaxial stress (2 to 4% low, found 0.56, worst 1.13), points elastic after a plastic step (2 to 5%, found 0.9%), flow curve (0.5 to 1.5%, found 0.17 to 0.53). I took the difference between set 1 and exact displacements for an effect of camera noise. It was vibration.
 - **About right**: noise of F (86 to 94 and 116 to 168), r at 0 degrees (1.83 to 1.88), scatter up to 1.5 times (1.2 to 1.6), all starts converge, sigma 4.
 - **Wrong**: `hold` removes no bias worth naming. The residual reaches 0.81%, but it does so with the published noise too.
 - **Without vibration**, as expected: equibiaxial stress within 0.3% of the fit without noise, scatter less than half, except for r at 0 degrees.
