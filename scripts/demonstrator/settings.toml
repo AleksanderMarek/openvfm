@@ -1,6 +1,10 @@
-# The virtual experiment of docs/demonstrator.md. Everything a run depends on is here.
-# To try other values without changing this file: run.py --set truth.n=0.3 --output <folder>
+# The virtual test of docs/demonstrator.md. The settings of the images, the camera noise and
+# the DIC are not here: they are those of the public dataset, from its settings.toml.
+# To try other values without changing this file: run.py --set noise.a=2 or --set truth.n=0.3
 
+# The FE model of the dataset, von_mises. By default it is read from there and compared with
+# these values. A change of [truth], [elastic], [specimen] or [fe] needs a new FE model, which
+# run.py makes with CalculiX.
 [truth]                 # what the identification must find; FE uses it, the fit does not
 y0 = 174.0              # MPa
 k = 504.0               # MPa
@@ -10,109 +14,103 @@ n = 0.51
 youngs_modulus = 200000.0   # MPa
 poisson_ratio = 0.3
 
-# Two unequal notches at different heights. Chosen on 2026-12-23 from FE strain on coarse
-# meshes, before any identification, out of six shapes: see "Why this shape" in the document.
 [specimen]
-width = 24.0            # mm
-height = 36.0           # mm, between the grips
+width = 45.0            # mm
+height = 75.0           # mm, between the grips
 thickness = 1.5         # mm
-cuts = ["-12,2.5,5.5,7", "12,-2.5,4.5,6"]   # ellipses x,y,rx,ry in mm
-roi = 18.0              # height of the region which is measured, mm
-pull = 0.8              # last displacement of the moving grip, mm
+cuts = ["-22.5,0,11,11", "22.5,0,11,11"]    # ellipses x,y,rx,ry in mm
+pull = 2.7              # last displacement of the moving grip, mm
 
 [fe]
-steps = 28
+steps = 50
 ramp = 1.5              # pull (step / steps)^ramp, so finer steps near yield
-substeps = 4
-size = 0.85             # of elements, mm
-size_at_cuts = 0.45
-coarse_size = 1.2       # of the second mesh
-coarse_size_at_cuts = 0.6
+substeps = 4            # increments of CalculiX in a load step
+size = 1.0              # of elements, mm
+size_at_cuts = 0.3
 
-[images]
-margin = 60             # pixels around the region at the start; the sheet moves by up to 39
-shift = 0.1             # along z at the last step, mm
-tilt = [0.2, 0.3]       # about x and y at the last step, degrees
-poses = 24              # of the calibration plate
-seed = 1                # of speckles and poses
-
-[noise]                 # variance = a + b x grey level: Manta camera of the user
-a = 0.504
-b = 0.0155
-seeds = [1, 2, 3]
+[measure]
+seeds = [1, 2, 3, 4, 5] # of the camera noise; 1 is the published one
 unloaded = 10           # image pairs taken before loading
+outside = 8             # rows at each loaded end which DIC measures, but which are not
+                        # identified from: the trim in the dataset
 
 [run]
-threads = 6
+threads = 16            # to draw images and to fit
+at_once = 6             # DIC runs at the same time, on one thread each: about 28 threads at
+                        # most, and one thread because its results then repeat exactly
 
-# Written and committed before the first identification of this specimen. A flow curve
-# error is the largest relative difference from the true curve between an equivalent
-# plastic strain of 0.001 and the strain which 99% of the points stay below at the end.
+# --- Limits and expectations ---------------------------------------------------------------
+# Written and committed on 2026-12-26, before the first fit of this run. They are never
+# changed afterwards: what is missed is reported as missed.
 #
-# The only limit on a flow curve is for exact F from FE, uniform and total fields, a smoke
-# test of the solver. Flow curves from exact displacements, clean and noisy DIC, and the
-# spread between noise seeds are reported as numbers, without pass or fail: the user's
-# decision of 2026-12-24, made with the results known. The data are noisy, and limits on
-# recovered parameters make sense only on F directly from FE. The limits which were here
-# (1, 1.5, 2 and 0.5%) are in git.
-[tolerances]
-fe_strip = 0.05         # %, force on a plain strip against a hand calculation
-fe_meshes = 0.2         # %, largest difference in force of the two meshes, all steps
+# Known at that time, because they are published in the README of the dataset: RMS errors of
+# the flow curve of 0.03 and 0.02% (exact F, uniform virtual field and SBVFs) and of 0.50 and
+# 0.34% (noise seed 1); errors of the displacements of about 0.011 pixels; errors of F of about
+# 50e-6 inside and 70 to 100e-6 near notches and side edges. For Yld2000-2D on the same
+# specimen, the strain fit was known to matter more than the noise. The runs of 2026-12-23 and
+# 24 on another specimen were known as well. Everything else is a prediction.
+#
+# The error of a flow curve is the RMS of its relative difference from the true one, at evenly
+# spaced equivalent plastic strains from 0.001 to the strain which 99% of the points stay below
+# at the end, rounded down to two digits (0.18 here). This is the definition of the dataset.
+
+# Limits exist only for exact data from the FE model: the decision of the author. Noisy data
+# have none; their results are given with their scatter.
+[limits]
+curve_exact = 0.1       # %, flow curve from exact F, uniform virtual field and SBVFs
+curve_strip = 0.001     # %, flow curve from a plain strip calculated by hand
+stress = 0.05           # MPa, stress update against an independent one, exact F
 fe_sections = 0.5       # %, force through sections, from FE stress, against the reaction
-dic_clean_uv = 0.003    # pixels RMS at interior points, all steps
-dic_clean_w = 0.012
-dic_noise_uv = 0.009
-dic_noise_w = 0.045
-strain = 5e-4           # RMS of strain 22, measured minus FE, last step, all points
-curve_exact = 0.5       # %, flow curve from exact deformation gradients
-residual = 0.5          # %, RMS residual of the uniform field with noise / largest force
-stress = 0.05           # MPa, stress update against an independent one, all points and steps
+fe_fields = 1e-6        # F from the FE model file against F in the dataset, last step
 
-repeat = 0.1            # %, flow curves of a second run from an empty folder
+# Not limits: what we expect of measured data, as [lowest, highest].
+[expected]
+dic_clean_uv = [0.002, 0.010]   # pixels RMS inside, all steps, without even motion and stretch
+dic_noise_uv = [0.009, 0.013]
+dic_noise_w = [0.04, 0.09]
+strain = [300, 1500]            # 1e-6 RMS of strain 22, noise seed 1 minus FE, last step
+strain_noise_share = [0.9, 1.1] # that, divided by the same from exact displacements
+strain_edge_ratio = [3, 100]    # RMS at the outline / RMS farther from it than the fit reaches
+curve_displacements_uniform = [0.2, 0.8]    # %, from exact displacements
+curve_displacements_total = [0.1, 0.6]
+curve_clean_change = [0, 0.1]   # points of %, DIC without noise against exact displacements
+curve_spread = [0, 0.4]         # %, RMS between the flow curves of any two noise seeds
+narrow_ratio = [0, 0.5]         # error with a strain fit of sigma 1 / with the default one,
+                                # exact displacements
+narrow_noise_y0 = [5, 50]       # MPa above the true Y0: sigma 1 with noise, uniform field
 
-# What wrong input must do, predicted by hand before the runs. They use the first noise
-# seed and total fields, and compare with the fit of the unspoilt data.
-[predictions]
+# What wrong input must do. Noise seed 1 and SBVFs, compared with the fit of the right input.
+[wrong]
 force_factor = 1.05
-force_shift = 5.0       # %: all stress scales with the force, so does the flow curve
-force_margin = 0.5
-# Small strain takes the undeformed section, so stress is low by exp(-p): the change of the
-# flow curve at the largest plastic strain p of the range is exp(-p) - 1.
-small_strain_margin = 1.5   # points of %
-# The best straight line misses the true curve up to p = 0.08 by 2.4% RMS. In the force this
-# partly averages out: 0.4% was seen on another specimen. SSR in N^2, uniform field.
-linear_residual = [0.2, 1.5]    # %, RMS residual / largest force
-linear_ratio = 5.0      # RMS residual, at least so many times that of Ludwik hardening
+force_shift = [4.5, 5.5]        # %: stress scales with the force; from p = 0.02 upwards
+force_shift_start = [5, 8]      # %, largest change below that: E is held, so more near yield
+force_and_e_shift = [4.99, 5.01]    # %: with E wrong by the same factor all stress scales
+# Small strain takes the undeformed section, so stress is low by exp(-p). One uniform strain
+# would give exp(-0.18) - 1 = -16.5% at the end. Few points reach that, so expect less.
+small_strain_end = [-16.5, -10] # %, change of the flow curve at the largest plastic strain
+small_strain_residual = [0, 2]  # RMS residual of the uniform field / that of the right fit
+# The best straight line misses the true curve up to p = 0.18 by 2.4% RMS of its last value.
+# In the force this partly averages out.
+linear_residual = [0.5, 2.0]    # %, RMS residual of the uniform field / largest force
+linear_ratio = [2, 1000]        # that residual / the one with Ludwik hardening
 
-# `run.py --realistic`: the same test with images like real ones, output in
-# data/demonstrator_realistic. The look of the specimen is REALISTIC in scripts/dic/look.py,
-# matched to static images of 2018. The tolerances above stay as they are, so more of them
-# are missed.
-[realistic.images]
-look = "realistic"
-[realistic.noise]       # measured from the same images, less the 1/12 from rounding
-a = 0.41
-b = 0.0385
-vibration = 0.02        # pixels, random motion of every image along each axis
-
-# A smaller run of the same chain, for `run.py --quick`.
-[quick.specimen]
-roi = 14.0
-[quick.fe]
-steps = 12
-size = 1.6
-size_at_cuts = 0.8
-coarse_size = 2.2
-coarse_size_at_cuts = 1.1
+# A smaller run of the same chain, for `run.py --quick`: every fifth load step, pixels twice
+# as large, one noise seed. Only gross errors must show, and the expectations are not for it.
+[quick]
+every = 5
 [quick.images]
+scale = 0.04            # mm per pixel
+target = 2.0            # size of the calibration plate, for this scale
+margin = 80
 poses = 12
-[quick.noise]
+[quick.dic]
+max_displacement = 80
+[quick.fe]              # only for a new FE model
+size = 2.0
+size_at_cuts = 0.8
+[quick.measure]
 seeds = [1]
 unloaded = 2
-# Coarser mesh and steps, fewer images: only gross errors must show.
-[quick.tolerances]
-fe_strip = 0.2
-fe_meshes = 1.0
+[quick.limits]
+curve_exact = 1.0
 fe_sections = 2.0
-curve_exact = 1.5
-strain = 1e-3
