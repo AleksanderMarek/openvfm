@@ -68,12 +68,19 @@ def level(e: np.ndarray) -> np.ndarray:
     return np.nanmedian(e[:, 1], axis=(1, 2))
 
 
+def cosine(a: np.ndarray, b: np.ndarray) -> float:
+    ok = np.isfinite(a) & np.isfinite(b)
+    a, b = a[ok], b[ok]
+    return float(a @ b / np.sqrt((a @ a) * (b @ b)))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--real", type=Path, default=Path("data/dc04_dic"))
     parser.add_argument("--simulated", type=Path, nargs="+", default=[Path("data/yld2000_dn"), Path("data/hill_dn")])
     parser.add_argument("--output", type=Path, default=Path("data/dc04_dic/lean.json"))
     args = parser.parse_args()
+    np.seterr(divide="ignore", invalid="ignore")  # outside the specimen
     simulated, found = {}, {}
     for folder in args.simulated:
         for pull in (30, 45, 60):
@@ -107,6 +114,15 @@ def main() -> None:
         strong = all(np.median(np.abs(r["cosine"])) >= 0.5 for r in rows.values())
         found[test] = {"sign": int(np.sign(np.median(every))), "clear": bool(one_sign and strong), **rows}
         print(f"  -> {test}: {'clear' if found[test]['clear'] else 'unclear'}, sign {found[test]['sign']:+d}")
+    print("\nCosine of P, mean of the last six steps, between repeats of an angle. No material enters:")
+    parts = {}
+    for test in found:
+        count = len(list((args.real / test / "Ux").glob("*.csv")))
+        parts[test] = np.nanmean(leaning(strain(args.real / test, list(range(count - 6, count)))), 0)
+        found[test]["part"] = np.round(np.nan_to_num(parts[test]) * 1e6).astype(int).tolist()
+    for a in parts:
+        for b in (b for b in parts if b > a and b[:5] == a[:5]):
+            print(f"{a}, {b}: {cosine(parts[a], parts[b]):+.2f}")
     args.output.write_text(json.dumps(found, indent=1) + "\n")
 
 

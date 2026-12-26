@@ -59,18 +59,19 @@ const LAW: LudwikParams = LudwikParams {
 };
 
 /// The measured tests, and on which side the rolling direction leans (`studies/dc04/lean.py`):
-/// the material angle is this times 90 less the pull.
+/// the material angle is this times 90 less the pull. The three tests of 25 June 2018 are
+/// mirrored. DN-45-1 is not known.
 const TESTS: [(&str, f64); 10] = [
     ("DN-30-1", 1.0),
     ("DN-30-2", 1.0),
-    ("DN-30-3", 1.0),
+    ("DN-30-3", -1.0),
     ("DN-45-1", 1.0),
     ("DN-45-2", 1.0),
     ("DN-45-3", 1.0),
-    ("DN-45-4", 1.0),
+    ("DN-45-4", -1.0),
     ("DN-60-1", 1.0),
     ("DN-60-2", 1.0),
-    ("DN-60-3", 1.0),
+    ("DN-60-3", -1.0),
 ];
 
 /// Named groups of measured tests.
