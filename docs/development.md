@@ -70,14 +70,9 @@ cargo +1.89 check --all-targets                      # the oldest Rust which is 
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
 uvx ruff@0.17.8 check
+python3 scripts/docs/check_links.py                  # links between the documents
 python3 -m unittest discover -s .github/scripts      # the script of the table
 VFM_REQUIRE_DATA=1 cargo test --release --test public    # needs the public dataset
-```
-
-If you change documentation, check the links as well. This is not a part of CI:
-
-```sh
-python3 scripts/docs/check_links.py
 ```
 
 CI uses Rust 1.100.1. One job downloads the public dataset, runs its checks and makes the table of the [measured values](#measured-values). It keeps the dataset in the cache of GitHub, so that each version is downloaded only rarely. The other jobs have no data, so their `cargo test` reports these checks as skipped, with a count.

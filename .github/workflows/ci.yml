@@ -310,3 +310,14 @@ jobs:
           version: 0.14.0
           enable-cache: false
       - run: uvx ruff@0.17.8 check
+
+  links:
+    name: links in the documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Files and headings which Markdown files link to; no web addresses.
+      - run: python3 scripts/docs/check_links.py
