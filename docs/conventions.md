@@ -199,7 +199,7 @@ E and nu are never among the identified parameters. The order:
 - **Hill48 yield stresses**: s22 is tension along the transverse direction, s33 through the thickness (equal to equibiaxial tension), s12 shear in the rolling-transverse axes. Von Mises: s22 = s33 = Y0, s12 = Y0 / sqrt(3).
 - **s11, tension along the rolling direction, is `Y(0)`**, because the flow curve is that of the rolling direction. MATLAB's separate s11 with Swift hardening adds a parameter but no freedom; `HillPlasticity::from_matlab_swift` converts. MATLAB also lists s11 first and the hardening parameters last.
 - **Plastic strain p is equivalent plastic strain**, defined by equal plastic work, `s : dep = Y dp`. In an anisotropic material it equals the axial plastic strain in tension along the rolling direction, not along others.
-- For `Yld2000Params` the scale of the `alphas` belongs to the hardening law, see `AGENTS.md`.
+- For `Yld2000Params` the scale of the `alphas` belongs to the hardening law, see [Formulation decisions](agents/formulation.md).
 
 **Example.** The Hill48 material above with H = 1500, pulled along the transverse direction to p = 0.01: Y = 195, stress = 195 x 160 / 180 = 173.33 MPa, axial plastic strain = 0.01 x 180 / 160 = 0.01125.
 
@@ -213,7 +213,7 @@ What the solver takes for granted. No test can show that a specimen meets these;
 |---|---|---|
 | Plane stress, everything constant through the thickness | all material models, work | bending without `Uz/` (with it, see [Bending](#bending)), thick sheets, tight notches |
 | Isotropic linear elasticity between Hencky strain and Cauchy stress | all, also with Hill48 and Yld2000-2D | |
-| E and nu known, identified separately from elastic images or unloading | input | an error in E moves Y0 and H (`AGENTS.md`) |
+| E and nu known, identified separately from elastic images or unloading | input | an error in E moves Y0 and H ([Young's modulus](lessons/youngs-modulus.md)) |
 | Associated flow, isotropic hardening | all | reversed loading (Bauschinger effect) |
 | No effect of rate or temperature | all | time does not enter at all |
 | Unloaded, unstrained state before step 0, no residual stress | first increment | preload in the reference image |

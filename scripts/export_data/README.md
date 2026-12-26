@@ -1,6 +1,6 @@
 # Export of MATLAB files
 
-Both scripts write the CSV layout read by the Rust code (`AGENTS.md`, Data). The files they read are local only.
+Both scripts write the CSV layout read by the Rust code (described in [`INPUT.md`](../../.claude/skills/datasets/INPUT.md)). The files they read are local only.
 
 | Script | Reads | Writes |
 |---|---|---|
