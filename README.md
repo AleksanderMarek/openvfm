@@ -6,7 +6,7 @@ The project has two aims. The first is a fast and accurate solver for the VFM. T
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/readme-dark.webp">
-  <img alt="A cross-shaped sheet specimen with four holes floats at the top, coloured by its strain. Threads fall from its points to dots on a smooth, rounded solid below, the fitted yield surface. A larger transparent bubble around it is the first guess. The text says: 10 parameters in under a second." src="docs/figures/readme-light.webp" width="100%">
+  <img alt="A cross-shaped sheet specimen with four holes floats at the top, coloured by its strain. Two arrows show that it is pulled along one axis. Threads fall from its points to dots on a smooth, rounded solid below, the fitted yield surface. A larger transparent bubble around it is the first guess. The text says: 10 parameters in under a second." src="docs/figures/readme-light.webp" width="100%">
 </picture>
 
 *From the strain field of a simulated test without noise (top), the program finds the yield surface of the material (bottom), where each dot is the stress at one point of the specimen and the bubble is the first guess. This fit of 10 parameters took about 0.6 s.*

@@ -11,6 +11,7 @@ Everything drawn is output of the solver for that test, and only the light is ma
 
 - The map is the equivalent von Mises strain at the last load step, from the exact
   deformation gradient of the FE model.
+- The two arrows show the pull, which is along one axis only: the sheet is no biaxial test.
 - The solid is the yield surface of Yld2000-2D, fitted with Ludwik hardening and
   sensitivity-based virtual fields to all load steps: 10 parameters. The axes are s11, s22 and
   sqrt(3) s12 in material axes, over the flow stress of the fit. The lines on it are those of
@@ -60,6 +61,7 @@ def draw(test: Test, theme: Theme):
     scene.solid(solid, 6)
     scene.threads(solid, 300, 1.8, 0.8, 0.55)
     scene.sheet()
+    scene.pull()
     scene.words(1190, 170, 27)
     return scene.limits()
 

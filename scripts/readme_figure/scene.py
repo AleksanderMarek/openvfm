@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import to_rgb, to_rgba
+from matplotlib.patches import Polygon
 from matplotlib.path import Path as Curve
 from scipy import ndimage
 from solve import STRAIN, Test, normals, value
@@ -308,6 +309,24 @@ class Scene:
             c = np.tile(to_rgba(theme.ink), (len(q) - 1, 1))
             c[:, 3] = 0.75 * fade(p[:-1, 1])
             self.lines(np.stack([q[:-1], q[1:]], 1), c, 1.1)
+
+    def pull(self, begin=18.5, length=7.5, width=1.5, head=(2.8, 4.4)):
+        """An arrow beyond each loaded end, flat in the plane of the sheet: the test is pulled
+        along y. Lengths in mm; `begin` is the distance from the middle of the sheet."""
+        long, wide = head
+        neck, tip = begin + length - long, begin + length
+        half = [(width / 2, begin), (width / 2, neck), (wide / 2, neck), (0, tip)]
+        arrow = np.array(half + [(-x, y) for x, y in half[-2::-1]])
+        for side in (1, -1):
+            self.ax.add_patch(
+                Polygon(
+                    self.camera.flat(self.on_sheet(arrow * [1, side])),
+                    facecolor=self.theme.ink,
+                    alpha=0.75,
+                    linewidth=0,
+                    zorder=self.next(),
+                )
+            )
 
     # The solid
 
