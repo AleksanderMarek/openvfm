@@ -21,7 +21,8 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 - `regions.py`: where a specimen deforms, how far its region moves, and what the camera sees at the start and the end.
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
 - `hill_dn.sh`, `section_force.py`, `integration_points.py`, `umat.py`: see [Hill48](#hill48) and [Yld2000-2D](#yld2000-2d).
-- `test_fe.py`, `test_outline.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
+- `shells.py`: from Python only. A sheet of real thickness which bends, held by a measured motion on two cuts: ux, uy, uz and the slopes of uz at every node and load step. The other edges are free and the force is a result. It uses one layer of solids, because the shells of CalculiX stood still with a measured motion. `studies/dc04/forward.py` is an example.
+- `test_fe.py`, `test_outline.py`, `test_shells.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
 
 ## Other outlines
 
