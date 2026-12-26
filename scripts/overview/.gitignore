@@ -1,0 +1,4 @@
+node_modules/
+.venv/
+video/public/
+video/out/

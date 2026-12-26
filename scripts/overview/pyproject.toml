@@ -1,0 +1,7 @@
+[project]
+name = "vfm-overview"
+version = "0.1.0"
+description = "Figures, slides and the video which close a study"
+requires-python = ">=3.12,<3.14"
+license = "MIT"
+dependencies = ["matplotlib", "numpy", "pyvista", "scipy"]

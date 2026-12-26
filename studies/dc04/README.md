@@ -1,13 +1,16 @@
-# Does Hill48 describe the real tests of DC04 steel?
+# Do Hill48 and Yld2000-2D describe the real tests of DC04 steel?
 
 DC04 is a steel for sheet metal forming. This page tells what we learned from ten real tests of this steel, which the author measured for the paper of 2020. The [log](log.md) has all numbers and commands. It is written for agents.
 
 ## In short
 
-- **Our solver reproduces the paper.** For the tests at 45 degrees, our flow curves agree with the published ones within 3%.
-- **One set of Hill48 parameters does not describe everything.** It can match the forces of the tests. It cannot match the measured change of width and thickness at the same time.
-- **Tests at different angles give different parameters**, although the steel is the same.
-- **The most likely reason is the Hill48 model itself.** This is not proven.
+- **Yld2000-2D comes closer to the steel than Hill48.** Fitted to the same notched tests, it finds the peak of the stress near 45 degrees and the high r-value at 0 degrees. Hill48 misses both. Its r-value is almost the same in all directions.
+- **The r-value of Yld2000-2D is still wrong at 45 and 90 degrees.** It is too high there. In the tensile tests, r is much smaller at 45 degrees than at 0 degrees, and the fit hardly shows this.
+- **The high r-value is already in the measured strain.** It is visible beside the notches without any model. We do not know why the notched tests differ from the tensile tests.
+- **Yld2000-2D needs all three angles.** From two angles, it predicts the third one worse than Hill48.
+- **Both models give a stress in the bulge test which is too low.**
+
+The first part of this page is about Yld2000-2D and Hill48 together. The [second part](#earlier-work-hill48-alone) is about our earlier work with Hill48 alone.
 
 ## The question
 
@@ -18,17 +21,55 @@ The properties of a rolled sheet depend on the direction in which it is pulled. 
 
 The usual way to find these parameters needs several simple tensile tests. The virtual fields method (VFM) uses specimens with notches instead. Such a specimen contains many different stress states, so fewer tests should be enough. This is useful only if the parameters are also valid for tests which were not used to find them.
 
-We therefore asked: does Hill48 describe these tests, and does it predict tests which it has not seen?
+We therefore asked: does a model describe these tests, and does it predict tests which it has not seen? We asked this for two models. Hill48 has three parameters for the anisotropy, and they fix the r-values and the yield stresses together. Yld2000-2D has eight, so it can describe the two separately.
 
-## What we did
+## What we did with both models
 
-The specimens have two deep notches. They were cut at 30, 45 and 60 degrees to the rolling direction of the sheet. Their names are DN-30, DN-45 and DN-60, and a last number counts the repeats. In the code, the material angle is measured from the axis across the specimen. DN-30 therefore has the material angle 60 there, and DN-60 has 30. Three of the ten specimens bent during the test. The paper left them out, and so do our combined fits.
+**The tests.** The specimens have two deep notches. They were pulled at 30, 45 and 60 degrees to the rolling direction of the sheet. Their names are DN-30, DN-45 and DN-60, and a last number counts the repeats. Three of the ten specimens bent during the test. We fitted only the other seven.
 
-Before the first new fit, we wrote down the settings and the measures of the error. We then identified the parameters with sensitivity-based virtual fields (SBVFs). These virtual fields give most weight to the points whose stress reacts to a parameter. Each identification started from eight different sets of parameters, because a reliable result should not depend on the start.
+**The strain.** We calculated the displacements again from the raw photographs, with stereo DIC. Nobody could say how the older displacement files had been processed. The calibration of the cameras is poor for three of the seven tests. We state this and did not change it.
 
-Finally, we used the parameters to predict other tests: notched specimens at another angle, simple tensile tests, and a bulge test. In a bulge test, pressure stretches the sheet in all directions at once.
+**The rolling direction.** Nobody knew to which side it leans in the photographs. This matters, because a wrong side changes the material angle. We found the side from the strain field before the first fit. In three tests of one day, the direction leans to the other side. In DN-45-1 we could not see it. This does little harm: with the other side for this test, the r-values change by about 0.02.
 
-## What we found
+**The fits.** We identified both models with sensitivity-based virtual fields (SBVFs). These virtual fields give most weight to the points whose stress reacts to a parameter. Each identification started from eight different sets of parameters.
+
+**The control.** We did the same with simulated tests of a steel which follows Yld2000-2D exactly. There we know the true answer.
+
+## What we found with both models
+
+The table compares the fits to all seven tests with separate tensile tests, which no fit has used. The stress is given at a plastic strain of 5%.
+
+| | r at 0, 45, 90 degrees | Stress at 0, 45, 90 degrees, MPa |
+|---|---|---|
+| Tensile tests | 1.89, 1.38, 2.08 | 290, 306, 297 |
+| Yld2000-2D | 2.00, 1.93, 2.53 | 281, 302, 292 |
+| Hill48 | 1.22, 1.25, 1.32 | 297, 302, 303 |
+
+**Yld2000-2D gives the correct shape of the stress curve.** The stress is highest near 45 degrees, as in the tensile tests. The r-value agrees at 0 degrees and is highest at 90 degrees, also as in the tensile tests. With Hill48, both curves are nearly flat. When we split the tests into two sets without a common test, the r-values of Yld2000-2D differ by up to 0.24. This is less than its distance from Hill48.
+
+**The r-value at 45 degrees is much too high.** It is 1.93 instead of 1.38. The paper of 2020 had a similar value, 1.86, from its own analysis of the notched tests.
+
+**The method does not cause this.** On the simulated steel, Yld2000-2D gives the true r-values within 0.11 and the true stress within 0.5%. Hill48 fails there in the same way as in the real tests, with an r-value near 1.2.
+
+**The strain itself shows the high r-value.** At the edge of a notch the sheet is pulled almost in one direction only. The change of width and thickness at this place therefore shows the r-value directly, and no material model is needed. We used simulated tests with known r-values to read it. The seven tests give 1.76 on average, from 1.55 to 1.90. The model of the tensile and bulge tests has 1.35 to 1.51 at the same three angles. The displacements of another DIC program give nearly the same values, and the difference does not depend on the size of the strain.
+
+**Two angles are not enough for Yld2000-2D.** We fitted the tests of two angles and predicted the force at the third. The error is 4 to 8% with Yld2000-2D and 2 to 5% with Hill48. The simulated tests show that more parameters are the reason: there, too, Yld2000-2D finds the material from three angles and not from two.
+
+**The bulge test is not predicted.** The stress is 9% too low with Yld2000-2D and 5% too low with Hill48. In the other direction the prediction works: Yld2000-2D with the parameters of the tensile and bulge tests gives the forces of the notched tests within 2 to 4%. Hill48 from the tensile tests is 9 to 14% away.
+
+## What went wrong at first
+
+An SBVF depends on the parameters which we look for, so the program calculates it again during the fit. With Yld2000-2D and the real tests, no fit ended. Each new calculation moved the solution further than the last one, and the fits went back and forth around one point. We then moved only half of the way at each update. With this change nearly all fits end at the same solution. It does not change the answer: where the usual fits end, both ways give the same parameters.
+
+## Earlier work: Hill48 alone
+
+This part uses the older displacement files of the tests, not our own DIC. In the code, the material angle is measured from the axis across the specimen. DN-30 therefore has the material angle 60 there, and DN-60 has 30.
+
+Before the first new fit, we wrote down the settings and the measures of the error. We then identified the parameters with SBVFs from eight starting points.
+
+We used the parameters to predict other tests: notched specimens at another angle, simple tensile tests, and a bulge test. In a bulge test, pressure stretches the sheet in all directions at once.
+
+### What we found with Hill48
 
 **The forces are predicted well.** Parameters from two angles predict the force at the third angle within 2 to 5%. The value of 5% comes from the pair of 45 and 60 degrees, whose fit did not converge, so it is not a firm result. Parameters from the simple tensile tests are only within 7 to 15%. However, a good force proves little. One set of parameters predicted the forces within about 3%, although its r-values were negative, which is impossible for a metal.
 
@@ -47,7 +88,7 @@ Finally, we used the parameters to predict other tests: notched specimens at ano
 
 **The tests at 60 degrees are difficult.** With SBVFs, the fit often ends at negative r-values. A reasonable solution exists as well, but its remaining error is larger, so the program does not choose it.
 
-## The search for the cause
+### The search for the cause
 
 We looked for the reason why the angles disagree and why the tests at 60 degrees fail.
 
@@ -63,15 +104,17 @@ One explanation is left which fits most observations: DC04 does not follow Hill4
 
 ## What is not proven
 
-- **We did not show that the model is the cause.** In [simulated tests](../anisotropy_fe/README.md#how-much-of-the-real-disagreement-does-this-explain), a wrong model causes the same pattern of differences between the angles, but only about 40 to 80% of their size. The rest is not explained.
-- **The failures at 60 degrees are not explained.** They did not occur in our simulated tests at 60 degrees.
-- **We do not know the true parameters.** We can compare tests with each other, but we cannot say which result is right.
-- **The evidence is small.** There are two or three good tests for each angle. For DN-30-2 and DN-60-2 the calibration of the two cameras is poor. We used it as it was measured and did not adjust it.
+- **We do not know which r-value is right.** The tensile tests and the notched tests disagree, and we did not find the cause. The paper says that all specimens were cut from one sheet.
+- **We did not show that Yld2000-2D is the correct model.** It is closer than Hill48, but it does not predict the bulge test.
+- **Hill48 is not good enough for this steel, but we cannot give the exact share of the model in the errors.** In [simulated tests](../anisotropy_fe/README.md#how-much-of-the-real-disagreement-does-this-explain), a wrong model causes differences of the same kind as in the real tests.
+- **The evidence is small.** There are two or three good tests for each angle. Three of the seven have a poor calibration of the cameras.
+- **The lean of the rolling direction in DN-45-1 is not known.**
 - **The loading speed increased in steps** during the tests, which caused small jumps of the force. The author knows and accepts this limit.
 
 ## What is still open
 
+- **Why is the r-value higher in the notched tests?** Did the tensile and the notched specimens differ in anything, for example in the place in the sheet, the paint or the date?
+- **Should the program move only half of the way by default?** It helped here, but it needs more time. This is a decision of the author.
 - **How much bending should be removed?** The bending is calculated from a polynomial. Orders 2 and 3 give the same parameters, but order 4 changes the stress by up to 3% with SBVFs. Order 3 is the default, and we do not know which order is right.
 - **What happens at the loaded ends?** If we leave out rows there, one test changes by more than repeated tests differ. In simulated tests this hardly matters. We did not look for the reason.
-- **Would a better model work?** The Yld2000-2D model has more parameters. We tried it on one real test at 45 degrees, and the fit did not converge.
 - **Which tests determine which parameters?** The author wants to start this general question in a different way ([issue 26](https://github.com/AleksanderMarek/openvfm/issues/26)).

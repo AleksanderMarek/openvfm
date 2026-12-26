@@ -1,0 +1,10 @@
+[["We do not know which r-value is right.",
+  "The notched tests show a higher r than the tensile tests, at every strain level and with two DIC programs.\nThe paper says that all specimens were cut from one sheet. We did not find the cause."],
+ ["The bulge test speaks against the fits.",
+  "Both models give a stress which is too low there. Yld2000-2D is further away than Hill48."],
+ ["We do not know the lean of the rolling direction in DN-45-1.",
+  "Turning DN-45-1 or DN-45-3 the other way changes the stress by less than 0.3% and r by about 0.02."],
+ ["The data are few.",
+  "There are two or three sound tests at each angle. Three of the seven have a poor calibration, which we did not change.\nWithout these three tests, r changes by up to 0.2."],
+ ["A question to the author:",
+  "Did the tensile and the notched specimens differ in anything: place in the sheet, paint, surface, date?"]]
