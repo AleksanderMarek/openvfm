@@ -52,7 +52,7 @@ uv run --project scripts/dic scripts/dic/fe_model.py <working folder> <file>.npz
 
 `images.py` and `stereo_images.py` also take this file, with `--calculix <file>.npz`.
 
-**The images repeat exactly, and the fields almost.** Without noise, the images from the FE model file are the same, grey level for grey level, as those from the CalculiX working folder. The DIC of pyvale on several threads does not give the same last digits on every run. On the demonstrator, a repeated run differed from the first fields by less than 0.00001 mm RMS. The noise moves Ux and Uy by about 0.0004 mm RMS. With `threads = 1` in `[dic]`, two runs gave identical values, and the correlation took about twice as long.
+**The images repeat exactly, and the fields almost.** Without noise, the images from the FE model file are the same, grey level for grey level, as those from the CalculiX working folder. The DIC of pyvale on several threads does not give the same last digits on every run. On the first demonstrator, a sheet 24 mm wide, a repeated run differed from the first fields by less than 0.00001 mm RMS. The noise moves Ux and Uy by about 0.0004 mm RMS. With `threads = 1` in `[dic]`, two runs gave identical values, and the correlation took about twice as long.
 
 `stereo_correlate.py --save-images <folder>` stores the noisy images of any run of its own in the same way.
 

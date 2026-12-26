@@ -14,5 +14,3 @@ ignore = [
 # The independent reference versions: imports follow a change of sys.path, and their
 # lambdas are used within the loop iteration which defines them.
 "tests/*_reference.py" = ["B023", "E402"]
-# Temporary: issue 36 owns scripts/demonstrator.
-"scripts/demonstrator/checks.py" = ["B023"]

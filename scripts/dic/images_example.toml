@@ -1,7 +1,8 @@
-# Settings of make_images.py. These values give the realistic images of the demonstrator
-# (docs/demonstrator.md) and, to the last few digits, the DIC fields of its first noise
-# seed. Make the FE model
-# file first, from a CalculiX working folder:
+# Settings of make_images.py. These values give the realistic images of the first demonstrator,
+# a sheet 24 mm wide (docs/agents/records/demonstrator.md), and, to the last few digits, the
+# DIC fields of its first noise seed. That FE model is made by `run.py --realistic` of commit
+# aa64480. The settings of the public dataset are in scripts/dataset/settings.toml. Make the FE
+# model file first, from a CalculiX working folder:
 #
 #     uv run --project scripts/dic scripts/dic/fe_model.py \
 #         data/demonstrator_realistic/fe/work data/fe_models/demonstrator.npz

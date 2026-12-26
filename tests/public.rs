@@ -15,15 +15,25 @@ mod common;
 use std::process::Command;
 
 const DATASET: &str = "vfm_dataset_1.0";
-const CHECKS: [&str; 4] = [
-    "exact_strain_gives_the_true_flow_curve",
-    "noisy_von_mises_gives_the_published_flow_curves",
-    "three_noisy_yld2000_tests_give_the_published_material",
-    "displacements_give_the_same_material_as_f",
+// The dataset can be downloaded in parts, so each check names the one it needs.
+const VON_MISES: &str = "vfm_dataset_1.0/von_mises";
+const YLD2000: &str = "vfm_dataset_1.0/yld2000";
+const CHECKS: [(&str, &[&str]); 4] = [
+    ("exact_strain_gives_the_true_flow_curve", &[VON_MISES]),
+    (
+        "noisy_von_mises_gives_the_published_flow_curves",
+        &[VON_MISES],
+    ),
+    (
+        "three_noisy_yld2000_tests_give_the_published_material",
+        &[YLD2000],
+    ),
+    ("displacements_give_the_same_material_as_f", &[YLD2000]),
 ];
 
 fn available(check: usize) -> bool {
-    common::data::available(CHECKS[check], &[DATASET])
+    let (name, needed) = CHECKS[check];
+    common::data::available(name, needed)
 }
 
 fn output(folder: &str, options: &str) -> String {
@@ -143,6 +153,5 @@ fn displacements_give_the_same_material_as_f() {
 
 #[test]
 fn count_of_skipped_checks() {
-    let checks = CHECKS.map(|name| (name, &[DATASET][..]));
-    common::data::report_skipped(&checks);
+    common::data::report_skipped(&CHECKS);
 }
