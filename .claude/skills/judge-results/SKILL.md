@@ -46,6 +46,7 @@ List every difference between the two sides: data, region, strain fit, order of 
 
 - Simulated tests with frozen SBVFs were compared with real ones with normal SBVFs: ratio 0.48. With the same fields on both sides it was 0.83 (normal) and 0.56 or 0.43 (frozen, by choice of tests).
 - A loss blamed on the bending correction was an old local dataset with faulty edge points. Run the unchanged method on the same files first.
+- Exact displacements at the points of the FE export gave r = 1.823, at the points of the DIC 1.848. Compare noisy data with exact data at the same points.
 - "Finer mesh" also meant "another mesh", because gmsh does not repeat one.
 
 ## 4. Explain what does not fit

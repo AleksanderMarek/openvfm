@@ -40,6 +40,7 @@ The evidence behind the [lessons](../../lessons/README.md): what was measured, w
 ## Noise
 
 - [`noise-bias.md`](noise-bias.md): Where the bias from noise comes from, load steps, dX
+- [`doubled-noise.md`](doubled-noise.md): Three Yld2000-2D tests with 0.02 pixels of DIC noise, against vibration and the strain fit
 - [`elastic-unloading.md`](elastic-unloading.md): The options of `--unloading`
 
 ## Images and the whole chain
