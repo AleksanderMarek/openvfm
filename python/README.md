@@ -122,4 +122,6 @@ uv run --project python python/against_command_line.py            # the same par
 cargo clippy --locked -p openvfm_python -- -D warnings
 ```
 
+The second command needs the public dataset, which `python3 scripts/dataset/download.py` fetches. It repeats fits of the command line from Python and compares all digits.
+
 `cargo build` and `cargo test` in the root leave this crate out and need no Python.
