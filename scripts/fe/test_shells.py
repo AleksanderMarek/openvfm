@@ -3,7 +3,7 @@
 import numpy as np
 from fe import Material, Mesh
 from mesh import Sheet, mesh
-from shells import nodal_gradient, solve, to_face
+from shells import nodal_gradient, offset, solve
 from test_fe import needs_ccx
 
 
@@ -14,17 +14,19 @@ def test_stretched_and_bent_strip(tmp_path):
     model = mesh(Sheet(4, 24, []), 1.0, 1.0)
     held = np.unique(np.r_[model.bottom, model.top])
     y, k, stretch = model.nodes[held, 1], 2e-4, 2e-5
-    motion = np.zeros((2, len(held), 4))
+    motion = np.zeros((2, len(held), 5))
     for t, part in enumerate((0.5, 1.0)):
         motion[t, :, 1] = part * stretch * y
         motion[t, :, 2] = part * 0.5 * k * y**2
-        motion[t, :, 3] = part * k * y
+        motion[t, :, 4] = part * k * y
     material = Material(e=2e5, nu=0.3, y0=1e4)
     result = solve(model, 1.5, material, held, motion, tmp_path)
     middle = np.abs(model.nodes[:, 1]) < 4
-    face = nodal_gradient(model, to_face(model, result.displacement, 1.5))
+    seen = result.middle - offset(nodal_gradient(model, result.middle), 1.5)
+    assert np.abs(result.face - seen)[-1, middle].max() < 0.02 * 0.75 * k * 4
+    face = nodal_gradient(model, result.face)
     assert np.isclose(face[-1, middle, 1, 1].mean(), stretch - 0.75 * k, rtol=0.02)
-    across = nodal_gradient(model, result.displacement)[-1, middle, 0, 0].mean()
+    across = nodal_gradient(model, result.middle)[-1, middle, 0, 0].mean()
     assert np.isclose(across, -0.3 * stretch, atol=1e-6)
     longer = stretch + np.mean((k * np.linspace(-12, 12, 999)) ** 2) / 2  # the arc
     assert np.isclose(result.force[-1], 2e5 * longer * 4 * 1.5, rtol=0.02)
@@ -37,5 +39,5 @@ def test_the_face_of_a_bent_and_thinned_sheet():
     model = Mesh(nodes, np.array([[0, 1, 2, 3]]), np.array([0, 1]), np.array([3, 2]), 0)
     motion = np.c_[0.1 * nodes, 0.01 * nodes[:, 1]][None]
     half = 0.75 / 1.21
-    face = to_face(model, motion, 1.5)[0] - motion[0]
+    face = -offset(nodal_gradient(model, motion), 1.5)[0]
     assert np.allclose(face, [0, -0.01 * half, half - 0.75])

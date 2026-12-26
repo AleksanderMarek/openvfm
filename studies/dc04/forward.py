@@ -4,7 +4,7 @@
 
 Rules, regions and expectations: last part of `studies/dc04/protocol.md`. Stages, in order:
 
-- `flat`: shells against plane stress elements, and two meshes.
+- `flat MATERIAL:ELEMENT:SIZE:SIZE...`: shells against plane stress elements, and meshes.
 - `cuts TEST...`: DIC of the whole visible sheet of a real test, and the motion of both cuts.
 - `truth NAME...`: simulated tests with a known material, through the cameras of DN-45-3.
 - `run TEST:SET[:exact]...`: the forward run, its images, their DIC. TEST is real or simulated.
@@ -31,8 +31,9 @@ sys.path[:0] = [str(ROOT / "scripts/dic"), str(ROOT / "scripts/fe")]
 import dc04_displacements as dc04
 from deform import View, deform
 from fe import Hill, Located, Mesh, Yld2000
-from shells import nodal_gradient, offset, solve, to_face
-from lean import strain_of
+from fe import solve as plane_solve
+from shells import nodal_gradient, offset, solve
+from lean import read, strain, strain_of
 from notch_ratio import beside_in
 from stereo import level, on_grid
 
@@ -42,7 +43,8 @@ THICKNESS, CUT, BAND, SEEN = 1.5, 15.0, 1.5, 17.0  # mm
 ORDERS = ((12, 3), (12, 3), (5, 2))  # of the polynomials for Ux, Uy, Uz, along x and y
 LEAN = {"DN-45-3": 1, "DN-45-4": -1}
 CAMERA = "DN-45-3"  # whose photographs carry the simulated tests
-SIZES = 1.0, 0.3  # of the elements, mm, far from and at the notches
+SIZES = 1.4, 0.45  # of the elements, mm, far from and at the notches
+SUBSTEPS = 12  # increments in a load step
 FOR_TRUTH, FOR_RUNS = (1, 2, 3, 4), (5, 6, 7, 8)  # unloaded pairs which are deformed
 MIDDLE, HIGH, BESIDE = 3.0, 5.0, 2.0  # regions, mm
 TRUTHS = {"sim-dogbone": "dogbone", "sim-notched": "notched"}
@@ -150,7 +152,7 @@ def basis(x: np.ndarray, y: np.ndarray, half: float, orders: tuple[int, int]) ->
 
 
 def on_cuts(mesh: Mesh, points: np.ndarray, face: np.ndarray, half: float) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Held nodes, their motion in the middle of the sheet (steps, nodes, 4) from that of the
+    """Held nodes, their motion for `shells.solve` (steps, nodes, 5) from that of the
     face at `points`, and how good the fits are."""
     held, motion, rest, noise = [], [], [], []
     for cut, nodes in ((-CUT, mesh.bottom), (CUT, mesh.top)):
@@ -171,7 +173,7 @@ def on_cuts(mesh: Mesh, points: np.ndarray, face: np.ndarray, half: float) -> tu
             noise.append((i, rest[-1][1] * np.sqrt(np.einsum("ni,ij,nj->n", at, inverse, at).mean())))
         value, gradient = np.stack(values, -1), np.stack(gradients, 2)
         held.append(nodes)
-        motion.append(np.concatenate([value + offset(gradient, THICKNESS), gradient[..., 2, 1:]], -1))
+        motion.append(np.concatenate([value + offset(gradient, THICKNESS), gradient[..., 2, :]], -1))
     by = lambda found: [1e3 * np.mean([v for j, v in found if j == i]) for i in range(3)]
     return np.concatenate(held), np.concatenate(motion, 1), {"rest_um": by(rest), "noise_of_values_um": by(noise)}
 
@@ -298,18 +300,18 @@ def truth(name: str, threads: int) -> None:
     y = seen["points"][:, 1]
     ends = [np.nanmean(seen["level"][:, np.abs(y - c) < 1, 1], 1) for c in (-CUT, CUT)]
     pull = (ends[1] - ends[0]) * 1.03  # the sheet beyond the cuts stretches a little
-    motion = np.zeros((len(pull), len(held), 4))
+    motion = np.zeros((len(pull), len(held), 5))
     motion[:, up, 1] = pull[:, None]
     # Grips which are not in line, and turn: this bends the sheet.
     part = np.minimum(np.arange(1, len(pull) + 1) / 12, 1)[:, None]
     motion[:, up, 2] = GRIP[0] * part
-    motion[:, up, 3] = GRIP[1] * part
+    motion[:, up, 4] = GRIP[1] * part
     result = solve(
-        mesh, THICKNESS, m := material(TRUTHS[name], 45.0), held, motion, OUT / "work" / name, threads=threads, ccx=program(m)
+        mesh, THICKNESS, m := material(TRUTHS[name], 45.0), held, motion, OUT / "work" / name, SUBSTEPS, threads, program(m)
     )
-    face = to_face(mesh, result.displacement, THICKNESS)
+    face = result.face
     print(f"{name}: {len(mesh.elements)} elements, {result.increments} increments, {result.seconds:.0f} s, {result.force[-1]:.0f} N", flush=True)
-    np.savez_compressed(OUT / f"{name}-truth.npz", face=face, middle=result.displacement, force=result.force, **vars(mesh))
+    np.savez_compressed(OUT / f"{name}-truth.npz", face=face, middle=result.middle, force=result.force, **vars(mesh))
     view = View(dc04.read_setup(IMAGES / CAMERA).calibration, seen["origin"], seen["axes"])
     _, tracked = correlate(CAMERA, view, seen["points"], mesh, face, FOR_TRUTH, SEEN, threads)
     save_cuts(name, tracked, result.force, 0, half)
@@ -338,18 +340,22 @@ def run(job: str, threads: int) -> None:
         whole = Mesh(*(true[k] for k in ("nodes", "elements", "bottom", "top")), int(true["fixed"]))
         held = np.unique(np.r_[mesh.bottom, mesh.top])
         located = Located(whole, mesh.nodes[held])
-        slope = located.displacement(nodal_gradient(whole, true["middle"])[..., 2, :])[..., 1:]
+        slope = located.displacement(nodal_gradient(whole, true["middle"])[..., 2, :])
         motion, quality = np.concatenate([located.displacement(true["middle"]), slope], -1), {}
     else:
         held, motion, quality = on_cuts(mesh, seen["points"], seen["level"], half)
     m = material(name, 45.0 * LEAN.get(test, 1))
-    result = solve(mesh, THICKNESS, m, held, motion, OUT / "work" / job.replace(":", "_"), threads=threads, ccx=program(m))
-    face = to_face(mesh, result.displacement, THICKNESS)
+    result = solve(mesh, THICKNESS, m, held, motion, OUT / "work" / job.replace(":", "_"), SUBSTEPS, threads, program(m))
+    face = result.face
     at = compared(len(face))
     camera = CAMERA if test in TRUTHS else test
     # Back into the axes of the cameras, in which the sheet tilts.
     flat = np.c_[mesh.nodes, np.zeros(len(mesh.nodes))]
-    tilted = np.einsum("tji,tnj->tni", seen["turns"], flat + face - seen["centres"][:, None]) + seen["centres"][:, None] - flat
+    if exact:  # its motion was never levelled
+        tilted = face
+    else:
+        centres = seen["centres"][:, None]
+        tilted = np.einsum("tji,tnj->tni", seen["turns"], flat + face - centres) + centres - flat
     view = View(dc04.read_setup(IMAGES / camera).calibration, seen["origin"], seen["axes"])
     _, tracked = correlate(camera, view, seen["points"], mesh, tilted[at], FOR_RUNS, dc04.HEIGHT / 2 + 1.5, threads)
     x, y, u, e = fields(tracked.found)
@@ -360,16 +366,139 @@ def run(job: str, threads: int) -> None:
     print(f"{job}: {len(mesh.elements)} elements, {result.increments} increments, {result.seconds:.0f} s; {said}", flush=True)
 
 
+def flat(job: str, threads: int) -> None:
+    """A flat test, 1.5 mm of pull at 45 degrees: MATERIAL:ELEMENT:SIZE:SIZE AT NOTCHES."""
+    name, element, *sizes = job.split(":")
+    half, radii = geometry(CAMERA)
+    mesh = sheet_mesh(half, radii, 75.0, tuple(map(float, sizes)))
+    pull, m = 1.5 * (np.arange(1, 21) / 20) ** 1.5, material(name, 45.0)
+    folder = OUT / "work" / job.replace(":", "_")
+    if element == "shell":
+        held = np.unique(np.r_[mesh.bottom, mesh.top])
+        motion = np.zeros((len(pull), len(held), 5))
+        motion[:, mesh.nodes[held, 1] > 0, 1] = pull[:, None]
+        result = solve(mesh, THICKNESS, m, held, motion, folder, SUBSTEPS, threads, program(m))
+        moved = result.middle
+    else:
+        os.environ["CCX"] = program(m)
+        result = plane_solve(
+            mesh, element, THICKNESS, m, pull, folder, substeps=SUBSTEPS, threads=threads, clamped=True
+        )
+        moved = result.displacement
+    x, y = dc04.grid()
+    ok = np.isfinite(x)
+    at = np.full((*x.shape, 2, 2), np.nan)
+    located = Located(mesh, np.stack([x[ok], y[ok]], 1))
+    gradient = np.full((ok.sum(), 2, 2), np.nan)
+    gradient[located.inside] = located.gradient(moved[-1:, :, :2])[0]
+    at[ok] = np.eye(2) + gradient
+    c = np.swapaxes(at, -1, -2) @ at
+    value, vector = np.linalg.eigh(np.where(np.isfinite(c), c, np.eye(2)))
+    log = (vector * (0.5 * np.log(value))[..., None, :]) @ np.swapaxes(vector, -1, -2)
+    log[~np.isfinite(at)] = np.nan
+    e = np.array([log[..., 0, 0], log[..., 1, 1], log[..., 0, 1]])[None]
+    np.savez_compressed(OUT / f"flat_{job.replace(':', '_')}.npz", x=x, y=y, e=e, force=result.force)
+    print(f"{job}: {len(mesh.elements)} elements, {result.increments} increments, {result.seconds:.0f} s, {result.force[-1]:.0f} N", flush=True)
+
+
+# --- Results ------------------------------------------------------------------------------
+
+
+def regions(x: np.ndarray, y: np.ndarray) -> dict[str, np.ndarray]:
+    from_notch = np.hypot(np.abs(x) - dc04.WIDTH / 2, y) - dc04.RADIUS
+    high = np.abs(y) <= HIGH
+    return {"middle": high & (from_notch >= MIDDLE), "near": high & (from_notch <= BESIDE)}
+
+
+def measured(test: str, steps: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """x, y, strain at `steps`, and the force of all steps for a sheet of nominal width."""
+    force = np.load(OUT / f"{test}-cuts.npz")["force"]
+    if test in TRUTHS:
+        stored_ = np.load(OUT / f"{test}-measured.npz")
+        return stored_["x"], stored_["y"], stored_["e"][steps], force
+    folder = ROOT / "data/dc04_dic" / test
+    x, y = read(folder / "X.csv"), read(folder / "Y.csv")
+    keep = np.ix_(np.isfinite(x).any(1), np.isfinite(x).any(0))
+    return x[keep], y[keep], strain(folder, list(steps)), force
+
+
+def rms(values: np.ndarray) -> float:
+    return float(np.sqrt(np.nanmean(np.square(values))))
+
+
+def noise(test: str) -> dict:
+    folder = ROOT / f"data/dc04_dic/{test}_unloaded"
+    x, y = read(folder / "X.csv"), read(folder / "Y.csv")
+    keep = np.ix_(np.isfinite(x).any(1), np.isfinite(x).any(0))
+    e = 1e6 * strain(folder)
+    return {k: [rms(e[:, i, m]) for i in range(3)] for k, m in regions(x[keep], y[keep]).items()}
+
+
+def report(_: str, threads: int) -> None:
+    found: dict = {"noise": {t: noise(t) for t in LEAN}, "runs": {}, "beside": {}}
+    print("Noise of one unloaded pair, microstrain, 11 / 22 / 12")
+    for test, by in found["noise"].items():
+        print(f"- {test}: " + "; ".join(f"{k} " + " / ".join(f"{v:.0f}" for v in w) for k, w in by.items()))
+    files = sorted(OUT.glob("flat_*.npz"))
+    for a in files:
+        for b in files:
+            if a < b and a.stem.split("_")[1] == b.stem.split("_")[1]:
+                p, q = np.load(a), np.load(b)
+                d = 1e6 * (q["e"][-1] - p["e"][-1])
+                parts = {k: [rms(v[m]) for v in d] for k, m in regions(p["x"], p["y"]).items()}
+                print(f"- {b.stem} less {a.stem}: force {100 * (q['force'][-1] / p['force'][-1] - 1):+.2f}%, " + "; ".join(f"{k} " + " / ".join(f"{v:.0f}" for v in w) for k, w in parts.items()))
+    for test in (*TRUTHS, *LEAN):
+        runs = {n: p for n in SETS for p in [OUT / f"{test}_{n}.npz"] if p.exists()}
+        if not runs:
+            continue
+        loaded = {n: np.load(p) for n, p in runs.items()}
+        steps = next(iter(loaded.values()))["at"]
+        x, y, true, force = measured(test, steps)
+        where = regions(x, y)
+        scale = 1.0 if test in TRUTHS else dc04.WIDTH / (2 * geometry(test)[0])
+        lines = [f"\n### {test}, load step {steps[-1] + 1}, force {force[-1]:.0f} N\n"]
+        lines += ["| Set | Middle: RMS 11 / 22 / 12 | Mean 11 / 22 / 12 | Near the notches: RMS 11 / 22 / 12 | Mean 11 / 22 / 12 | Force, RMS % (mean) | Beside the notch |", "|" + "---|" * 7]
+        every = measured(test, np.arange(len(force)))[2]
+        shown = np.mean(beside_in(x, y, every)[:2])
+        found["beside"][test] = float(shown)
+        for name, z in loaded.items():
+            d = 1e6 * (z["e"] - true)
+            entry = {"steps": (steps + 1).tolist()}
+            for k, m in where.items():
+                entry[k] = {"rms": [[rms(s[i][m]) for i in range(3)] for s in d], "mean": [[float(np.nanmean(s[i][m])) for i in range(3)] for s in d]}
+            off = 100 * (scale * z["force"] / force - 1)[4:]
+            entry["force"] = [rms(off), float(off.mean())]
+            entry["beside"] = float(np.mean(beside_in(x, y, z["e"])[:2]))
+            found["runs"][f"{test}:{name}"] = entry
+            cell = lambda v: " / ".join(f"{a:.0f}" for a in v)
+            lines.append(f"| {name} | {cell(entry['middle']['rms'][-1])} | {cell(entry['middle']['mean'][-1])} | {cell(entry['near']['rms'][-1])} | {cell(entry['near']['mean'][-1])} | {entry['force'][0]:.1f} ({entry['force'][1]:+.1f}) | {entry['beside']:.3f} |")
+        lines.append(f"\nMeasured beside the notch: {shown:.3f}")
+        if {"dogbone", "notched"} <= set(loaded):
+            low, high = loaded["dogbone"]["e"], loaded["notched"]["e"]
+            for k, m in where.items():
+                part = []
+                for i in range(3):
+                    way = (high - low)[:, i][:, m]
+                    part.append((((true - low)[:, i][:, m] * way).sum(1) / (way**2).sum(1)).tolist())
+                found["runs"][f"{test}:between"] = found["runs"].get(f"{test}:between", {}) | {k: part}
+                lines.append(f"\nPlace of the measured strain between the dogbone set (0) and the notched set (1), {k}, last step, 11 / 22 / 12: " + " / ".join(f"{v[-1]:.2f}" for v in part))
+        print("\n".join(lines))
+    (OUT / "report.json").write_text(json.dumps(found, indent=1))
+
+
+SETS = "dogbone", "dogbone_exact", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=("cuts", "truth", "run"))
+    parser.add_argument("stage", choices=("flat", "cuts", "truth", "run", "report"))
     parser.add_argument("names", nargs="*")
     parser.add_argument("--threads", type=int, default=6)
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    stage = {"cuts": cuts, "truth": truth, "run": run}[args.stage]
+    stage = {"flat": flat, "cuts": cuts, "truth": truth, "run": run, "report": report}[args.stage]
     np.seterr(divide="ignore", invalid="ignore")  # outside the specimen
-    for name in args.names:
+    for name in args.names or [""]:
         stage(name, args.threads)
 
 

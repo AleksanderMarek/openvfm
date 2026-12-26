@@ -1,14 +1,20 @@
 """A sheet between two cuts, run forward with a known motion of both cuts, such as one
-measured by stereo DIC: shell elements in CalculiX, which bend.
+measured by stereo DIC, with elements of the real thickness, which bend.
 
-To use from Python. The free edges are left free, and the force is a result. Displacements are
-those of the middle of the sheet; `to_middle` and `to_face` change between it and the face
-which the cameras see. x and y lie in the sheet, z points to the cameras.
+To use from Python. The free edges are left free, and the force is a result. x and y lie in
+the sheet, z points to the cameras, which see the face at +z.
+
+CalculiX turns the shell `S8R` into one layer of solids `C3D20R`. The same solids are written
+here directly, and the motion of a cut is given to their nodes on both faces, so that normals
+stay straight and normal there. With `S8R` and its rotations the equations between the nodes
+made each iteration three times slower, and left a residual force at nodes beside the cuts
+which no iteration removed: the increments shrank until the run stood still.
 """
 
 import os
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +27,6 @@ from fe import (
     Ludwik,
     Material,
     Mesh,
-    Results,
     UserMaterial,
     Yld2000,
     _blocks,
@@ -30,7 +35,6 @@ from fe import (
     shape_functions,
 )
 
-DOFS = 1, 2, 3, 4  # ux, uy, uz and the rotation about x, which is the slope of uz along y
 
 
 def write_input(
@@ -47,24 +51,49 @@ def write_input(
     does not overshoot. CalculiX starts each increment from the last one, so where the motion
     turns a corner, plastic points diverge and the increment is cut several times."""
     name = getattr(material, "name", "SPECIMEN").upper()
-    steps = len(motion)
+    steps, count = len(motion), len(mesh.nodes)
+    corners = np.unique(mesh.elements[:, :4])
+    # Node n of the mesh is n + 1 on the face at -z, count more on that at +z, and for the
+    # corners of elements 2 count more in the middle.
     lines = ["*NODE, NSET=NALL\n"]
-    lines += [f"{i}, {x:.12g}, {y:.12g}, 0.\n" for i, (x, y) in enumerate(mesh.nodes, 1)]
-    lines += ["*ELEMENT, TYPE=S8R, ELSET=EALL\n"]
-    lines += [
-        f"{i}, " + ", ".join(map(str, e)) + "\n" for i, e in enumerate(mesh.elements + 1, 1)
-    ]
-    lines += ["*NSET, NSET=TOP\n", _listed(np.unique(mesh.top) + 1), material.cards()]
-    lines += [f"*SHELL SECTION, ELSET=EALL, MATERIAL={name}\n{thickness}\n"]
-    held_at = []
+    for layer, (at, z) in enumerate(((slice(None), -0.5), (slice(None), 0.5), (corners, 0.0))):
+        numbers = np.arange(count)[at] + layer * count + 1
+        lines += [
+            f"{i}, {x:.12g}, {y:.12g}, {z * thickness:.12g}\n"
+            for i, (x, y) in zip(numbers, mesh.nodes[at])
+        ]
+    a, b, c = (mesh.nodes[mesh.elements[:, i]] for i in (0, 1, 2))
+    (p, q), (r, t) = (b - a).T, (c - a).T
+    turned = p * t - q * r < 0
+    order = np.where(turned[:, None], [0, 3, 2, 1, 7, 6, 5, 4], np.arange(8))
+    flat = np.take_along_axis(mesh.elements, order, 1) + 1
+    low, high = flat, flat + count
+    solids = np.c_[low[:, :4], high[:, :4], low[:, 4:], high[:, 4:], flat[:, :4] + 2 * count]
+    lines += ["*ELEMENT, TYPE=C3D20R, ELSET=EALL\n"]
+    for i, e in enumerate(solids, 1):
+        lines += [f"{i}, " + ", ".join(map(str, e[:15])) + ",\n" + ", ".join(map(str, e[15:])) + "\n"]
+    end = np.unique(mesh.top)
+    end = np.r_[end, end + count, np.intersect1d(end, corners) + 2 * count] + 1
+    lines += ["*NSET, NSET=TOP\n", _listed(end), material.cards()]
+    lines += [f"*SOLID SECTION, ELSET=EALL, MATERIAL={name}\n"]
     at = np.arange(steps * substeps + 1) / substeps
     given = np.concatenate([np.zeros((1, *motion.shape[1:])), motion])
     between = PchipInterpolator(np.arange(steps + 1), given)(at)
-    for k, node in enumerate(held):
-        for i, dof in enumerate(DOFS):
-            lines += [f"*AMPLITUDE, NAME=A{node + 1}D{dof}\n"]
-            lines += [f"{t:.9g}, {v:.12g}\n" for t, v in zip(at, between[:, k, i])]
-            held_at += [f"*BOUNDARY, AMPLITUDE=A{node + 1}D{dof}\n{node + 1}, {dof}, {dof}, 1.\n"]
+    held_at = []
+
+    def hold(node: int, dof: int, values: np.ndarray) -> None:
+        lines.append(f"*AMPLITUDE, NAME=A{node}D{dof}\n")
+        lines.extend(f"{t:.9g}, {v:.12g}\n" for t, v in zip(at, values))
+        held_at.append(f"*BOUNDARY, AMPLITUDE=A{node}D{dof}\n{node}, {dof}, {dof}, 1.\n")
+
+    for k, node in enumerate(held + 1):
+        for layer, z in ((0, -0.5), (1, 0.5)):
+            for i in (0, 1):
+                hold(node + layer * count, i + 1, between[:, k, i] - z * thickness * between[:, k, 3 + i])
+        # The thickness stays free, so only the middle is held along z.
+        if node - 1 in corners:
+            for i in (0, 1, 2):
+                hold(node + 2 * count, i + 1, between[:, k, i])
     lines += ["*TIME POINTS, NAME=OUTPUT\n", *(f"{t}.\n" for t in range(1, steps + 1))]
     size = f"{1 / substeps:.9g}"
     lines += ["*STEP, NLGEOM, INC=1000000\n*STATIC\n"]
@@ -74,6 +103,15 @@ def write_input(
     path.write_text("".join(lines))
 
 
+@dataclass
+class Bent:
+    face: np.ndarray  # (steps, nodes, 3), mm, of the face at +z, which the cameras see
+    middle: np.ndarray  # the same, mean of both faces
+    force: np.ndarray  # (steps,), N, along y on `top`
+    seconds: float
+    increments: int
+
+
 def solve(
     mesh: Mesh,
     thickness: float,
@@ -81,12 +119,12 @@ def solve(
     held: np.ndarray,
     motion: np.ndarray,
     folder: Path,
-    substeps: int = 4,
+    substeps: int = 12,
     threads: int = 4,
     ccx: str | None = None,
-) -> Results:
-    """`motion` (steps, held nodes, 4) has ux, uy, uz in mm and the slope of uz along y. The
-    displacements of the result have three components, and its force is that along y on `top`."""
+) -> Bent:
+    """`motion` (steps, held nodes, 5) is that of the middle of the sheet: ux, uy, uz in mm,
+    and the slopes of uz along x and y. `mesh` has eight-node elements."""
     folder.mkdir(parents=True, exist_ok=True)
     write_input(folder / "job.inp", mesh, thickness, material, held, motion, substeps)
     start = time.perf_counter()
@@ -101,22 +139,25 @@ def solve(
         raise RuntimeError(f"CalculiX failed, see {folder / 'ccx.log'}")
     if getattr(material, "SIGN", "") not in text:
         raise RuntimeError(f"CalculiX has no {material.SIGN.split()[-1]}.f")
-    displacement = np.full((len(motion), len(mesh.nodes), 3), np.nan)
+    count = len(mesh.nodes)
+    faces = np.full((len(motion), 2 * count, 3), np.nan)
     force = np.full(len(motion), np.nan)
     for title, rows in _blocks(folder / "job.dat"):
         step = round(float(title.split()[-1])) - 1
         table = np.array(" ".join(rows).split(), float)
         if "displacements" in title:
             table = table.reshape(-1, 4)
-            displacement[step, table[:, 0].astype(int) - 1] = table[:, 1:]
+            table = table[table[:, 0] <= 2 * count]
+            faces[step, table[:, 0].astype(int) - 1] = table[:, 1:]
         elif "force" in title:
             force[step] = table[1]
-    if not (np.isfinite(displacement).all() and np.isfinite(force).all()):
+    if not (np.isfinite(faces).all() and np.isfinite(force).all()):
         raise RuntimeError(f"{folder / 'job.dat'} lacks nodes or load steps")
-    (folder / "job.dat").unlink()
-    (folder / "job.frd").unlink(missing_ok=True)
+    for name in ("job.dat", "job.frd", "job.12d", "job.inp"):
+        (folder / name).unlink(missing_ok=True)
     increments = len((folder / "job.sta").read_text().splitlines()) - 2
-    return Results(displacement, force, seconds, increments=increments)
+    back, front = faces[:, :count], faces[:, count:]
+    return Bent(front, (back + front) / 2, force, seconds, increments)
 
 
 def nodal_gradient(mesh: Mesh, displacement: np.ndarray) -> np.ndarray:
@@ -143,7 +184,3 @@ def offset(gradient: np.ndarray, thickness: float) -> np.ndarray:
     slope = gradient[..., 2, :]
     along = 0.5 * thickness * ratio[..., None] * slope
     return np.concatenate([along, 0.5 * thickness * (1 - ratio[..., None])], -1)
-
-
-def to_face(mesh: Mesh, displacement: np.ndarray, thickness: float) -> np.ndarray:
-    return displacement - offset(nodal_gradient(mesh, displacement), thickness)
