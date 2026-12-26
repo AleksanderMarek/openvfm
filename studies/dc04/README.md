@@ -50,7 +50,7 @@ The table compares the fits to all seven tests with separate tensile tests, whic
 
 **The r-value at 45 degrees is much too high.** It is 1.93 instead of 1.38. When we split the tests into two sets without a common test, both give 1.94. The paper of 2020 had a similar value, 1.86, from its own analysis of the notched tests.
 
-**The r-values at 0 and 90 degrees depend on the solution.** The value of 2.00 at 0 degrees looks correct, but it is not a firm result. We found two more sets of parameters for the same tests. None of our eight starting points ended there. We noticed them only because the older displacements lead to one of them. One set has r-values of 2.4 at 0 and 2.1 at 90 degrees, the other 2.0 and 1.8. Our tests do not decide between the three sets. At 45 degrees all three give 1.9.
+**The r-values at 0 and 90 degrees depend on the solution.** The value of 2.00 at 0 degrees looks correct, but it is not a firm result. We found two more sets of parameters for the same tests. None of our eight starting points ended there. We noticed them only because the older displacements lead to one of them. One set has r-values of 2.4 at 0 and 2.1 at 90 degrees, the other 2.0 and 1.8. The fits do not decide between the three sets. The simulations [below](#which-r-value-agrees-with-the-notched-tests) speak against the two additional sets, because their error in the middle of the specimen is about twice as large. At 45 degrees all three give 1.9.
 
 **The method alone does not cause the high r-value.** On the simulated steel, the same method gives the true r-values within 0.11 and the true stress within 0.5%. Hill48 fails there in the same way as in the real tests, with an r-value near 1.2.
 
@@ -77,6 +77,7 @@ The tensile tests say 1.38 at 45 degrees, and our fit of the notched tests says 
 
 - **No set agrees with the measured strain.** The errors are more than ten times larger than those of the correct set in the control.
 - **The measured strain lies between the two predictions.** If the first set is 0 and the second is 1, DN-45-4 is at 0.3 and DN-45-3 is between 0.4 and 0.5. This does not depend on the load step.
+- **The rolling direction does not matter here.** We turned it to the other side for DN-45-3, and the result stayed the same.
 - **The force does not help.** Both sets predict it within 3%.
 
 If the r-value alone made the difference, these positions would mean r-values of about 1.5 and 1.6. The ten tensile specimens gave 1.31 to 1.53 at 45 degrees. This is only a rough translation, because the two sets also differ in other parameters.

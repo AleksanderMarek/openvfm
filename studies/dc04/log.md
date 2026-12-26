@@ -132,6 +132,105 @@ Met: Hill48 r near 1.2 and stress within 3%; force alike in both models; the con
 - `half` is code of the study, not of `src/`.
 - Not run: see protocol, change 6.
 
+## Forward check of r at 45 degrees, 2026-12-26
+
+Issue 73, inside the branch of 72. The sheet between two cuts at y = ±15 mm, moved as measured (Ux, Uy, Uz, slopes), free elsewhere; photographs deformed by the model, same DIC and strain fit as the test. Rules, regions, stop rule and later changes: last part of [`protocol.md`](protocol.md). Predicted less measured, microstrain, 11 (width) / 22 / 12, last load step.
+
+**In short**
+
+- **The control separates the two r-values**: the wrong set misses the width strain in the middle by 13 times as much as the true one, near the notches by about 40 times.
+- **On the real tests no set comes near the noise, and the measured width strain lies between the dogbone set (r 1.35) and the notched fit (r 1.93)**: place 0.38 (middle) and 0.52 (near) for DN-45-3, 0.32 and 0.29 for DN-45-4, where 0 is the dogbone set and 1 the notched fit.
+- **DN-45-4 is nearer to the dogbone set, DN-45-3 does not decide.** Neither test reaches the notched fit.
+- The force does not separate the sets.
+
+```sh
+studies/dc04/forward.sh          # flat, control, real; or one of them
+uv run --project scripts/dic --with gmsh python studies/dc04/forward.py run DN-45-3:dogbone:turned
+uv run --project scripts/dic --with gmsh python studies/dc04/forward.py report
+```
+
+Time, desktop (Ryzen 9 7950X): FE of a forward run 14 to 22 minutes with 4 threads and seven at once, 7 minutes for 968 elements alone. Extra measures and trials below: scripts in `data/dc04_forward/scripts` (local).
+
+### Flat test, and the mesh
+
+1.5 mm of pull at 45 degrees. Last step, RMS, middle of the sheet.
+
+| | Force, % | Middle | Near the notches |
+|---|---|---|---|
+| Solids less plane stress (CPS8R), dogbone set | 0.01 | 50 / 182 / 27 | 371 / 214 / 56 |
+| The same, Hill48 | 0.00 | 29 / 142 / 22 | 148 / 185 / 47 |
+| Elements 1.4 and 0.45 mm less 0.9 and 0.28 mm, dogbone set | 0.00 | 21 / 41 / 14 | 46 / 48 / 25 |
+
+`S8R` of CalculiX did not get through the last load step with the measured motion: residual forces of 0.1 N at nodes beside the cuts which iterations did not remove, increments down to 0.001 of a load step. One layer of `C3D20R`, written directly, did.
+
+### Cuts and images
+
+- Polynomials on the cuts miss Ux, Uy by 0.24 um RMS and Uz by 2.0 um (DN-45-3); noise of the fitted values 0.02 and 0.12 um, so nothing is smoothed in time.
+- **DIC of the deformed photographs returns the FE strain** with 61 / 55 / 36 RMS in the middle and 99 / 63 / 47 near the notches at the last step, mean at most 22. Noise of an unloaded pair: 59 / 50 / 36 and 120 / 62 / 47 (DN-45-4: 80 / 65 / 48 and 118 / 81 / 63).
+- **Bending of the simulated tests**: one grip 0.3 mm out of line. Half of the thickness times the curvature along the pull at load steps 15, 21, 27, 33, 39: 264, 342, 350, 475, 801; DN-45-3 264, 356, 331, 374, 631; DN-45-4 100, 113, 150, 285 and 644 at the last. Most of it at the end is thinning: without the offset 76, 144, 243, 452, 796.
+- Elongation between the cuts from DIC is 0.7 um of 1.37 mm too large, half from Uy and half from the slope of Uz. It explains the mean of +154 in strain 22 below, the same for all sets.
+
+### Control
+
+| Simulated test | Set | Middle, RMS | Middle, mean | Near, RMS | Near, mean | Force, RMS % |
+|---|---|---|---|---|---|---|
+| dogbone set | dogbone, exact cuts | 53 / 53 / 34 | -10 / -7 / 2 | 126 / 70 / 55 | -19 / -10 / -3 | 0.0 |
+| | dogbone | **99** / 176 / 38 | -82 / 154 / 4 | 157 / 159 / 65 | -80 / 86 / -22 | 1.6 |
+| | identified from noisy tests | 99 / 99 / 64 | 60 / 59 / 25 | 349 / 138 / 280 | 262 / -10 / -92 | 1.6 |
+| | notched | **1289** / 906 / 241 | 36 / -418 / 50 | 6467 / 1809 / 1970 | -5916 / 977 / 262 | 2.0 |
+| | Hill48 | 3151 / 567 / 499 | -3110 / -427 / -26 | 1588 / 2248 / 1265 | 1026 / -1106 / 8 | 1.9 |
+| notched set | notched | **103** / 177 / 39 | -88 / 154 / 5 | 161 / 155 / 67 | -79 / 84 / -26 | 1.7 |
+| | dogbone | **1238** / 845 / 257 | -116 / 406 / -41 | 6272 / 1824 / 2005 | 5747 / -979 / -297 | 2.0 |
+
+Stop rule: 13 and 12 times, 2 needed. Place of the measured width strain, middle and near: 0.00, -0.02 and 1.00, 0.98.
+
+**The reading beside the notch holds for r = 1.93 with a small error**: shown 1.401, which the line 0.342 + 0.517 r reads as 2.05. So readings of the seven tests above 1.5 are too high by up to about 0.1.
+
+### Real tests
+
+**DN-45-3**, load step 39, force 11821 N. Measured beside the notch: 1.323.
+
+| Set | Middle: RMS 11 / 22 / 12 | Mean 11 / 22 / 12 | Near the notches: RMS 11 / 22 / 12 | Mean 11 / 22 / 12 | Force, RMS % (mean) | Beside the notch |
+|---|---|---|---|---|---|---|
+| dogbone and bulge, r 1.35 | 1535 / 1071 / 624 | 1278 / 596 / 445 | 3873 / 953 / 1139 | 3397 / -73 / 243 | 1.5 (+0.7) | 1.044 |
+| notched fit, r 1.93 | 1685 / 737 / 647 | 1436 / -121 / 494 | 3652 / 2002 / 1992 | -2982 / 814 / 563 | 2.3 (+1.8) | 1.406 |
+| second-limit | 3124 / 1667 / 932 | 2820 / -1258 / 618 | 3464 / 2942 / 3677 | -2621 / 661 / 2252 | 2.3 (+1.7) | 1.382 |
+| second-free | 3189 / 2103 / 1116 | 2786 / -1554 / 854 | 3753 / 3118 / 3915 | -2073 / 677 / 2386 | 2.3 (+1.7) | 1.394 |
+| hill | 2148 / 781 / 567 | -1953 / -280 / 413 | 5331 / 2767 / 2255 | 4691 / -1486 / 325 | 2.0 (+1.4) | 1.033 |
+
+**DN-45-4**, load step 47, force 11941 N. Measured beside the notch: 1.144.
+
+| Set | Middle: RMS 11 / 22 / 12 | Mean 11 / 22 / 12 | Near the notches: RMS 11 / 22 / 12 | Mean 11 / 22 / 12 | Force, RMS % (mean) | Beside the notch |
+|---|---|---|---|---|---|---|
+| dogbone and bulge, r 1.35 | 1080 / 1420 / 370 | 790 / 1039 / 88 | 2553 / 1642 / 1223 | 2117 / 157 / -460 | 2.9 (-1.5) | 1.042 |
+| notched fit, r 1.93 | 1396 / 813 / 420 | 933 / 238 / 42 | 5295 / 2845 / 2107 | -4474 / 1027 / -790 | 2.8 (-0.3) | 1.404 |
+| second-limit | 2816 / 1395 / 672 | 2356 / -951 / -82 | 4984 / 3685 / 3946 | -4152 / 879 / -2558 | 2.9 (-0.3) | 1.381 |
+| second-free | 2904 / 1742 / 772 | 2305 / -1240 / -331 | 5064 / 3792 / 4175 | -3594 / 889 / -2688 | 2.9 (-0.3) | 1.393 |
+| hill | 2684 / 779 / 519 | -2546 / 32 / 140 | 4127 / 3384 / 2429 | 3508 / -1394 / -436 | 2.8 (-0.6) | 1.031 |
+
+Width strain, place between the dogbone set (0) and the notched set (1), at load steps 15, 20, 25, 30, 35, 39: DN-45-3 middle 0.55, 0.57, 0.55, 0.35, 0.36, 0.38; near 0.43, 0.63, 0.65, 0.62, 0.57, 0.52. DN-45-4 at 30, 35, 40, 45, 47: middle 0.45, 0.29, 0.28, 0.30, 0.32; near 0.28, 0.38, 0.35, 0.30, 0.29. Earlier steps have too little strain. Beside the notch: 0.77 and 0.28. **As an r-value**, if r alone made the difference: 1.57 to 1.65 (beside the notch 1.80) for DN-45-3, 1.52 to 1.54 for DN-45-4. The sets differ in more than r, so this is no measurement of r.
+
+- **An error which both sets share**: predicted contraction too small between the centre and the notches, mean +790 to +1440 in the middle region. In the centre the dogbone set is right for DN-45-3, at the notch edge the real strain lies between. Cause unknown; candidates: the yield surface near plane strain, the hardening law, the shape before loading, all of which are the same or absent in both runs.
+- Mean width strain over the whole ligament, last step: DN-45-3 measured -2.87%, dogbone -2.66, notched -2.84. DN-45-4 -2.89, -2.77, -2.96.
+- **Local scatter of the real strain** (less a Gaussian of 8 points): 425 and 423 RMS in the middle, 51 in the simulated test. So about 400 of the remaining difference is a pattern which no homogeneous model has.
+- FE lengths are the measured ones (44.71 and 44.88 mm wide); the force is scaled to 45 mm, as the solver assumes.
+- **Lean of DN-45-3 turned to the other side** (protocol, change 5): place 0.36 and 0.50, width strain near the notches 4004 and 3987 instead of 3873 and 3652. The result does not depend on it.
+- **The second solutions of the notched fit miss the width strain in the middle by 1.9 to 2.1 times as much as the main one**, in both tests (3124, 3189 against 1685; 2816, 2904 against 1396), with too little contraction. Fields of the fits did not decide between the three sets; this speaks for the main one, at 45 degrees only.
+
+### Dogbones: facts from the files of the author
+
+Checked by the coordinator. r is from DIC: mean strain of the gauge region, slope of width over length plastic strain from 8 to 12%. Calculated again from the displacements of 2018 for ten dogbones: 0 degrees 1.92, 1.92, 1.92; 45 degrees 1.31, 1.32, 1.53, 1.36; 90 degrees 2.06, 2.14, 2.15. Nearly constant from 2 to 12%. Strain rate by the times of the images: dogbones 2e-4 /s below about 3%, then 9e-4; notch edge mostly 1e-4 to 1e-3, centre up to 1.1e-3. **So rate, strain level and a strain gauge are unlikely causes.**
+
+### Against the expectations
+
+Met: force of shell and plane stress; width strain of the true material below 150; the two r-values differ by about 1000 in the middle and several times that near the notches; no set reaches the noise of the real tests; force of the sets within 3%. **Not met**: solids against plane stress in 22 is 142 to 182, not below 100; exact and DIC cuts differ by 161 in the mean of 22, not below 100; **Hill48 is further from the dogbone set in the middle than the notched fit is** (3151 against 1289) although its r at 45 is similar, so the width strain in the middle depends on more than r at 45. The two tests do not prefer opposite sets: one is between, one nearer to the dogbone set.
+
+### Limits
+
+- Two tests of one angle. DN-45-1 (calibration 4 pixels, lean unknown), 30 and 60 degrees were not run.
+- The shape before loading, 0.013 to 0.016 mm RMS, is not in the model.
+- Why SBVFs give 1.93 from tests whose strain lies below it is open: on simulated tests the same fits give the true r.
+
 ## Hill48 on ten measured DC04 tests, 2026-12-23
 
 Issue 39. Prepared data, total fields, bending as measured, unless stated. Settings, error measures and what each source has seen were committed before the first fit.
