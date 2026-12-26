@@ -54,7 +54,7 @@ Stored strain `c12` is **tensor shear**, half the engineering shear, as in MATLA
 - s12 = E / (1 + nu) x 0.001 = 153.846 MPa. If 0.001 were engineering shear, it would be 76.923.
 - Work per mm³ with `G12` = 0.01, `G21` = 0.03: s12 (G12 + G21) = 6.154. The same as 2 s12 W12 with the virtual tensor shear W12 = 0.02.
 
-*Checked by `C::strain_c12_is_tensor_shear`, `C::shear_work_counts_both_components`. That the exported Abaqus strain is tensor shear: `fe_stress_of_exact_linear` in `tests/published`, which needs `data/`.*
+*Checked by `C::strain_c12_is_tensor_shear`, `C::shear_work_counts_both_components`. That the strain in the public dataset is tensor shear: `stored_strain_is_ln_v_of_f` in `tests/public.rs`.*
 
 ## Strain measures
 

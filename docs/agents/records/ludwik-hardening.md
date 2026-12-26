@@ -69,7 +69,7 @@ At the true parameters and with exact strain. Noise is white, 10 N on each force
 - This says nothing about strain noise, which biases the parameters as well as scattering them.
 
 ```sh
-cargo test --release --test ludwik study_identifiability -- --ignored --nocapture
-cargo test --release --test ludwik study_timings -- --ignored --nocapture
 cargo run --release -- fe_ludwik_exact --hardening ludwik --fields total
 ```
+
+The table and the timings came from `study_identifiability` and `study_timings` in `tests/ludwik.rs`, removed on 2026-12-26 because tests use the public dataset only (#68); the last commit with them is `aa64480`. `study_timings` of `tests/voce.rs` times the same kernels, without the update of the fields, on a made-up specimen.

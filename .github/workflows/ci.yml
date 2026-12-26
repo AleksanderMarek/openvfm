@@ -1,5 +1,5 @@
 # Checks of every push and pull request, one job each. CalculiX and DIC are in manual.yml.
-# No data are in git, so the checks of published numbers are reported as skipped.
+# No data are in git, so the checks on the public dataset are reported as skipped.
 name: CI
 
 on:
