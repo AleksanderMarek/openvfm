@@ -45,7 +45,11 @@ uv run --project scripts/fe --with pytest pytest -rs scripts/fe    # without CCX
 uvx ruff@0.17.8 check
 ```
 
-CI uses Rust 1.100.1 and no data, so the checks on the public dataset are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512. To do the same:
+CI uses Rust 1.100.1 and no data, so the checks on the public dataset are reported as skipped, with a count. It runs `cargo test` once with each kernel which the processor of its machine has, and says which; not every machine has AVX-512.
+
+Compiling takes most of this time, so CI compiles only what it runs. It leaves the example programs out of the tests, because `cargo clippy` already checks that they compile. It also skips the tests if a push changes only Markdown files, the licence or files in `docs/`, `scripts/` and `reference/`, which cannot affect them.
+
+To test another kernel on your own computer:
 
 ```sh
 VFM_BACKEND=portable cargo test --release            # or avx2, avx512
