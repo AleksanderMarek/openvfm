@@ -571,3 +571,20 @@ r at 0, 45, 90:
 - In the simulated tests the same change moves r at 45 from 1.32 to 1.22, away from the true 1.35. So the paper's lower value is, at least in part, an error of the edges, and the plane fit stays.
 - r at 0 and 90 does not agree with the paper equally well (set 1: 1.63 and 1.79 against 1.99 and 1.96).
 - Still open: 1.63 to 1.68 against 1.38 of the dogbones.
+
+## Forward check of set 1 with the bulge test (2026-12-27)
+
+The set `bulge` (set 1, bulge test and law held, r 1.78, 1.63, 2.00) through the same forward run as the others: `forward.py run DN-45-3:bulge` and `DN-45-4:bulge`, needs matplotlib. FE 13 and 14 minutes, two at once with 14 threads each, desktop (Ryzen 9 7950X). Whole field, 17 282 points, last load step, prediction less measurement, RMS in microstrain; "all" is the root of 11² + 22² + 2 · 12² (`data/dc04_forward/scripts/whole.py`, local).
+
+| Set | DN-45-3: 11, 22, 12 | all | force, % | DN-45-4: 11, 22, 12 | all | force, % |
+|---|---|---|---|---|---|---|
+| dogbone and bulge | 1725, 918, 1037 | 2443 | 1.5 | 1262, 1219, 871 | 2143 | 2.9 |
+| **set 1 and bulge** | 751, 976, 870 | 1741 | 2.2 | 963, 1344, 728 | 1947 | 2.8 |
+| notched, no bulge | 1646, 1015, 1015 | 2408 | 2.3 | 1984, 1279, 896 | 2680 | 2.8 |
+| Hill48 | 2265, 1382, 927 | 2960 | 2.0 | 2277, 1566, 953 | 3075 | 2.8 |
+
+- Set 1 with bulge is the best in both tests, over all components and in the width strain. DN-45-4 was not in its fit; there it is 9% better than the dogbone set over all components and 24% in the width strain.
+- It is not the best everywhere: the axial strain (22) of the dogbone set is 6 and 9% closer, and its force in DN-45-3 too.
+- The measured width strain lies between the dogbone and the notched set, so r at 45 near 1.6 describes these two tests better than 1.38 or 1.9. The sets differ in other parameters too, so this is not a measurement of r alone.
+- No set reaches what the right material gives in a simulated test (103 in 11, 190 over all). Something is still missing in the model or the measurement.
+- Both tests are at 45 degrees; 30 and 60 are not checked.

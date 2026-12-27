@@ -106,6 +106,10 @@ def material(name: str, angle: float) -> Hill | Yld2000:
     if name == "hill":
         y0, k, n, *yields = stored("real-hill-half-all.csv")
         return Hill(200e3, 0.3, y0, k, n, *yields, angle)
+    if name == "bulge":  # set 1 of the notched tests, the bulge test and the law held
+        from polar import bulged  # needs matplotlib
+
+        return yld([float(v) for v in bulged("real-bulgelaw-half-set1.csv")], angle)
     file = {
         "notched": "real-yld-half-all.csv",
         "second-limit": "second0.3-real-all.txt",
@@ -542,7 +546,7 @@ def figure(names: str, threads: int) -> None:
     print(path.relative_to(ROOT))
 
 
-SETS = "dogbone", "dogbone_exact", "dogbone_turned", "notched_turned", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill"
+SETS = "dogbone", "dogbone_exact", "dogbone_turned", "notched_turned", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill", "bulge"
 
 
 def main() -> None:
