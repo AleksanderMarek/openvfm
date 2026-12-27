@@ -295,7 +295,7 @@ def table() -> None:
             rows = path.read_text().splitlines()[1:]
             good = sum(r.startswith("1,") for r in rows), sum(r.startswith("1,1,") for r in rows)
             s = [law.y0 + law.k * q**law.n for q in (0.002, 0.05)]
-            line(parts[0].removeprefix(f"dc04_hardening_{name}_") + " " + parts[-3], v,
+            line(" ".join([parts[0].removeprefix(f"dc04_hardening_{name}_"), *parts[1:3]]), v,
                  f"  {s[0]:.1f} {s[1]:.1f}  {float(row[2]):.3e}  {good[0]} converged, {good[1]} same")
 
 

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from evolving import EvolvingYld2000, alphas_from, equivalent, properties, update
 from fe import Mesh, Yld2000, solve
+from test_fe import prescribed, square
 from umat import Umat, compiler
 
 LAW = dict(e=2e5, nu=0.3, y0=164.0, k=459.0, n=0.43)
@@ -133,6 +134,32 @@ def test_tension_returns_the_curve(tmp_path, monkeypatch, pull):
     error = abs(stress / expected - 1)[along > 0.003].max()
     print(f"{pull}: stress {error:.2%}, width {1e6 * abs(across - narrow).max():.0f}e-6")
     assert error < 2e-3 and abs(across - narrow).max() < 2e-4
+
+
+@needs_ccx
+def test_equibiaxial_tension_returns_the_curve(tmp_path):
+    """One element with the strains which equal stresses must give by the ratios which went
+    in: both stresses are the equibiaxial curve, and there is no shear."""
+    material = evolving(0)
+    p = np.r_[0, np.geomspace(1e-7, 0.4, 40001)]
+    values = properties(material.at(p))
+    ratio, rb = values[:, 3], values[:, 7]
+    curve = ratio * material.flow_stress(p)
+    middle = lambda v: (v[1:] + v[:-1]) / 2
+    thinning = np.diff(p) / middle(ratio)  # Y dp = s (de1 + de2)
+    elastic = (1 - material.nu) * curve / material.e
+    parts = middle(1 / (1 + rb)), middle(rb / (1 + rb))
+    e = [elastic + np.r_[0, np.cumsum(part * thinning)] for part in parts]
+    last = 0.12
+    at = np.linspace(e[0][0], last, 401)
+    strain = np.stack([at, np.interp(at, *e)], -1)
+    model = square().quadratic()
+    nodal = (np.exp(strain) - 1)[:, None] * model.nodes
+    found = prescribed(tmp_path, nodal, material, model, CCX).stress[:, 0].mean(1)
+    expected = np.interp(at, e[0], curve)
+    error = abs(found[:, :2] / expected[:, None] - 1)[5:].max()
+    print(f"equibiaxial: {error:.2%} in stress, shear {abs(found[:, 2]).max():.1e} MPa")
+    assert error < 3e-3 and abs(found[:, 2]).max() < 1e-3
 
 
 def test_equivalent_stress_of_the_isotropic_material():
