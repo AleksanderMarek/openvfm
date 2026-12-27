@@ -448,7 +448,7 @@ def slides() -> None:
     ax.grid(axis="x", visible=False)
     ax.legend([Line2D([], [], color=c, marker="o", ls="", ms=12) for _, c, _ in kinds], [t for *_, t in kinds], loc="upper right", fontsize=14)
     ax = fig.add_axes([0.69, 0.24, 0.28, 0.59])
-    for name, color, text, up in (("full", FREE, "Changing surface", 0), ("set2", INK, "Real, set 2", 0.05), ("set1", INK, "Real, set 1", -0.05), ("fixed", SOFT, "Fixed surface", 0)):
+    for name, color, up in (("full", FREE, 0), ("set2", INK, 0.05), ("set1", INK, -0.05), ("fixed", SOFT, 0)):
         r = early()[name]
         ax.plot([0, 1], r, "o-", color=color, ms=11, mec="white")
         ax.text(1.09, r[1] + up, f"{r[1]:.2f}", fontsize=14, va="center", color=color)
