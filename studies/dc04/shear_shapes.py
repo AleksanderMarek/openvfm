@@ -2,6 +2,7 @@
 
     P="uv run --project scripts/fe --with matplotlib python studies/dc04/shear_shapes.py"
     $P cut 45-perforated-cross       # that test up to the largest plastic strain of notched 45
+    $P cut 45 45-perforated-cross    # notched 45 with as much of its work below 5 MPa as the cross
     $P tests                         # plastic strain, work and stress states of every test
     $P camera hourglass              # options of stereo_images.py: the view of studies/specimens
     $P table exact [MODEL...]        # every stored fit against the truth of its own tests
@@ -73,15 +74,30 @@ def mean_truth(name: str, group: str) -> np.ndarray:
     return ev.properties(h.material(name, 0).at(p[edges])).mean(0)
 
 
-def cut(test: str) -> None:
-    """Links to the load steps of `<test>` up to the one whose largest plastic strain is
-    nearest to that of notched 45 at its end, as `<test>-cut`."""
+def low_share(name: str, d) -> np.ndarray:
+    """Share of the plastic work up to each load step which was done below 5 MPa."""
+    m, full = h.material(name, 0), np.vstack([0 * d["p"][:1], d["p"]])
+    dw = np.diff(m.work(full), axis=0) * d["area"]
+    low = m.work((full[1:] + full[:-1]) / 2) < 5
+    return np.cumsum((dw * low).sum(1)) / np.cumsum(dw.sum(1))
+
+
+def cut(test: str, like: str | None = None) -> None:
+    """Links to the first load steps of `<test>`: as `<test>-cut` up to the one whose largest
+    plastic strain is nearest to that of notched 45 at its end, or as `<test>-low` up to the
+    one with the share of plastic work below 5 MPa which the test `like` has at its end."""
+    kind = "low" if like else "cut"
     for name in TRUTHS:
         whole = np.load(OUT / f"p-{name}-{test}.npz")
-        aim = np.load(OUT / f"p-{name}-45.npz")["p"][-1].max()
-        steps = int(np.argmin(abs(whole["p"].max(1) - aim))) + 1
+        if like:
+            aim = low_share(name, np.load(OUT / f"p-{name}-{like}.npz"))[-1]
+            found = low_share(name, whole)
+        else:
+            aim = np.load(OUT / f"p-{name}-45.npz")["p"][-1].max()
+            found = whole["p"].max(1)
+        steps = int(np.argmin(abs(found - aim))) + 1
         for folder in (OUT / f"{name}_exact", OUT / name):
-            old, new = folder / test, folder / f"{test}-cut"
+            old, new = folder / test, folder / f"{test}-{kind}"
             for path in sorted(old.rglob("*.csv")):
                 place = new / path.relative_to(old)
                 if path.stem.isdigit() and int(path.stem) >= steps:
@@ -91,9 +107,10 @@ def cut(test: str) -> None:
                     place.write_text("\n".join(path.read_text().split()[:steps]) + "\n")
                 elif not place.exists():
                     place.symlink_to(path.resolve())
-        np.savez_compressed(OUT / f"p-{name}-{test}-cut.npz", p=whole["p"][:steps],
+        np.savez_compressed(OUT / f"p-{name}-{test}-{kind}.npz", p=whole["p"][:steps],
                             area=whole["area"], state=whole["state"][:steps])
-        print(f"{name} {test}: {steps} steps, largest p {whole['p'][steps - 1].max():.3f}, aim {aim:.3f}")
+        print(f"{name} {test}-{kind}: {steps} steps, largest p {whole['p'][steps - 1].max():.3f}, "
+              f"found {found[steps - 1]:.3f}, aim {aim:.3f}")
 
 
 def camera(shape: str) -> None:
@@ -111,7 +128,7 @@ def tests() -> None:
     print("p at the end: 50, 95, 100% of the area | share of plastic work below 5, above 20, above "
           "60 MPa | by state, mean stress over flow stress below -0.1, to 0.25, 0.75, 0.95, above; "
           "the last with p above 0.04")
-    for path in sorted(OUT.glob("p-f*.npz")):
+    for path in sorted(OUT.glob("p-*.npz")):
         _, name, test = path.stem.split("-", 2)
         d, m = np.load(path), h.material(name, 0)
         area, full = d["area"] / d["area"].sum(), np.vstack([0 * d["p"][:1], d["p"]])
@@ -151,7 +168,7 @@ def groups(name: str, route: str, model: str) -> list[str]:
 
 
 def table(route: str, models: list[str]) -> None:
-    for name in TRUTHS:
+    for name in (*TRUTHS, "early"):
         truth = h.material(name, 0)
         print(f"\n{name}: s45/s0, sb/s0 | r at 0, 45, 90 | rb | E, MPa | shear, tension, plane "
               "strain, equibiaxial at 10; at 20 MPa | SSR | converged, same | on bounds | gaps closed")
@@ -165,6 +182,8 @@ def table(route: str, models: list[str]) -> None:
                 if found is None:
                     continue
                 m, converged, same, ssr, bound = found
+                if not all((OUT / f"p-{name}-{t}.npz").exists() for t in tests_of(group)):
+                    continue
                 v, right = ev.properties(m.at(0.01)), mean_truth(name, group)
                 off, d = np.abs(v - right)[[5, 3]], misses(m, truth)
                 reference = off if group == REFERENCE else reference
@@ -243,7 +262,7 @@ def figure(output: Path, sets: list[str], route: str = "exact", work: float = 20
 def main() -> None:
     what, *rest = sys.argv[1:] or ["help"]
     if what == "cut":
-        cut(rest[0])
+        cut(*rest)
     elif what == "camera":
         camera(rest[0])
     elif what == "tests":

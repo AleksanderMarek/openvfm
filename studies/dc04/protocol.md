@@ -369,3 +369,10 @@ A set is **not determined** if fewer than 4 of 8 starts converge to the best end
 - SSR on `full` is higher with a shape than without: more states contradict one fixed surface.
 - The cut set gives sb/s0 lower than the whole one, since the truth at lower work is lower.
 - After the strain fit the cross loses most of the gain (its stress error on a right model grew from 0.05% to 4 to 6%).
+
+## Changes to this part
+
+1. After all fits with exact F, before any run of these two controls. **A clue in the results**: the shapes do 54% (cross), 40% (D) and 30% (hourglass) of their plastic work below 5 MPa, the notched tests 33%, and there the surface of `full` stands still by construction. The cross alone returns sb/s0 1.109 and r at 45 1.40, the values of the truth at 5 MPa. So it may look right because it sees little of the change, not because of its stress states. Two controls, rules unchanged:
+   - **Notched tests cut** where the share of their work below 5 MPa is that of the cross, as `30-low` and so on. If the cut 30+45+60 is as good as the cross alone, low work is the reason and not the states. Expected: better than the whole notched tests, but not as good as the cross.
+   - **Truth `early`**, whose surface changes from 2 MPa, for cross and hourglass, alone and with notched 30+60, `yld` and `bulgelaw`. Expected: the shapes alone get worse than on `full`.
+2. The rule for the cut set names the set with the smallest E, the hourglass (20.6 against 21.6 MPa). The cross was cut too, since it is the only one which meets the rule "it helps".
