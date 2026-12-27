@@ -7,6 +7,7 @@ DC04 is a steel for sheet metal forming. This page tells what we learned from te
 - **Notched tests alone do not determine the Yld2000-2D model.** The fit gives an r-value of 1.94 at 45 degrees, while tensile tests give 1.38. Its stress in biaxial tension is about 4% too low. The force does not show this, because it fits well.
 - **One biaxial point and the flow curve at 0 degrees help.** With both held, the r-value at 45 degrees is 1.63. This fit also predicts the strain across the width of two notched tests best. One of these tests was not in the fit.
 - **The yield surface of DC04 changes its shape during plastic deformation**, mostly in biaxial tension. Our model has a fixed shape. In a simulation, this difference gives the same pattern of errors as in the real tests, but not the same size. It is a part of the explanation, not all of it.
+- **The early load steps raise the r-value.** Without them in the fit, the r-value at 45 degrees falls from 1.94 to 1.60 and 1.74 in our two sets of tests. This agrees with a changing surface, but does not prove it.
 - **The trends count more than the exact numbers.** The tests are few and not perfect, and the numbers depend on how the data are processed.
 
 ## The question
@@ -96,11 +97,26 @@ If the surface is fixed, each fit finds the correct value. If it changes, the pa
 
 **The notched tests see only a part of the yield surface.** In the simulation, the wrong surface agrees with the true one within 2% for the stress states of the test at 45 degrees. That is why the force fits. But the two surfaces have different slopes there, and the slope gives the r-value. In biaxial tension, which the notched tests do not reach, the fitted surface is 21 to 26% too low.
 
+**We then asked which part of the test causes the error.** Every point of the specimen passes low plastic work first, so the early load steps have much weight in the fit. If the surface changes, one fixed surface cannot describe the early and the late part together. A fit without the early part should then give a lower r-value. If the surface is fixed, nothing should change.
+
+We calculated the stress from the first load step, as before. But only the load steps after a plastic work of 10 MPa, reached by half of the points, counted in the fit. The table shows the r-value at 45 degrees from notched tests only.
+
+| | All load steps count | Only the late load steps count |
+|---|---|---|
+| Simulated, fixed surface, true value 1.35 | 1.35 | 1.34 to 1.39 |
+| Simulated, changing surface, exact strain | 2.97 | 1.67 |
+| Simulated, changing surface, with noise | 2.90 to 2.97 | 1.9 to 2.3, not reliable |
+| Real tests, first and second set | 1.94, 1.94 | 1.60, 1.74 |
+
+**The real tests behave like the changing surface.** The biaxial stress also moves in the right direction. In the first set, it rises from 1.08 to 1.16 times the stress at 0 degrees, and the bulge test gives 1.13. Two things weaken this result. With noise, almost none of the simulated fits converged, while all fits to the real tests did. And errors of the calibration or bending of the sheet could also disturb the small strains at the start. We did not simulate these errors.
+
+**Leaving out the early part is no remedy.** In the simulation, the r-value stays too high, because the surface also changes later. We also tried the opposite and stopped the tests earlier. This did not lower the r-value of the real tests.
+
 ## Limits
 
 - **The tests are from an older campaign.** The calibration is poor in three of the seven sound tests. Some sheets bent out of the plane, and the depth of field was limited. We remove the calculated bending from the strain.
 - **The numbers depend on the processing.** The strain calculation at the edges alone moves the r-value at 45 degrees by 0.1.
-- **The evidence is small.** We have one steel, one shape of specimen and two or three good tests at each angle. The strain check used two tests, both at 45 degrees. The simulation of the changing surface used one pattern of noise.
+- **The evidence is small.** We have one steel, one shape of specimen and two or three good tests at each angle. The strain check used two tests, both at 45 degrees. The simulations used three patterns of noise.
 - **The start of yielding matters.** About a third of the plastic work in the simulated tests is done where the tensile and bulge curves are too noisy to show the shape of the surface. Another assumption for this part changed the result, and most of those fits did not converge.
 - **The lean of the rolling direction matters at 60 degrees.** If the two tests at 60 degrees leaned the other way, a fit to the notched tests alone would give 1.4 at 90 degrees and not 2.5.
 - **The loading speed increased in steps** during the tests, which caused small jumps of the force. The author knows and accepts this limit.
@@ -110,7 +126,7 @@ If the surface is fixed, each fit finds the correct value. If it changes, the pa
 - **What else raises the r-value at 45 degrees?** The changing surface explains only a part.
 - **Which input helps most**, the biaxial point or the flow curve at 0 degrees?
 - **Would a model with a changing surface be better?** We have not tried one.
-- **Which tests would add the missing part?** Tests which reach biaxial tension at large strain are the natural candidates. The [study of specimen shapes](../specimens/README.md) looks at other shapes. The general question which tests determine which parameters is [issue 26](https://github.com/AleksanderMarek/openvfm/issues/26).
+- **Which tests would add the missing part?** Tests which reach biaxial tension at large strain are the natural candidates. In a simulation, we replaced the notched test at 45 degrees by a shape with more shear. An hourglass shape lowered the r-value from 2.97 to 1.95, but it corrected the biaxial stress less well. The [study of specimen shapes](../specimens/README.md) looks at other shapes. The general question which tests determine which parameters is [issue 26](https://github.com/AleksanderMarek/openvfm/issues/26).
 
 ## What went wrong at first
 

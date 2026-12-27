@@ -5,6 +5,6 @@
  ["The start of yielding matters.",
   "A third of the plastic work is done below 5 MPa, where the curves are too noisy to show how the surface changes.\nA simulation which changes from 2 MPa gives another result, and most of its fits did not converge."],
  ["The data are few.",
-  "One steel, one shape of specimen. The strain check used two tests, both at 45 degrees. One seed of noise in the simulation."],
+  "One steel, one shape of specimen. The strain check used two tests, both at 45 degrees."],
  ["Next.",
   "A model whose surface changes with plastic work, and tests which reach biaxial tension at large strain. Neither is started."]]

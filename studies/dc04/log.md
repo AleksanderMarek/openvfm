@@ -750,7 +750,7 @@ Question of the author: do the sensitivity-based fields make the fit look mostly
 
 - The notches count more than the average point, about twice at most in DN-45-3. Only α7 lives there: 58 to 61% of its weight is in points which end above 20 MPa.
 - In time it is the other way round: most of the weight is at low plastic work, because each load step counts about the same and every point passes low work first.
-- The weights follow from the choice of load steps and the scaling of the fields. Whether a fit without the early steps gives another r at 45 degrees was not tested.
+- The weights follow from the choice of load steps and the scaling of the fields. A fit without the early steps gives another r at 45 degrees: last section.
 - In exact FE fields of six shapes pulled at 45 degrees (deep-notched, hourglass, spline notch, D, perforated cross, compliant), none has more than 0.05% of its area with a mean of s11 and s22 above 0.9 of the yield stress and more than 10 MPa of plastic work.
 
 ## Shapes with shear at 45 degrees instead of the notched test (2026-12-27)
@@ -892,3 +892,48 @@ The rule had no comparison with 30+60 alone or at equal work, so "helps" is less
 - Plane stress; in a sheet of 1.5 mm the radii of 0.4 to 1 mm of the cross are below the thickness.
 - Test at 45 degrees only. Notched tests use the low region of 17.6 mm, the shapes the region of `studies/specimens`.
 - Truths share seeds, so `fixed` and `full` have the same noise. Three seeds are a range.
+
+## Notched tests without their late, or without their early load steps (2026-12-27)
+
+Question and expectations: last part of `protocol.md`. Commands: docstring of `trim.py`; `trim.py table` prints every fit, `trim.py plot` draws r at 45. `trimNN`: the test stops where NN% of its plastic work was done below 5 MPa. `from5`, `from10`: only load steps count from the one where the median plastic work reaches 5 or 10 MPa; stress is integrated from the first one (`leave_out_early` in `yld2000.rs`). `from0` repeats the usual fit exactly, for real set 2 and `full`.
+
+r at 45 (starts of 8 which converged). Below 4 the fit is not determined.
+
+| Model `yld` | whole | trim45 | trim54 | trim70 | from5 | from10 |
+|---|---|---|---|---|---|---|
+| real set 1 | 1.94 (7) | 2.47 (0) | 2.77 (0) | 1.98 (0) | 1.69 (8) | **1.60 (8)** |
+| real set 2 | 1.94 (8) | 2.02 (8) | 2.04 (8) | 2.00 (8) | 1.86 (0) | **1.74 (8)** |
+| `full`, exact | 2.97 (8) | 2.36 (0) | 1.80 (6) | 1.65 (8) | 2.21 (0) | 1.67 (7) |
+| `full`, noise, 3 seeds | 2.97, 2.90, 2.95 (8) | 2.94, 2.65, 2.96 (0, 0, 8) | 1.82, 2.08, 1.83 (2, 0, 5) | 1.65, 1.71, 1.67 (8) | 2.24, 2.37, 2.39 (0) | 2.04, 1.91, 2.30 (0, 0, 1) |
+| `early`, exact | no end | 5.03 (1) | 4.88 (1) | 3.66 (7) | 2.29 (0) | 1.67 (8) |
+| `fixed`, exact | 1.35 (8) | 1.35 (8) | 1.35 (8) | 1.36 (8) | 1.35 (8) | 1.36 (8) |
+| `fixed`, noise, 3 seeds | 1.35 (8) | 1.35, 1.36, 1.35 (8) | 1.35, 1.36, 1.35 (8) | 1.34, 1.38, 1.37 (8, 6, 8) | 1.35, 1.35, 1.33 (3, 4, 4) | 1.39, 1.34, 1.34 (0, 3, 3) |
+
+| sb/s0, `yld` | whole | from5 | from10 |
+|---|---|---|---|
+| real set 1 / set 2 | 1.080 / 1.097 | 1.143 / 1.100 | 1.155 / 1.113 |
+| `full`, exact | 0.969 | 1.016 | 1.095 |
+| `early`, exact | | 1.011 | 1.095 |
+| `fixed`, exact | 1.131 | 1.131 | 1.130 |
+
+| r at 45, `bulgelaw` | whole | trim54 | trim70 | from5 | from10 |
+|---|---|---|---|---|---|
+| real set 1 / set 2 | 1.63 / 1.68 | 1.62 / 1.67 | 1.60 / 1.65 | 1.63 / 1.67 | 1.62 / 1.63 |
+| `full` / `early`, exact | 1.49 / 1.64 (0) | 1.40 / 1.52 | 1.36 / 1.37 | 1.50 / 1.50 | 1.52 / 1.53 |
+| `fixed`, exact | 1.35 | 1.35 | 1.35 | 1.35 | 1.35 |
+
+- **Late steps cut**: r at 45 of the real tests does not fall. Set 1 has no end, set 2 rises by 0.1. It falls in `full`, whose surface stands still below 5 MPa, but in `early` it is still 4.9 at 54%, so no fall does not rule out a changing surface.
+- **Early steps without weight**: r at 45 falls and sb/s0 rises in both real sets, and with exact F also in `full` and `early`, to the same 1.67 and 1.095. This no longer depends on what the surface does below 5 MPa. `fixed` stays.
+- With noise `full` falls too, to 1.9 to 2.3, but with 0, 0 and 1 of 8 starts converged. The real fits converge better than the simulated ones; the reason is not known.
+- `from10` does not give the truth (1.37 at 20 MPa): the fixed surface reads 1.67 free, 1.52 with bulge point and law held. So a part of the gap of the real 1.62 to the dogbones may be the same bias.
+- **Not proven**: errors of calibration and bending also act most on the small early strains, and no simulated test has them.
+- Five `from10` and `from5` fits needed more than 25 minutes and were repeated with a longer limit; none of them converged from 4 starts.
+
+| Expected | Found |
+|---|---|
+| Cut: `full` to 1.80, `early` less | 1.80; `early` 4.88 |
+| Cut: `fixed` within 0.05, with noise 0.15 | 0.01 and 0.03 |
+| Cut: real `yld` to about 1.7 | **no**: not determined, and 2.04 |
+| Cut: real `bulgelaw` less than 0.1 | 0.01 |
+| Early out: `fixed` right, more scatter with noise | yes; r at 45 within 0.05, fewer starts converge |
+| Early out: `full` falls, real falls | yes with exact F, not determined with noise; real yes |
