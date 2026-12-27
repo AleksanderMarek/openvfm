@@ -264,3 +264,63 @@ Also: width over thickness strain within 1 mm of the notch at half height (`notc
 3. Before any result was compared: the motion of the cuts passes through the load steps without corners (a cubic which does not overshoot), in 12 increments each. With corners CalculiX cut each load step several times. Trials on a coarse mesh (800 elements) for this had only their force looked at: within 2% for the last load steps.
 4. Before any result was compared: **solids `C3D20R`, one layer, written directly instead of `S8R`**. CalculiX turns `S8R` into the same solids, but its equations between the nodes left residual forces beside the cuts which no iteration removed, so runs with the real motion stood still at the last load step. The motion of the middle and the slopes are given to the nodes of both faces: normals stay straight and normal on the cuts, the thickness is free. Elements of 1.4 mm, 0.45 mm at the notches.
 5. **After** the results of DN-45-3 and of two sets of DN-45-4: DN-45-3 once more with the rolling direction leaning to the other side, dogbone and notched set, because its sign rests on the day of the test. The main result keeps the sign found before.
+
+# Differential hardening, 2026-12-27
+
+Written before the first fit. The three truths were made, and the FE runs had started; no fit and no strain of them had been looked at. **Question of the author**: the measured yield surface changes shape with plastic work (differential work hardening). Can that explain what fits with a *fixed* Yld2000-2D surface show on the real notched tests?
+
+| | r at 45 | equibiaxial stress over that at 0 | strain ratio rb |
+|---|---|---|---|
+| dogbones and bulge test, 5 to 60 MPa of plastic work | 1.43 to 1.22 | 1.11 to 1.25 | 0.96 to 0.72 |
+| real set 1, free fit (`yld`) | 1.94 | 1.08 | |
+| real set 1, bulge point 1.130 and 0.77 and the law at 0 degrees held (`bulgelaw`) | 1.63 | held | held |
+| fixed truth 1.35, simulated with noise, `yld`; `bulgelaw` | 1.33; 1.32 | 1.13 | |
+
+## Truths
+
+`studies/dc04/hardening.py truths`. Stress ratios at equal plastic work and slopes of the transverse strain at 12 levels from 5 to 60 MPa (p 0.022 to 0.187), mean of the specimens, then a parabola in the logarithm of the work, then eight alphas at each level. Constant outside. Flow curve at 0 degrees 164 + 459 p^0.43, exponent 6, E = 200000, nu = 0.3.
+
+- `fixed`: the set of the paper at 10 MPa, as in data/yld2000_dn. The control.
+- `biaxial`: only the equibiaxial stress ratio follows the measurement; the other seven properties are those of `fixed`.
+- `full`: all stress ratios, all r-values and rb follow the measurement.
+
+The deep-notched specimen of data/yld2000_dn: the same three meshes, pulls (30, 45, 60 degrees) and 50 load steps.
+
+## Fits
+
+30+45+60 together, exact F: `yld`, `bulge`, `yldlaw`, `bulgelaw` and `hill`, all `half`, eight starts, bounds as before. `bulge` holds 1.130 and 0.77 as in the real fits, though the truth changes. As measured: the same images, noise and strain fit as `sim1`, for `full` and `fixed` at least. SSRs of different sets only with common fields (`weigh`).
+
+**The truth has no single r at 45.** A fit is compared with the mean over the plastic work of the three tests (each increment of work counts at its own level), and with the range over the levels in which 90% of the work is done.
+
+## The measure
+
+*Share* = (r at 45 of the fit of `full`, less that of the same fit of `fixed`, less the difference of the two truths at the mean level) / (r at 45 of the same real fit, less 1.38 of the dogbones, less the error of the same fit of `fixed`). So 1 means that differential hardening produces the whole excess, 0 nothing. It is taken for `yld` (real excess 0.56) and `bulgelaw` (0.25), from exact F; the measured route is reported beside it.
+
+| | For the hypothesis | Against | Else |
+|---|---|---|---|
+| r at 45 | share at least 0.5 in both `yld` and `bulgelaw` | below 0.2 in both | mixed |
+| Equibiaxial stress of `yld` | below the mean of the truth by at least 0.025 (half of the real 0.05) | not below it by 0.01 | mixed |
+| Whole field: fitted fixed set (`bulgelaw`) under the motion of `full`, RMS of 11 at the last step | at least 400 microstrain, about half of the real 751 and 963 | below 200 | mixed |
+
+The hypothesis explains the real tests only if all three are *for*. It is rejected as the main cause if r at 45 is *against*, whatever the others say.
+
+## Expectations
+
+If the hypothesis is right:
+
+- r at 45 of `full` ends **above every value the material has** (above 1.43), because the fit trades it for the biaxial strength which it cannot let grow, and the constraint of the bulge test lowers it again, as in the real tests.
+- The free fit puts the equibiaxial stress too **low**, near 1.10 or less.
+- The SSR of `full` with exact F is many times that of `fixed`, and holding bulge point and law raises it further, by more than in `fixed`.
+- `biaxial` shows most of the effect, since the biaxial ratio changes most.
+
+What I think is more likely, before any fit: a fixed surface fitted to a changing one gives a mean of it. So r at 45 stays within 1.25 to 1.45, and the equibiaxial stress near the value at the mean level of work, about 1.15, which is *above* 1.13 and not below. The r-values of the material fall with work, which alone pulls the fitted r at 45 down, not up. The SSR rises clearly. The strain error is a few hundred microstrain.
+
+Checks which must hold first: `fixed` with exact F returns its truth within 0.05 in every r and 0.5% in stress; the forward run with the truth itself gives the strain of the truth within 20 microstrain.
+
+## The forward run
+
+The elements of the truth's own mesh whose nodes are all within 15 mm of the middle, with the motion of `full` at 45 degrees on every node of the two cut edges, free elsewhere, plane stress. Sets: `full` itself (control), the fits `yld` and `bulgelaw` of `full`, and the reference set `fixed`. Exact logarithmic strain on a grid of 0.14 mm, all points up to 14 mm from the middle, last load step; also for the 17.6 mm of the measured region. The real numbers contain DIC noise, bending and the strain fit, about 100 microstrain in 11.
+
+## Changes to this part
+
+1. 2026-12-27, after the fits with exact F and the first forward runs of the three truths, before any run of this one: **a fourth truth, `early`**, is `full` with the measured change followed from 2 MPa instead of 5. Reason: half of the plastic work of the notched tests is done below 7.5 MPa, a third below 5 MPa, where the shape of `full` stands still while the measured equibiaxial ratio still rises from 1.06 to 1.11. The bulge test is less certain there. The rules above stay with `full`; `early` shows how much this choice matters.

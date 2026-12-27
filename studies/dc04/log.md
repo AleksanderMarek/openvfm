@@ -592,3 +592,145 @@ The set `bulge` (set 1, bulge test and law held, r 1.78, 1.63, 2.00) through the
 **Is it the constraint or the set of tests?** The notched set above is a fit to all seven tests. The free fit of set 1 (`notched-set1`), with the same tests as `bulge`, gives almost the same as the notched set: 1704, 1008, 1027, all 2456 in DN-45-3; 2016, 1240, 878, all 2672 in DN-45-4. So the gain comes from the bulge test and the held law together. Which of the two gives it is not separated.
 
 **What the constraints cost.** `weigh real set1`, all sets on the virtual fields of the free fit: free 0.168, bulge point 0.186, law held 0.299, both 0.255, dogbone set 1.02. (Both is lower than law alone because each fit was made on its own fields.) The weakest direction of the free fit (`trace`) is mostly alpha 3 against alpha 6, which are what the bulge point fixes.
+
+## Differential hardening: a surface which changes with plastic work (2026-12-27)
+
+Question of the author: can a yield surface which changes shape with plastic work explain what the fits with a fixed Yld2000-2D surface show on the real notched tests? Rules and expectations, committed before the fits: last part of [`protocol.md`](protocol.md). Program: `hardening.py`, `hardening.sh`. Material in FE: `scripts/fe/umat_evolving.f`, `evolving.py`.
+
+**In short**
+
+- **By the rules set beforehand the answer is mixed.** Differential hardening of the measured size does bias the fits, in the direction of the real ones: r at 45 rises above every value the material has, the equibiaxial stress falls, and holding the bulge point brings r at 45 down again. A fixed truth does none of this.
+- **It does not fit in size.** The free fit goes much further than the real one (r at 45 2.97 against 1.94). With bulge point and law held it goes less far (1.49 against 1.63): 0.29 of the real excess.
+- **The strain itself speaks against it as the only cause.** Without any fit, r read beside the notch at 45 degrees is 1.40 in the simulated test, 1.55 to 1.90 in the real ones. The dogbone and bulge set misses the width strain of `full` by 474 microstrain, that of the real tests by 1725 and 1262.
+
+```sh
+studies/dc04/hardening.sh fe exact dic measured forward table    # all stages; needs the UMAT, see its head
+target/release/examples/dc04_yld2000 fit dc04_hardening/full_exact yldlaw half 30+45+60
+target/release/examples/dc04_yld2000 weigh dc04_hardening/full_exact 30+45+60 SET1 SET2 ...
+```
+
+### The truths
+
+Mean of three dogbones at an angle and of two bulge tests at equal plastic work, smoothed by a parabola in ln W. The range of the specimens is a mean over the levels.
+
+| Plastic work, MPa | 5.0 | 9.8 | 19.4 | 38.2 | 60.0 | Range of specimens | `fixed` |
+|---|---|---|---|---|---|---|---|
+| p | 0.022 | 0.040 | 0.072 | 0.129 | 0.187 | | |
+| s45/s0 | 1.047 | 1.044 | 1.040 | 1.036 | 1.032 | 0.012 | 1.040 |
+| s90/s0 | 1.026 | 1.019 | 1.013 | 1.007 | 1.003 | 0.003 | 1.014 |
+| sb/s0 | 1.110 | 1.149 | 1.189 | 1.228 | 1.253 | 0.010 | 1.130 |
+| r0 | 1.99 | 1.95 | 1.87 | 1.74 | 1.62 | 0.15 | 1.91 |
+| r45 | 1.43 | 1.42 | 1.37 | 1.29 | 1.22 | 0.14 | 1.35 |
+| r90 | 2.10 | 2.11 | 2.06 | 1.97 | 1.88 | 0.22 | 2.05 |
+| rb | 0.96 | 0.84 | 0.76 | 0.73 | 0.72 | 0.09 | 0.77 |
+
+- **Not only the biaxial stress changes**: all r-values fall by 0.2 to 0.4, and rb falls from 0.96 to 0.72. The two bulge tests agree on the fall of rb, not on its size.
+- **Equal p is equal work**: seq has degree one and the flow is associated, so s : dep = seq dp = Y(p) dp for any stress state, also while the alphas change. The one-element tests confirm it.
+- Every surface is convex (Yld2000-2D is for any alphas; least curvature 0.029 of the largest), and no direction of stress softens (least hardening 0.90 of that at 0 degrees).
+- **Range**: at the last step p in the measured region is 0.027 to 0.096 (5 to 95% of the area), at most 0.127, or 37 MPa. Nothing leaves the measured range at the top. At the bottom a third of the plastic work is done below 5 MPa, where the shape of `full` stands still; the median is 7.6 MPa. Hence the fourth truth `early`, which follows the change from 2 MPa (sb/s0 1.06); added after the first results, protocol, change 1.
+
+### Checks
+
+| Check | Largest error |
+|---|---|
+| Constant alphas against `umat_yld2000.f`: 60 random increments, all components | below 1e-6 MPa |
+| The same, whole notched tests at 30, 45, 60 on the same mesh, against data/yld2000_dn | 0.07 MPa in stress, 0.019% in force; the alphas of `fixed` are scaled by 0.017% |
+| Tangent against differences | 5.5e-10 relative |
+| UMAT against the Python update, plane stress, random path | 2.0e-9 MPa |
+| One element in tension at 0, 45, 90, made-up strong evolution, against curves integrated from the ratios | below 0.005% in stress, 21, 41, 31 microstrain in width |
+| One element with the strains of equibiaxial tension, from the ratio and rb which went in | 0.07% in stress, no shear |
+| Notched tests, FE against Python with the strain of the FE, all integration points of the region and all steps | 0.10 MPa RMS, 2.7 MPa at most; where the stress through the thickness is below 0.5 MPa (99%) 0.09 RMS, 1.7 at most |
+| Forward run with the truth itself | 1 microstrain, force 0.00% |
+
+### Fits
+
+30+45+60, half updates. Converged of 8 starts; all converged ones are the same. s0 is the stress at p = 0.002, truth 195.7. SSRs have their own fields, so compare them down a column of the same model only.
+
+| Fit | Input | s45/s0, s90/s0 | sb/s0 | r at 0, 45, 90 | s0 | SSR | Converged |
+|---|---|---|---|---|---|---|---|
+| **truth `fixed`** | | 1.040, 1.014 | 1.130 | 1.91, 1.35, 2.05 | 195.7 | | |
+| `yld` | exact F | 1.042, 1.014 | 1.131 | 1.93, 1.35, 2.05 | 195.2 | 0.00016 | 8 |
+| `bulge` | exact F | 1.040, 1.013 | held | 1.92, 1.35, 2.05 | 195.5 | 0.00018 | 8 |
+| `yldlaw` | exact F | 1.039, 1.012 | 1.129 | 1.92, 1.35, 2.05 | held | 0.00024 | 8 |
+| `bulgelaw` | exact F | 1.039, 1.012 | held | 1.92, 1.35, 2.05 | held | 0.00025 | 8 |
+| `yld` | DIC | 1.035, 1.011 | 1.125 | 1.81, 1.34, 2.02 | 196.7 | 0.115 | 8 |
+| `bulge` | DIC | 1.046, 1.018 | held | 1.87, 1.34, 2.04 | 194.7 | 0.175 | 8 |
+| `yldlaw` | DIC | 1.040, 1.015 | 1.127 | 1.83, 1.34, 2.04 | held | 0.131 | 8 |
+| `bulgelaw` | DIC | 1.040, 1.016 | held | 1.84, 1.32, 2.01 | held | 0.215 | 8 |
+| **truth `biaxial`, mean over work** | | 1.040, 1.014 | 1.139 | 1.91, 1.35, 2.05 | 195.7 | | |
+| `yld` | exact F | 1.056, 0.999 | 1.013 | 1.67, 2.22, 2.58 | 190.6 | 0.071 | **0** |
+| `bulge` | exact F | 1.122, 1.044 | held | 2.14, 1.64, 2.74 | 184.0 | 0.279 | 8 |
+| `yldlaw` | exact F | 1.019, 0.989 | 0.914 | 1.70, 3.36, 2.76 | held | 0.166 | 8 |
+| `bulgelaw` | exact F | 1.043, 1.021 | held | 1.94, 1.42, 2.22 | held | 1.004 | 8 |
+| **truth `full`, mean over work** | | 1.045, 1.021 | 1.139 | 1.95, 1.42, 2.10 | 195.7 | | |
+| `yld` | exact F | 1.106, 1.042 | **0.969** | 1.49, **2.97**, 2.98 | 182.3 | 0.127 | 8, alpha 6 on its bound |
+| `bulge` | exact F | 1.129, 1.056 | held | 2.23, **1.71**, 2.77 | 183.9 | 0.254 | 6 |
+| `yldlaw` | exact F | 1.025, 0.981 | 0.909 | 1.71, 3.47, 3.14 | held | 0.160 | 7 |
+| `bulgelaw` | exact F | 1.051, 1.038 | held | 1.99, **1.49**, 2.33 | held | 1.382 | 8 |
+| `yld` | DIC | 1.090, 1.039 | 0.962 | 1.43, 2.84, 2.76 | 185.2 | 0.200 | 8, alpha 6 on its bound |
+| `bulge` | DIC | 1.130, 1.060 | held | 2.15, 1.67, 2.71 | 184.4 | 0.328 | 8 |
+| `yldlaw` | DIC | 1.014, 0.982 | 0.842 | 1.66, 5.45, 3.51 | held | 0.242 | 8, alpha 8 on its bound |
+| `bulgelaw` | DIC | 1.052, 1.042 | held | 1.91, **1.46**, 2.28 | held | 1.607 | 8 |
+| **truth `early`, mean over work** | | 1.047, 1.025 | 1.130 | 1.94, 1.41, 2.09 | 195.7 | | |
+| `bulge` | exact F | | held | 2.22, 1.65, 2.61 | 182.9 | 0.185 | **0** |
+| `yldlaw` | exact F | 1.021, 0.975 | 0.861 | 1.73, 4.53, 3.57 | held | 0.206 | 8 |
+| `bulgelaw` | exact F | 1.089, 1.070 | held | 1.72, 1.64, 2.55 | held | 8.492 | **0** |
+| *real set 1* `yld` | DIC | | 1.08 | 1.84, 1.94, 2.45 | 194.6 | 0.168 | 7 |
+| *real set 1* `bulge` | DIC | | held | 2.00, 1.78, 2.42 | | 0.181 | 8 |
+| *real set 1* `yldlaw` | DIC | | | 1.74, 2.16, 2.81 | held | 0.320 | |
+| *real set 1* `bulgelaw` | DIC | | held | 1.78, 1.63, 2.00 | held | 0.483 | 8 |
+
+Hill48, r at 0, 45, 90, sb/s0, SSR: `fixed` exact 1.16, 1.14, 1.26, 1.059, 0.018 and DIC 1.13, 1.12, 1.23, 1.053, 0.019; `biaxial` exact 1.18, 1.15, 1.28, 1.066, 0.054; `full` exact 1.21, 1.17, 1.28, 1.066, 0.051 and DIC 1.19, 1.15, 1.25, 1.060, 0.052; `early` exact 1.21, 1.14, 1.29, 1.067, 0.111. Real set 1: 1.22, 1.23, 1.32, SSR 0.053. All 8 of 8.
+
+DIC: the images, speckles, noise and settings of `sim1`, one seed, made again for `fixed` with the same result.
+
+- **DIC and strain fit change little** (r at 45 by 0.03 with the bulge point held, 0.13 in `yld`). The model is the cause.
+- **The biaxial stress alone does most of it**: `biaxial` has a constant r of 1.35 and its fits give 1.64 and 1.42. The falling r-values, which would pull r down, do not cancel it.
+- **The optimiser is right by its own measure.** On `full`, with common fields, the set with the mean properties of the truth has a larger SSR than the wrong set of `yld` with each of five kinds of fields: 1.64 against 0.75 (fields of the truth), 0.76 against 0.13 (fields of `yld`), 0.55 against 0.28, 1.60 against 1.06, frozen 1.09 against 0.61. On `fixed` it is the reverse, 0.008 against 1.84. A fit started at the mean of the truth also leaves it for the same end. So a wrong shape compensates in these tests for a change which the model does not have.
+- Frozen fields go the same way: `full` 3.17, 2.89, 5.08, sb/s0 0.946; `fixed` 1.92, 1.34, 2.06.
+- **Seen afterwards**: the free laws change as in the real tests. `bulge` on `full` has s0 of 184 and n = 0.49 (real 187 and 0.54; `fixed` 195 and 0.44).
+
+### Against the rules
+
+| | Found | Answer |
+|---|---|---|
+| r at 45, share of the real excess, exact F | `yld` 2.8, `bulgelaw` 0.29 | mixed |
+| sb/s0 of `yld` below the mean of the truth | 0.969 against 1.139 | for |
+| 11 of `bulgelaw` under the motion of `full`, up to 14 mm | 331 microstrain | mixed |
+
+**My own expectation was wrong**: that the fit gives a mean of the changing surface, with r at 45 of 1.25 to 1.45 and sb/s0 near 1.15. A share of 2.8 meets "at least 0.5", but it is not agreement either. The rule did not foresee it.
+
+### Forward runs
+
+Fixed sets under the motion of `full` at 45 degrees, last load step, RMS in microstrain, predicted less true. The real tests were compared on 17 282 points, which is the region of 17.6 mm (up to 8.8 mm from the middle), not 14 mm as in the rule. So the right half is like the real numbers.
+
+| Set | to 14 mm: 11, 22, 12, all | to 8.8 mm: 11, 22, 12, all | Force, % |
+|---|---|---|---|
+| `full` itself | 0, 1, 1, 2 | 0, 1, 1, 2 | 0.00 |
+| dogbone and bulge (`fixed`) | 342, 164, 195, 469 | 474, 197, 267, 638 | 0.74 |
+| `bulgelaw` of `full` | 331, 287, 213, 531 | **458, 381, 288, 721** | 0.87 |
+| `yld` of `full` | 3995, 2193, 1309, 4920 | 5560, 2894, 1784, 6756 | 0.19 |
+| *real DN-45-3*, dogbone and bulge | | 1725, 918, 1037, 2443 | 1.5 |
+| *real DN-45-3*, set 1 with bulge | | 751, 976, 870, 1741 | 2.2 |
+| *real DN-45-3*, free fit of all tests | | 1646, 1015, 1015, 2408 | 2.3 |
+
+- For the set with bulge point and law held, the width strain has the size of the real one, half to two thirds: 458 against 751 and 963.
+- **The order of the sets is not the real one.** In the real tests the fitted set is much better than the dogbone set in 11 (751 against 1725). Here they are equal. And `yld` of `full` is far worse than anything in the real tests.
+- `yld` has the best force of the fixed sets here and by far the worst strain: neither SSR nor force warns of it.
+- The error maps are smooth, largest beside the notches and in the middle.
+
+**r beside the notch**, by `notch_ratio.py`, simulated DIC at 30, 45, 60: `fixed` 1.48, 1.32, 1.53; `full` 1.57, 1.40, 1.60. Real sound tests at 45: 1.84, 1.90, 1.55; at 30 1.77 and 1.72; at 60 1.89 and 1.66. This needs no constitutive fit. The change from `fixed` to `full` is that of r itself at low work.
+
+### Limits
+
+- The mean dogbone and bulge data define `full`; r of single dogbones differs by 0.14 at 45 degrees.
+- Isotropic elasticity, no kinematic hardening, no rate effect, exponent 6 at all levels.
+- `early` shows that the result with the constraint depends on the first 5 MPa: r at 45 of 1.64, near the real 1.63, but not converged and with an SSR of 8.5, against 0.48 in the real tests. No forward run and no DIC of it. Its fit `yld` had no end after 25 minutes and was stopped.
+- One seed of noise, one specimen shape; forward at 45 degrees only, plane stress, no strain fit on either side.
+- The force and the number of load steps of the real tests (about 32, 39, 32) differ from the simulated ones (50 each), so SSRs of real and simulated tests agree in order of size at best.
+
+### Open
+
+What else raises the width strain of the real notched tests beside the notch. A second cause, in the sheet or in the measurement, is needed for the step from 1.40 to between 1.55 and 1.90.
+
+**Proposal for stage 2** (not started): make `fixed` and `full` of the shapes of `studies/specimens` (hourglass, D, perforated cross) and fit each alone and with the notched tests, exact F only. A shape exposes the mismatch if `yld` on `full` stays near the mean of the truth, or if notched and new shape together leave a residual far above that of `fixed`. Rank the shapes by the spread of work between plane strain and equibiaxial tension at equal p. Run the cruciform first, since it reaches equibiaxial tension.
