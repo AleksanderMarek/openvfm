@@ -1,6 +1,6 @@
 ---
 name: judge-results
-description: Judge results before they are believed. Use when an identification, DIC run, study or timing has produced numbers, when a result changed or surprises, and before you report a conclusion, publish a number or change a default.
+description: Judge results before they are believed, and take a study apart into its factors. Use before the first fit of a study, when an identification, DIC run, study or timing has produced numbers, when a result changed or surprises, and before you report a conclusion, publish a number or change a default.
 ---
 
 # Judge a result before you report it
@@ -40,24 +40,30 @@ Open them yourself, before the statistics convince you: the first and last image
 
 Look for errors along edges, at corners and at the loaded ends, for stripes, for a histogram with two separate peaks, and for a pattern which stays the same in all load steps.
 
-## 3. Compare like with like
+## 3. Take the study apart
 
-List every difference between the two sides: data, region, strain fit, order of the bending correction, virtual fields, seeds, version of the program, date of the dataset. Only the one under study may remain. Otherwise run the missing partner, or name the difference before the number.
+When a result does not fit, or a conclusion rests on it, work through this loop. In a study, do points 1 and 2 before the first fit.
 
-- Simulated tests with frozen SBVFs were compared with real ones with normal SBVFs: ratio 0.48. With the same fields on both sides it was 0.83 (normal) and 0.56 or 0.43 (frozen, by choice of tests).
-- A loss blamed on the bending correction was an old local dataset with faulty edge points. Run the unchanged method on the same files first.
-- Exact displacements at the points of the FE export gave r = 1.823, at the points of the DIC 1.848. Compare noisy data with exact data at the same points.
+1. **List every factor which could cause it**: input data, processing, model, virtual fields, optimiser, and what the test can see at all. Include what everyone takes for granted.
+2. **Mark each one tested, assumed or inherited.** Trace the inherited ones to their source: who made the file, with which settings and version, and does it agree with the raw data or the paper? A study of real tests was fitted for a long time before anybody asked how its old displacement files had been processed. A loss blamed on a correction was an old local dataset with faulty edge points.
+3. **Estimate how far each factor can move the result.** Start with those which are large and cheap to test. Try the existing settings before you write code: one divisor of the update rule reduced 382 evaluations to 72, after new solver code had been proposed.
+4. **Isolate one factor**, and write the expected effect down first. Switch the suspected cause off, or replace one stage by exact data (exact F, exact displacements, DIC without noise, DIC with noise). Test it also in a simulation with a known truth, if there is one. Several convincing explanations failed this.
+5. **Keep a table in the log**: factor, effect, status (cause, part of the cause, ruled out, not tested). "Explains 0.1 of the 0.5" is a result.
+6. **Go back to the assumptions** when the effects do not add up to the gap, or when a new result contradicts an old one. The model or the question may be wrong.
+
+**Both sides of a comparison may differ in one thing only.** Check data, region, strain fit, order of the bending correction, virtual fields, seeds, version of the program and date of the dataset. Otherwise run the missing partner, or name the difference before the number.
+
+- Simulated tests with frozen SBVFs against real ones with normal SBVFs gave a ratio of 0.48. With the same fields on both sides it was 0.83 (normal) and 0.56 or 0.43 (frozen, by choice of tests).
+- Exact displacements at the points of the FE export gave r = 1.823, at the points of the DIC 1.848.
 - "Finer mesh" also meant "another mesh", because gmsh does not repeat one.
 
-## 4. Explain what does not fit
+**Read the pattern to find the factor.**
 
-- **The same sign in every repeat is a bias, not scatter.** Find the stage: replace the input by exact data, one stage at a time (exact F, exact displacements, DIC without noise, DIC with noise). An r-value low with three sets of seeds was the strain fit and the cropped region, not noise.
-- **Scatter larger than expected has a source common to all points.** Noise of pixels averages out over 26000 points; a movement of the cameras does not.
-- **Only the seed changed, and the effort or the result jumped**: the first case may have been the lucky one. Try more seeds, then trace the iterations.
-- **Test your explanation** by switching its cause off. Several convincing ones were wrong, for example that corners at the cut caused the low r-value.
-- **Try the existing settings before you write code.** One divisor of the update rule reduced 382 evaluations to 72; new solver code had been proposed.
+- *The same sign in every repeat* is a bias, not scatter. An r-value low with three sets of seeds was the strain fit and the cropped region, not noise.
+- *Scatter larger than expected* has a source common to all points. Noise of pixels averages out over 26000 points; a movement of the cameras does not.
+- *Only the seed changed, and the effort or the result jumped*: the first case may have been the lucky one. Try more seeds, then trace the iterations.
 
-## 5. Say what the result cannot show
+## 4. Say what the result cannot show
 
 None of these proves correct parameters: a small residual, agreement of all starting points, a plausible minimum, one good noise seed, or a value close to the truth. Errors of smoothing and noise cancel, so give the error without noise beside the worst seed. The reasons and the better checks are in [Judge the result](../../../docs/data-preparation.md#5-judge-the-result).
 
@@ -65,4 +71,4 @@ A method tuned on one specimen is judged on another.
 
 ## Done when
 
-Each number in your headline has: an expectation, the run it comes from, a picture you opened, and a partner which differs in one thing. Each surprise has a tested cause, or stands at the top as unexplained. To write the explanation for a person, follow the skill `technical-docs`.
+Each number in your headline has: an expectation, the run it comes from, a picture you opened, and a partner which differs in one thing. Each surprise has a tested cause, or stands at the top as unexplained. Each factor of a study is in its table with a status. To write the explanation for a person, follow the skill `technical-docs`.

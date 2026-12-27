@@ -1,6 +1,6 @@
 # The datasets one by one
 
-"The user" is the author of the project. Data of the studies (`dc04`, `dc04_w`, `dc04_double`, `hill_dn`, `yld2000_dn`, `paper_2017_linear`) are described in `studies/AGENTS.md`.
+"The user" is the author of the project. Data of the studies (`dc04`, `dc04_w`, `dc04_double`, `hill_dn`, `yld2000_dn`, `paper_2017_linear`) are described in [STUDIES.md](STUDIES.md).
 
 ## Public
 
