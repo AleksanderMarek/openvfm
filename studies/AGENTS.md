@@ -10,4 +10,4 @@ Read `AGENTS.md` at the root first: its rules on correctness, conventions and su
 - Once a question is settled, condense its log and name the last commit with the full text. Never drop a miss or a rejected option, and do not make a result look better.
 - Use the public interface of the solver. If something is missing there, make it a general feature with its own `core` ticket.
 - Programs stay `cargo run --release --example <name>`; a new one needs an entry in `Cargo.toml`.
-- There are no new experiments: measured data are the existing DC04 tests, everything else is simulated or openly published. Each dataset is described in [`STUDIES.md`](../.claude/skills/datasets/STUDIES.md) of the skill `datasets`: read its entry before you use it.
+- There are no new experiments: measured data are the existing DC04 tests, everything else is simulated or openly published. Each dataset is described in the `AGENTS.md` of the study which makes it: [`dc04`](dc04/AGENTS.md) (measured tests), [`anisotropy_fe`](anisotropy_fe/AGENTS.md) (`hill_dn`, `yld2000_dn`), [`paper_2017`](paper_2017/AGENTS.md). Read the entry before you use the data, also from another study.

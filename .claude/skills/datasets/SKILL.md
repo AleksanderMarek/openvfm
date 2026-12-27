@@ -15,7 +15,7 @@ description: Choose, read or make test data for the solver. Use before you run a
 | Is the solver correct? | exact F: `von_mises/exact` of the public dataset; for linear hardening `fe_hole_notches_exact` |
 | Is a strain fit or a filter good? | exact displacements **and** realistic noise with several seeds, on two specimens: the public one and `fe_hole_notches` (tight notches) |
 | Does it stand real noise? | simulated data with a chosen noise level, see `virtual-test`; then the measured DC04 tests, whose parameters are unknown |
-| Anisotropy with a known answer | `yld2000/` of the public dataset; `hill_dn`, `yld2000_dn` ([STUDIES.md](STUDIES.md)) |
+| Anisotropy with a known answer | `yld2000/` of the public dataset; `hill_dn`, `yld2000_dn` (`studies/anisotropy_fe/AGENTS.md`) |
 | Comparison with the 2020 reports or older records | `full_data`, `exact_linear` and the image datasets |
 
 ## Traps
@@ -32,5 +32,5 @@ description: Choose, read or make test data for the solver. Use before you run a
 
 - [INPUT.md](INPUT.md): files of a data folder, `dataset.toml`, how the program chooses its input, several tests in one fit. Read it before you set up a folder.
 - [INVENTORY.md](INVENTORY.md): each dataset with origin, grid, truth and recorded results. Read the entry of a dataset before you use it.
-- [STUDIES.md](STUDIES.md): the data of `studies/`, the measured DC04 tests included. Read the entry of a dataset before you use it.
+- `studies/<study>/AGENTS.md`: the data which a study makes, the measured DC04 tests included. Read the entry of a dataset before you use it.
 - [SIMULATE.md](SIMULATE.md): FE models, speckle images, stereo DIC, camera noise, the demonstrator. Read it before you make data.
