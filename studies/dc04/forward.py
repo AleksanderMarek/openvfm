@@ -112,6 +112,7 @@ def material(name: str, angle: float) -> Hill | Yld2000:
         return yld([float(v) for v in bulged("real-bulgelaw-half-set1.csv")], angle)
     file = {
         "notched": "real-yld-half-all.csv",
+        "notched-set1": "real-yld-half-set1.csv",
         "second-limit": "second0.3-real-all.txt",
         "second-free": "second-0.5-real-all.txt",
         "identified": "sim1-yld-half-30+45+60.csv",
@@ -546,7 +547,7 @@ def figure(names: str, threads: int) -> None:
     print(path.relative_to(ROOT))
 
 
-SETS = "dogbone", "dogbone_exact", "dogbone_turned", "notched_turned", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill", "bulge"
+SETS = "dogbone", "dogbone_exact", "dogbone_turned", "notched_turned", "identified", "notched", "notched_exact", "second-limit", "second-free", "hill", "bulge", "notched-set1"
 
 
 def main() -> None:

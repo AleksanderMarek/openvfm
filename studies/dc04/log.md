@@ -588,3 +588,7 @@ The set `bulge` (set 1, bulge test and law held, r 1.78, 1.63, 2.00) through the
 - The measured width strain lies between the dogbone and the notched set, so r at 45 near 1.6 describes these two tests better than 1.38 or 1.9. The sets differ in other parameters too, so this is not a measurement of r alone.
 - No set reaches what the right material gives in a simulated test (103 in 11, 190 over all). Something is still missing in the model or the measurement.
 - Both tests are at 45 degrees; 30 and 60 are not checked.
+
+**Is it the constraint or the set of tests?** The notched set above is a fit to all seven tests. The free fit of set 1 (`notched-set1`), with the same tests as `bulge`, gives almost the same as the notched set: 1704, 1008, 1027, all 2456 in DN-45-3; 2016, 1240, 878, all 2672 in DN-45-4. So the gain comes from the bulge test and the held law together. Which of the two gives it is not separated.
+
+**What the constraints cost.** `weigh real set1`, all sets on the virtual fields of the free fit: free 0.168, bulge point 0.186, law held 0.299, both 0.255, dogbone set 1.02. (Both is lower than law alone because each fit was made on its own fields.) The weakest direction of the free fit (`trace`) is mostly alpha 3 against alpha 6, which are what the bulge point fixes.
