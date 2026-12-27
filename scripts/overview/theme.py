@@ -11,6 +11,8 @@ from matplotlib.backends.backend_pdf import PdfPages
 INK, SOFT, GRID = "#191919", "#5c5c5c", "#e3e3e3"
 MEASURED = INK
 MODEL = {"hill": "#f47230", "yld": "#257de0"}  # Hill48, Yld2000-2D
+FREE = "#d3302f"  # Yld2000-2D fitted to notched tests only
+BIAXIAL, TENSION = "#6a4ce2", {0: "#257de0", 45: "#00a888", 90: "#b8860b"}  # bulge; dogbones
 NAMES = {"hill": "Hill48", "yld": "Yld2000-2D"}
 REGION, ROLLING = "#c2185b", "#0b8f5a"
 ANGLE = {30: "#00a888", 45: "#6a4ce2", 60: "#b8860b"}  # pull to rolling direction

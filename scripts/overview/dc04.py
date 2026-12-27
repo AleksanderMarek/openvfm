@@ -18,7 +18,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "studies/dc04"), str(ROOT / "scripts/overview")]
-from lean import leaning, read, strain  # noqa: E402
+from lean import read, strain  # noqa: E402
 
 OUT = ROOT / "data/studies/dc04/overview"
 PUBLIC = ROOT / "scripts/overview/video/public"
@@ -99,57 +99,52 @@ def slides() -> None:
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    from theme import ANGLE, INK, MEASURED, MODEL, NAMES, REGION, ROLLING, SOFT, Deck
+    from theme import ANGLE, BIAXIAL, FREE, INK, MEASURED, MODEL, REGION, ROLLING, SOFT, TENSION, Deck
 
     n = json.loads((OUT / "numbers.json").read_text())
     real, angles = n["sets"]["real"], np.array(n["angles"])
-    best = {"hill": real["hill half all"], "yld": real["yld half all"]}
     axes3 = [0, 45, 90]
-    deck = Deck(OUT, "OpenVFM, DC04 study, 2026-12-26")
-
-    def against_angle(ax, key: str, fits: dict, repeats=None, legend=True) -> None:
-        for model, fit in fits.items():
-            if repeats:
-                both = np.array([repeats[f"{model} half {s}"][key] for s in ("set1", "set2")])
-                ax.fill_between(angles, both.min(0), both.max(0), color=MODEL[model], alpha=0.2, lw=0)
-            ax.plot(angles, fit[key], color=MODEL[model], label=NAMES[model])
-        ax.set_xticks(range(0, 91, 15))
-        ax.set_xlabel("Angle to the rolling direction, degrees")
-
-    others = [real[k] for k in ("yld second at the limit all", "yld second all")]
-
-    def second(ax, key: str) -> None:
-        """Other solutions of Yld2000-2D for the same seven tests, which no start found."""
-        for fit in others:
-            ax.plot(angles, fit[key], color=MODEL["yld"], lw=1.6, ls=(0, (4, 3)), zorder=1)
+    deck = Deck(OUT, "OpenVFM, DC04 study, 2026-12-27")
 
     def dogbones(ax, values) -> None:
         for a, v in zip(axes3, values):
             ax.plot([a] * len(v), v, "o", ms=6, mfc="white", mec=MEASURED, mew=1.3, zorder=5)
             ax.plot(a, np.mean(v), "D", ms=11, color=MEASURED, mec="white", zorder=6)
 
+    import polar
+
+    # Fits to set 1: DN-30-2, 45-3, 60-2. Set 2, without a common test, gives the width of the bands.
+    free = polar.stored("real-yld-half-set1.csv")
+    held, held2 = polar.bulged("real-bulgelaw-half-set1.csv"), polar.bulged("real-bulgelaw-half-set2.csv")
+    paper = polar.SETS["Paper, set 1 + bulge"]
+    r_of = lambda p: np.array([polar.r_value(p[3:], a) for a in angles])  # noqa: E731
+    r45 = lambda p: float(polar.r_value(p[3:], 45))  # noqa: E731
+
+    def stress5(p) -> np.ndarray:
+        """Stress at 5% axial plastic strain, by equal plastic work."""
+        t = np.radians(angles)
+        ratio = np.array([1 / polar.phi([np.cos(a) ** 2, np.sin(a) ** 2, np.sin(a) * np.cos(a)], p[3:]) for a in t])
+        return ratio * (p[0] + p[1] * (n["at5"] * ratio) ** p[2])
+
     # 1 Question and answer
-    fig = deck.slide("Yld2000-2D comes closer than Hill48, but its r at 45 degrees is too high",
-                     "Fitted to seven notched tests at 30, 45 and 60 degrees. Black: separate tensile tests, never used in a fit.")
-    y = [best[m]["r"] for m in ("hill", "yld")]
+    fig = deck.slide("Notched tests alone do not determine Yld2000-2D",
+                     "Notched tests DN-30-2, 45-3 and 60-2. Black: separate tensile tests, not used for r in any fit.")
     text = [
-        ("Hill48", MODEL["hill"], f"Good stress. The r-value is almost the same in all\ndirections: {y[0][0]:.1f}, {y[0][1]:.1f}, {y[0][2]:.1f} at 0, 45 and 90 degrees."),
-        ("Yld2000-2D", MODEL["yld"], f"Finds the peak of the stress at 45 degrees.\nr = {y[1][1]:.1f} at 45 degrees, clearly too high.\nr at 0 and 90 is not determined (dashed)."),
-        ("Tensile tests", MEASURED, "r = " + ", ".join(f"{v:.1f}" for v in n["dogbones"]["r"]) + "."),
-        ("Why?", SOFT, "The strain beside the notches itself shows a higher r\nthan the tensile tests. No model is involved in that."),
+        ("Notched tests\nonly", FREE, f"r at 45 degrees is {r45(free):.2f}, the biaxial stress 4% too low.\nThe force shows no problem."),
+        ("With bulge test\nand 0° curve", MODEL["yld"], f"r at 45 degrees falls to {r45(held):.2f}. The strain of a test\nwhich was not in the fit is predicted best."),
+        ("Tensile and\nbulge tests", MEASURED, f"r at 45 degrees is {n['dogbones']['r'][1]:.2f}. This set predicts the strain\nof the notched tests worse."),
+        ("Why?", SOFT, "The yield surface of DC04 changes its shape with\nplastic work. In a simulation, this gives the same\npattern, but not the same size."),
     ]
-    for (head, color, body), top in zip(text, (0.80, 0.61, 0.40, 0.29)):
-        fig.text(0.045, top, head, fontsize=21, weight="bold", color=color, va="top")
-        fig.text(0.19, top - 0.003, body, fontsize=17, va="top", linespacing=1.4)
-    ax = fig.add_axes([0.69, 0.22, 0.27, 0.57])
-    against_angle(ax, "r_all", best)
-    second(ax, "r_all")
+    for (head, color, body), top in zip(text, (0.82, 0.655, 0.49, 0.35)):
+        fig.text(0.045, top, head, fontsize=18, weight="bold", color=color, va="top", linespacing=1.3)
+        fig.text(0.225, top - 0.002, body, fontsize=16, va="top", linespacing=1.4)
+    ax = fig.add_axes([0.70, 0.22, 0.26, 0.57])
+    ax.plot(angles, r_of(free), color=FREE)
+    ax.plot(angles, r_of(held), color=MODEL["yld"])
     dogbones(ax, n["dogbones"]["r_each"])
-    ax.set_title("r-value")
-    ax.set_ylim(0.8, 3)
-    ax.set_xticks([0, 45, 90])
-    ax.text(88, 2.66, NAMES["yld"], ha="right", fontsize=14)
-    ax.text(88, 1.05, NAMES["hill"], ha="right", fontsize=14)
+    ax.set(title="r-value", ylim=(1, 3), xticks=[0, 45, 90], xlabel="Angle to the rolling direction, degrees")
+    ax.text(88, 2.62, "Notched only", ha="right", fontsize=14)
+    ax.text(3, 1.55, "With bulge", ha="left", fontsize=14)
     deck.add(fig)
 
     # 2 Setup
@@ -233,132 +228,150 @@ def slides() -> None:
         ax.set_title(name, fontsize=14, pad=4)
     deck.add(fig)
 
-    # 5 Lean
-    fig = deck.slide("Input: in three tests of one day, the rolling direction leans the other way",
-                     "Shown is the part of the strain which changes sign if the rolling direction leans the other way. We decided the lean\n"
-                     "before any fit. At 45 degrees the signal is weak. For DN-45-1 the lean is not known.")
-    ax_places = ["30-1", "30-2", "30-3", "60-1", "60-2", "60-3"]
-    for k, test in enumerate(ax_places):
-        ax = fig.add_axes([0.05 + 0.155 * (k % 3) , 0.56 - 0.36 * (k // 3), 0.15, 0.22])
-        ax.axis("off")
-        count = len(n["tests"][test]["force"])
-        part = np.nanmean(leaning(strain(DIC / f"DN-{test}", list(range(count - 6, count)))), 0)[1]
-        ax.imshow(part * 1e2, cmap="RdBu_r", vmin=-0.4, vmax=0.4)
-        day = LEAN[test] < 0
-        ax.set_title(f"DN-{test}", fontsize=14, loc="center", color=REGION if day else INK, pad=3)
-        rolling(ax, float(test[:2]), LEAN[test], 32, at=np.array([(part.shape[1] - 1) / 2, (part.shape[0] - 1) / 2]))
-    fig.text(0.05, 0.835, "Measured, strain along the pull. Pink names: 25 June 2018", fontsize=14)
-    for k, pull in enumerate((30, 60)):
-        ax = fig.add_axes([0.60, 0.56 - 0.36 * k, 0.15, 0.22])
-        ax.axis("off")
-        part = np.nanmean([leaning(strain(ROOT / f"data/yld2000_dn/dic{s}/{pull}", [49]))[0] for s in (1, 2, 3)], 0)[1]
-        image = ax.imshow(part * 1e2, cmap="RdBu_r", vmin=-0.4, vmax=0.4)
-        ax.set_title(f"Simulated, {pull}°", fontsize=14, loc="center", pad=3)
-        rolling(ax, pull, 1, 32, at=np.array([(part.shape[1] - 1) / 2, (part.shape[0] - 1) / 2]))
-    bar = fig.colorbar(image, cax=fig.add_axes([0.80, 0.25, 0.012, 0.48]))
-    bar.set_label("Strain, %")
-    bar.outline.set_visible(False)
+    # 5 Tensile and bulge tests
+    import hardening
+
+    m, levels = hardening.measured(), hardening.LEVELS
+    fig = deck.slide("Input: the surface of DC04 changes with plastic work, mostly in biaxial tension",
+                     "Compared at equal plastic work: three tensile tests at each angle, two bulge tests. Thin: single tests. Thick: mean.\n"
+                     "r is the slope at that moment, not from the total strain. All fits use one fixed surface.")
+    ax = fig.add_axes([0.07, 0.24, 0.37, 0.59])
+    for column, name, color in ((3, "Bulge", BIAXIAL), (1, "45°", TENSION[45]), (2, "90°", TENSION[90])):
+        for one in m[..., column]:
+            ax.plot(levels, one, color=color, lw=1, alpha=0.5)
+        mean = np.nanmean(m[..., column], 0)
+        ax.plot(levels, mean, color=color, marker="o", ms=5)
+        ax.text(62, mean[-1], name, va="center", fontsize=14)
+    ax.axhline(1.13, color=SOFT, lw=1.4, ls=":")
+    ax.text(59, 1.122, "1.130, held in the fits", ha="right", va="top", fontsize=13, color=SOFT)
+    ax.set(title="Stress, relative to tension at 0°", xlabel="Plastic work, MPa", ylim=(0.98, 1.28), xlim=(0, 70))
+    ax = fig.add_axes([0.56, 0.24, 0.37, 0.59])
+    for k, a in enumerate(axes3):
+        for one in m[..., 4 + k]:
+            ax.plot(levels, one, color=TENSION[a], lw=1, alpha=0.5)
+        mean = m[..., 4 + k].mean(0)
+        ax.plot(levels, mean, color=TENSION[a], marker="o", ms=5)
+        ax.text(62, mean[-1], f"{a}°", va="center", fontsize=14)
+    ax.set(title="r-value in tension", xlabel="Plastic work, MPa", ylim=(1, 2.4), xlim=(0, 70))
     deck.add(fig)
 
-    # 6 Main result
-    fig = deck.slide("Yld2000-2D finds the peak of the stress, but its r at 45 degrees is too high",
-                     "Fit to all seven sound tests. Bands: two fits without a common test. Diamonds: mean of three tensile tests (circles).\n"
-                     "Three solutions of Yld2000-2D fit the notched tests. They agree on r at 45 degrees and differ at 0 and 90.")
-    ax = fig.add_axes([0.07, 0.24, 0.40, 0.59])
-    against_angle(ax, "r_all", best, real)
-    second(ax, "r_all")
-    dogbones(ax, n["dogbones"]["r_each"])
-    ax.set_title("r-value")
-    ax.set_ylim(0.8, 3.2)
-    ax.legend([Line2D([], [], color=MODEL[m]) for m in MODEL] + [Line2D([], [], color=MODEL["yld"], lw=1.6, ls=(0, (4, 3))), Line2D([], [], color=INK, marker="D", ls="", ms=9)], [*NAMES.values(), "Yld2000-2D, other solutions", "Tensile tests"], loc="upper left", fontsize=13, ncols=2, columnspacing=1.2)
-    ax = fig.add_axes([0.56, 0.24, 0.40, 0.59])
-    against_angle(ax, "stress5", best, real)
-    second(ax, "stress5")
-    dogbones(ax, n["dogbones"]["at5"])
-    ax.set_title("Flow stress at 5% plastic strain, MPa")
-    ax.set_ylim(265, 325)
-    deck.add(fig)
-
-    # 7 Simulated partner
-    fig = deck.slide("On a simulated Yld2000-2D steel, the same method finds the true curves",
-                     "Known material, same specimen, images with noise, same processing. Hill48 fails here as it does in the real tests.\n"
-                     "The high r of Yld2000-2D at 45 degrees does not appear here. So the method alone does not cause it.")
-    sim = {m: [n["sets"][f"sim{s}"][f"{m} half 30+45+60"] for s in (1, 2, 3)] for m in MODEL}
-    for box, key, title, limits in (([0.07, 0.24, 0.40, 0.59], "r_all", "r-value", (0.8, 3)), ([0.56, 0.24, 0.40, 0.59], "stress5", "Flow stress at 5% plastic strain, MPa", (265, 325))):
+    # 6 Fits
+    fig = deck.slide("The bulge test and the 0° curve bring r down, close to the 2020 paper",
+                     "Blue band: the same fit to three other tests. Diamonds: mean of three tensile tests (circles).\n"
+                     "The paper has 1.50 at 45 degrees. Its strain calculation at the edges lowers r, also in a simulation with known r.")
+    lines = [("Notched tests only", dict(color=FREE)), ("With bulge test and 0° curve", dict(color=MODEL["yld"])),
+             ("Paper of 2020, same tests and bulge", dict(color=MODEL["yld"], lw=1.8, ls=(0, (4, 3)))), ("Hill48", dict(color=MODEL["hill"], lw=1.8))]
+    hill = real["hill half set1"]
+    for box, of, key, title, limits in (([0.07, 0.24, 0.40, 0.59], r_of, "r_all", "r-value", (0.9, 3.3)), ([0.56, 0.24, 0.40, 0.59], stress5, "stress5", "Flow stress at 5% plastic strain, MPa", (265, 325))):
         ax = fig.add_axes(box)
-        for m in MODEL:
-            for fit in sim[m]:
-                ax.plot(angles, fit[key], color=MODEL[m], lw=1.8)
-        ax.plot(angles, n["truth"][key], color=INK, ls=(0, (4, 3)), lw=2)
-        ax.set_title(title)
-        ax.set_ylim(*limits)
-        ax.set_xticks(range(0, 91, 15))
-        ax.set_xlabel("Angle to the rolling direction, degrees")
+        both = np.array([of(held), of(held2)])
+        ax.fill_between(angles, both.min(0), both.max(0), color=MODEL["yld"], alpha=0.2, lw=0)
+        for (_, style), values in zip(lines, (of(free), of(held), of(paper), hill[key])):
+            ax.plot(angles, values, **style)
+        dogbones(ax, n["dogbones"]["r_each" if key == "r_all" else "at5"])
+        ax.set(title=title, ylim=limits, xticks=range(0, 91, 15), xlabel="Angle to the rolling direction, degrees")
         if key == "r_all":
-            ax.legend([Line2D([], [], color=MODEL[m]) for m in MODEL] + [Line2D([], [], color=INK, ls=(0, (4, 3)))], [f"{v}, three sets of noise" for v in NAMES.values()] + ["Truth"], loc="upper left", fontsize=14)
+            ax.legend([Line2D([], [], **s) for _, s in lines] + [Line2D([], [], color=INK, marker="D", ls="", ms=9)], [t for t, _ in lines] + ["Tensile tests"], loc="upper left", fontsize=13)
     deck.add(fig)
 
-    # 8 Predictions
-    fig = deck.slide("For tests which it has not seen, Yld2000-2D is worse than Hill48",
-                     "Left: fit to two angles, force predicted at the third; each dot is one test. Right: fit to all tests.\n"
-                     "The other solutions of Yld2000-2D are 17% too low in the bulge test.")
-    ax = fig.add_axes([0.07, 0.24, 0.50, 0.59])
-    cases = [("45+60", "30"), ("30+60", "45"), ("30+45", "60")]
-    for k, (group, left) in enumerate(cases):
-        for j, m in enumerate(MODEL):
-            v = [e for t, e in real[f"{m} half {group}"]["force_rms"].items() if t[3:5] == left and t[3:] not in BENT]
-            ax.plot(np.full(len(v), k + 0.24 * (j - 1)), v, "o", ms=10, color=MODEL[m], mec="white")
-        v = [e for t, e in real["dogbones and bulge, Yld2000-2D, 10 MPa"]["force_rms"].items() if t[3:5] == left and t[3:] not in BENT]
-        ax.plot(np.full(len(v), k + 0.24), v, "D", ms=8, color=INK, mec="white")
-    ax.set_xticks(range(3), [f"{l}° left out" for _, l in cases])
-    ax.set_ylim(0)
-    ax.set_xlim(-0.5, 2.5)
-    ax.grid(axis="x", visible=False)
-    ax.set_title("Force error of the unseen angle, RMS in %")
-    ax.legend([Line2D([], [], color=MODEL[m], marker="o", ls="", ms=10) for m in MODEL] + [Line2D([], [], color=INK, marker="D", ls="", ms=8)], [*NAMES.values(), "Yld2000-2D from tensile and bulge tests"], fontsize=13, loc="upper left")
-    top = max(max(real[f"{m} half {g}"]["force_rms"].values()) for m in MODEL for g, _ in cases)
-    ax.set_ylim(0, top * 1.45)
-    ax = fig.add_axes([0.70, 0.24, 0.26, 0.59])
-    for j, m in enumerate(MODEL):
-        v = best[m]["bulge_mean"][0]
-        ax.bar(j, v, 0.5, color=MODEL[m])
-        ax.text(j, v - 0.35, f"{v:.1f}%", ha="center", va="top")
-        both = [real[f"{m} half {s}"]["bulge_mean"][0] for s in ("set1", "set2")]
-        ax.plot([j, j], both, "_", color=INK, ms=16, mew=1.8)
-    ax.axhline(0, color=INK, lw=1.2)
-    ax.set_xticks([0, 1], NAMES.values())
-    ax.set_ylim(-12, 1)
-    ax.set_xlim(-0.6, 1.6)
-    ax.grid(axis="x", visible=False)
-    ax.set_title("Stress in the bulge test, % off")
+    # 7 Forward check
+    fig = deck.slide("With bulge test and 0° curve, the fit predicts the strain of notched tests best",
+                     "FE with the measured motion of both ends, then the same DIC. Error of the width strain over the whole field, last load step.\n"
+                     "The dogbone set is closer in the strain along the pull. With the right material, a simulated test gives 100 microstrain.")
+    sets = (("dogbone", "Tensile and bulge tests"), ("notched-set1", "Notched tests only"), ("bulge", "Notched, bulge and 0° curve"))
+    for row, (test, seen) in enumerate((("45-3", "in the fit"), ("45-4", "not in the fit"))):
+        loaded = {s: np.load(ROOT / f"data/dc04_forward/DN-{test}_{s}.npz") for s, _ in sets}
+        gx, gy, _ = on_grid(test)
+        box = (np.nanmin(gx), np.nanmax(gx), np.nanmax(gy), np.nanmin(gy))
+        true = strain(DIC / f"DN-{test}", [int(loaded["bulge"]["at"][-1])])[0, 0]
+        errors = [1e2 * (loaded[s]["e"][-1, 0] - true) for s, _ in sets]
+        ok = np.isfinite(errors).all(0)
+        for column, values in enumerate([1e2 * true, *errors]):
+            ax = fig.add_axes([0.045 + 0.225 * column + (0.03 if column else 0), 0.50 - 0.33 * row, 0.205, 0.27])
+            ax.axis("off")
+            shown = ax.imshow(values, extent=box, cmap="RdBu_r" if column else "viridis", vmin=-0.5 if column else -8, vmax=0.5 if column else 0)
+            if row == 0:
+                fig.text(ax.get_position().x0 + 0.1, 0.815, ("Measured width strain", *(t for _, t in sets))[column], fontsize=14, weight="bold", ha="center")
+            if column:
+                rms = 1e4 * np.sqrt(np.mean(values[ok] ** 2))
+                ax.text(0, 11.2, f"{rms:.0f} microstrain", ha="center", fontsize=14, weight="bold" if column == 3 else "normal")
+                errors_bar = shown
+            else:
+                ax.text(0, 11.2, f"DN-{test}, {seen}", ha="center", fontsize=14)
+                strain_bar = shown
+    for shown, left, title in ((strain_bar, 0.255, "%"), (errors_bar, 0.965, "%")):
+        bar = fig.colorbar(shown, cax=fig.add_axes([left, 0.29, 0.008, 0.42]))
+        bar.ax.set_title(title, fontsize=12, loc="center")
+        bar.ax.tick_params(labelsize=11)
+        bar.outline.set_visible(False)
     deck.add(fig)
 
-    # 9 Beside the notch
-    c = n["notch"]
-    mean = np.mean([c["tests"][t]["r"] for t in TESTS if t not in BENT])
-    fig = deck.slide("The high r-value is already in the strain, before any model is fitted",
-                     "At the edge of a notch the stress is almost uniaxial, so width and thickness strain show r directly. Simulated tests with known r\n"
-                     f"give the scale. The sound tests show {mean:.2f} on average. MatchID displacements (crosses) agree. The cause is not known.")
+    # 8 Evolving surface
+    truth = json.loads((ROOT / "data/dc04_hardening/truths.json").read_text())["full"]
+    wrong = polar.stored("dc04_hardening_full_exact-yld-half-30+45+60.csv")
+    strains = np.r_[0, np.geomspace(1e-6, 0.5, 4000)]
+
+    def contour(law, alphas, work: float, dirs: np.ndarray) -> np.ndarray:
+        """Stress in MPa at which every stress state has done the same plastic work."""
+        done = law[0] * strains + law[1] * strains ** (law[2] + 1) / (law[2] + 1)
+        flow = law[0] + law[1] * np.interp(work, done, strains) ** law[2]
+        return flow * dirs / np.array([polar.phi(v, alphas) for v in dirs.T])
+
+    fig = deck.slide("A wrong surface can fit the notched tests: they see only a part of it", "Simulated steel whose surface changes as in DC04 (black), and a fixed surface fitted to its notched tests (red). Exact strain, no noise.\n"
+                     "Where the test is, they agree within 2%, but the slope differs, and the slope gives r. In biaxial tension the fit is 21 to 26% too low.")
+    ways, line = np.linspace(-np.pi / 4, 3 * np.pi / 4, 361), np.linspace(0, np.pi / 2, 181)
+    places = (([0.07, 0.24, 0.36, 0.59], np.array([np.cos(ways), np.sin(ways), 0 * ways]), 1), ([0.56, 0.24, 0.40, 0.59], np.array([np.sin(line), np.sin(line), np.cos(line)]), 2))
+    for box, dirs, up in places:
+        ax = fig.add_axes(box)
+        for level, style in ((3, dict(ls=(0, (4, 2)))), (9, {})):
+            work = levels[level]
+            t = contour((164, 459, 0.43), truth["alphas"][level], work, dirs)
+            w = contour(wrong[:3], wrong[3:], work, dirs)
+            ax.plot(t[0], t[up], color=INK, label=f"Truth, {work:.0f} MPa of work", **style)
+            ax.plot(w[0], w[up], color=FREE, label=f"Fit, {work:.0f} MPa of work", **style)
+            if up == 2:
+                one = contour((164, 459, 0.43), truth["alphas"][level], work, np.array([[1.0], [0.0], [0.0]]))[0, 0]
+                seen = (t[0] > 0.56 * one) & (t[0] < 0.77 * one)
+                ax.plot(t[0, seen], t[2, seen], color=REGION, lw=11, alpha=0.35, solid_capstyle="butt", zorder=0)
+                size = np.hypot(np.hypot(w[0], w[1]), w[2]) / np.hypot(np.hypot(t[0], t[1]), t[2]) - 1
+                print(f"slide 8, {work:.0f} MPa: fit less truth in the tested range {100 * size[seen].min():.1f} to {100 * size[seen].max():.1f}%, biaxial {100 * size[-1]:.1f}%")
+                k = int(np.argmin(abs(t[0] - t[2])))
+                ax.plot(t[0, k], t[2, k], "o", color=INK, ms=8, zorder=5)
+                if level == 9:
+                    ax.annotate("Tension\nat 45°", (t[0, k], t[2, k]), (150, 212), fontsize=13, ha="center", arrowprops={"arrowstyle": "-", "color": SOFT})
+                    ax.text(275, 172, "Here the test\nDN-45-3 is", fontsize=13, color=REGION)
+        if up == 2:
+            ax.set(title="From shear to biaxial tension", xlabel="Stress along and across rolling, equal, MPa", ylabel="Shear stress, MPa", xlim=(0, 460), ylim=(0, 250))
+        else:
+            ax.set_aspect("equal")
+            ax.set(title="Without shear stress", xlabel="Stress along rolling, MPa", ylabel="Stress across rolling, MPa", xlim=(-230, 480), ylim=(-230, 480))
+            ax.legend(fontsize=12, loc="lower left", handlelength=2)
+    deck.add(fig)
+
+    # 9 Same pattern
+    fig = deck.slide("Such a changing surface gives the pattern of the real tests, but not the size",
+                     "Same fits, same tests at 30, 45 and 60 degrees. Open: exact strain from FE.\n"
+                     "Filled: simulated images with noise, about 0.01 pixels. Grey: true r; for the changing surface its range, for DC04 the tensile tests.")
     ax = fig.add_axes([0.08, 0.24, 0.86, 0.59])
-    for t in TESTS:
-        x = {"30": 0, "45": 1, "60": 2}[t[:2]] + 0.13 * (int(t[-1]) - 2.5)
-        v = c["tests"][t]
-        ax.plot(x, v["r"], "o", ms=13, color=ANGLE[int(t[:2])] if t not in BENT else "white", mec=ANGLE[int(t[:2])], mew=2)
-        if v["matchid"]:
-            ax.plot(x, v["matchid"], "x", color=INK, ms=8, mew=2)
-        ax.text(x, v["r"] + 0.07, t, ha="center", fontsize=12, color=SOFT)
-    pick = [int(np.argmin(np.abs(angles - a))) for a in (30, 45, 60)]
-    for k, p in enumerate(pick):
-        ax.plot([k - 0.36, k + 0.36], [n["truth"]["r_all"][p]] * 2, color=INK, lw=3)
-        for m in MODEL:
-            ax.plot([k - 0.36, k + 0.36], [best[m]["r_all"][p]] * 2, color=MODEL[m], lw=2.4, ls="--")
-    ax.set_xticks(range(3), ["30°", "45°", "60°"])
-    ax.set_xlim(-0.5, 3.3)
-    ax.set_ylim(1, 2.4)
+    kinds = (("yld", FREE, "Notched tests only"), ("bulge", "#6a4ce2", "With bulge test"), ("bulgelaw", MODEL["yld"], "With bulge test and 0° curve"))
+    load = lambda file, kind: polar.stored(file) if kind == "yld" else polar.bulged(file)  # noqa: E731
+    for k, group in enumerate(("fixed", "full", "real")):
+        band = {"fixed": (1.35, 1.35), "full": (1.22, 1.43), "real": (n["dogbones"]["r"][1],) * 2}[group]
+        ax.fill_between([k - 0.36, k + 0.36], band[0] - 0.008, band[1] + 0.008, color="#9a9a9a", alpha=0.75, lw=0)
+        for j, (kind, color, _) in enumerate(kinds):
+            at = k + 0.22 * (j - 1)
+            if group != "real":
+                ax.plot(at, r45(load(f"dc04_hardening_{group}_exact-{kind}-half-30+45+60.csv", kind)), "o", ms=13, mfc="none", mec=color, mew=2)
+                file = f"dc04_hardening_{group}_dic1-{kind}-half-30+45+60.csv"
+            else:
+                file = f"real-{kind}-half-set1.csv"
+            value = r45(load(file, kind))
+            ax.plot(at, value, "o", ms=13, color=color, mec="white")
+            ax.text(at, value - 0.115, f"{value:.2f}", ha="center", va="center", fontsize=14)
+    ax.set(xticks=range(3), xlim=(-0.5, 2.5), ylim=(1, 3.15), title="r-value at 45 degrees")
+    ax.set_xticks(range(3), ["Simulated, fixed surface", "Simulated, changing surface", "Real tests, DC04"], color=INK)
     ax.grid(axis="x", visible=False)
-    ax.set_title("r-value in the direction of the pull")
-    ax.legend([Line2D([], [], color=INK, lw=3)] + [Line2D([], [], color=MODEL[m], ls="--") for m in MODEL] + [Line2D([], [], color=SOFT, marker="o", ls="", ms=11), Line2D([], [], mec=SOFT, mfc="white", mew=2, marker="o", ls="", ms=11, color=SOFT), Line2D([], [], color=INK, marker="x", ls="", mew=2)],
-              ["Tensile and bulge tests", "Fit, Hill48", "Fit, Yld2000-2D", "Strain at the notch", "the same, bent", "MatchID"], loc="center right", fontsize=13)
+    ax.legend([Line2D([], [], color=c, marker="o", ls="", ms=12) for _, c, _ in kinds], [t for *_, t in kinds], loc="upper left", fontsize=14)
     deck.add(fig)
 
     # 10 Open
