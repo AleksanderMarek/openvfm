@@ -470,6 +470,40 @@ def slides() -> None:
     deck.close()
 
 
+def page() -> None:
+    """The figure of `studies/dc04/README.md` with r and stress against the angle, three fits of set 1."""
+    import matplotlib.pyplot as plt
+    import polar
+
+    from theme import FREE, INK, MODEL
+
+    n = json.loads((OUT / "numbers.json").read_text())
+    angles, t = np.array(n["angles"]), np.radians(n["angles"])
+    fits = (("Hill48, notched tests", MODEL["hill"], None),
+            ("Yld2000-2D, notched tests", FREE, polar.stored("real-yld-half-set1.csv")),
+            ("Yld2000-2D, notched tests, bulge test and 0° curve", MODEL["yld"], polar.bulged("real-bulgelaw-half-set1.csv")))
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.9))
+    for name, color, p in fits:
+        if p is None:
+            r, stress = (n["sets"]["real"]["hill half set1"][k] for k in ("r_all", "stress5"))
+        else:
+            r = [polar.r_value(p[3:], a) for a in angles]
+            ratio = np.array([1 / polar.phi([np.cos(a) ** 2, np.sin(a) ** 2, np.sin(a) * np.cos(a)], p[3:]) for a in t])
+            stress = ratio * (p[0] + p[1] * (n["at5"] * ratio) ** p[2])
+        left.plot(angles, r, color=color, label=name)
+        right.plot(angles, stress, color=color)
+    for ax, key in ((left, "r_each"), (right, "at5")):
+        for a, v in zip((0, 45, 90), n["dogbones"][key]):
+            ax.plot([a] * len(v), v, "o", ms=6, mfc="white", mec=INK, zorder=5)
+            ax.plot(a, np.mean(v), "D", ms=10, color=INK, mec="white", zorder=6, label="Tensile tests" if ax is left and a == 0 else None)
+        ax.set(xticks=range(0, 91, 15), xlabel="Angle to the rolling direction, degrees")
+    left.set(title="r-value", ylim=(1, 2.75))
+    right.set(title="Stress at 5% plastic strain, MPa", ylim=(270, 320))
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+    fig.legend(*left.get_legend_handles_labels(), loc="lower center", ncols=2, fontsize=13)
+    fig.savefig(ROOT / "studies/dc04/figures/models.png", dpi=110)
+
+
 def raw(test: str, which: int) -> tuple[np.ndarray, tuple]:
     """Photograph of the straight camera at a load step, and the outline of the measured region."""
     import matplotlib.pyplot as plt
@@ -543,10 +577,10 @@ def fields(tests=("30-1", "45-3", "60-1"), frames: int = 180) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("data", "slides", "fields", "story"))
+    parser.add_argument("what", choices=("data", "slides", "fields", "story", "page"))
     args = parser.parse_args()
     np.seterr(divide="ignore", invalid="ignore")
-    {"data": data, "slides": slides, "fields": fields, "story": story}[args.what]()
+    {"data": data, "slides": slides, "fields": fields, "story": story, "page": page}[args.what]()
 
 
 if __name__ == "__main__":

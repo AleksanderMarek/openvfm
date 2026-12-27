@@ -58,23 +58,25 @@ def plot(target: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(2, 3, figsize=(13, 7.6), sharey=True, sharex="row", layout="constrained")
+    fig, axes = plt.subplots(2, 3, figsize=(12, 7), sharey=True, sharex="row", layout="constrained")
     for row, (which, (label, truth)) in zip(axes, PROPERTIES.items()):
         for ax, (title, runs) in zip(row, RUNS.items()):
             ax.axvline(1.35 if which == "r45" and "fixed" in title else truth, color="#8a8a8a", lw=1.2, ls=":")
             for i, (name, group) in enumerate(r for r in runs if "exact" not in r[0]):
                 for fields, ((x, y), (at, low)) in curves(name, group, which).items():
+                    x, y = np.append(x, at), np.append(y, low)
+                    x, y = x[np.argsort(x)], y[np.argsort(x)]
                     colour = "#257de0" if fields == "free" else "#f47230"
                     text = {"free": "fields frozen at the free fit", "held": "fields frozen at the held fit"}[fields]
                     ax.plot(x, y / low, color=colour, lw=1.8, alpha=0.85, label=None if i else text)
                     ax.plot(at, 1, "o", color=colour, ms=7, mec="white")
-            ax.set(xlabel=label, yscale="log", ylim=(0.93, 30))
-            ax.set_yticks([1, 2, 5, 10, 20], ["1", "2", "5", "10", "20"])
+            ax.set(xlabel=label, yscale="log", ylim=(0.93, 8))
+            ax.set_yticks([1, 2, 5], ["1", "2", "5"])
             ax.minorticks_off()
             ax.grid(axis="y", color="#e3e3e3")
             ax.spines[["top", "right"]].set_visible(False)
             if which == "r45":
-                ax.set_title(title + (", with noise" if "Sim" in title else ""), loc="left", fontsize=12, weight="bold")
+                ax.set_title(title + (", noise" if "Sim" in title else ""), loc="left", fontsize=12, weight="bold")
         row[0].set_ylabel("Cost / lowest cost")
     axes[0, 0].legend(frameon=False, loc="upper right", fontsize=10)
     fig.savefig(target, dpi=130)

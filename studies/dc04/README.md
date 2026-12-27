@@ -1,152 +1,126 @@
-# Can notched tests determine the anisotropy of DC04 steel?
+# What notched tests tell about the anisotropy of DC04 steel
 
-DC04 is a steel for sheet metal forming. This page tells what we learned from ten real tests of this steel, which the author measured for the paper of 2020. The [log](log.md) has all numbers and commands. It is written for agents.
+DC04 is a steel for sheet metal forming. This page describes what we think at the end of the study, what supports it, and how far we are from the truth. It does not follow the order of the work. The [log](log.md) does, with all numbers and commands, and is written for agents.
 
 ## In short
 
-- **Notched tests alone do not determine the Yld2000-2D model.** The fit gives an r-value of 1.94 at 45 degrees, while tensile tests give 1.38. Its stress in biaxial tension is about 4% too low. The force does not show this, because it fits well.
-- **One biaxial point and the flow curve at 0 degrees help.** With both held, the r-value at 45 degrees is 1.63. This fit also predicts the strain across the width of two notched tests best. One of these tests was not in the fit.
-- **The yield surface of DC04 changes its shape during plastic deformation**, mostly in biaxial tension. Our model has a fixed shape. In a simulation, this difference gives the same pattern of errors as in the real tests, but not the same size. It is a part of the explanation, not all of it.
-- **The early load steps raise the r-value.** Without them in the fit, the r-value at 45 degrees falls from 1.94 to 1.60 and 1.74 in our two sets of tests. This agrees with a changing surface, but does not prove it.
-- **The trends count more than the exact numbers.** The tests are few and not perfect, and the numbers depend on how the data are processed.
+We had two aims.
 
-## The question
+1. **Can the virtual fields method (VFM) find the real properties of the steel from notched tests? Partly.** Yld2000-2D describes the steel better than Hill48. Three notched tests alone still give a wrong yield surface. With one bulge test and one tensile test added, the stresses agree within about 1%, and two of three r-values within about 0.1. The r-value at 45 degrees stays too high: 1.63 instead of 1.38.
+2. **Can the same tests show that a material model is not good enough? Yes, but not through the force.** All models fit the force about equally well. A wrong model shows itself in other ways: its parameters change with the tests or the load steps which we use, and it predicts a wrong strain field.
 
-The properties of a rolled sheet depend on the direction in which it is pulled. We call this anisotropy. Two measured quantities show it:
+**The probable main reason for the remaining error** is that the yield surface of DC04 changes its shape during plastic deformation. Our models keep the shape fixed. We have good evidence for this, but no proof, and it does not explain everything.
 
-- **The yield stress** in each direction.
-- **The r-value**, which is the plastic strain across the width divided by the plastic strain through the thickness. If r is large, the sheet becomes narrower rather than thinner.
+## What we did
 
-A material model describes both with a yield surface. This surface tells at which combinations of stress the sheet yields, and its slope gives the r-value. We used two models. Hill48 has three parameters for the anisotropy, and they fix the r-values and the yield stresses together. Yld2000-2D has eight, so it can describe the two separately.
+The properties of a rolled sheet depend on the direction of the pull. Two measured quantities show this: the **yield stress** in each direction, and the **r-value**. The r-value is the plastic strain across the width divided by the plastic strain through the thickness.
 
-The usual way to find these parameters needs several simple tests. The virtual fields method (VFM) uses specimens with notches instead. Such a specimen contains many different stress states, so fewer tests should be enough. This is useful only if the parameters are also valid for tests which were not used to find them. We therefore asked whether notched tests determine the parameters, and what is missing if they do not.
+A material model describes both with a yield surface. This surface tells at which combinations of stress the sheet yields, and its slope gives the r-value. We compared two models. **Hill48** has three parameters for the anisotropy, so its yield stresses and r-values are tied together. **Yld2000-2D** has eight and can describe the two separately.
 
-## The data
+We used the real tests of the author's paper of 2020. The specimens have two deep notches and were pulled at 30, 45 and 60 degrees to the rolling direction. We measured the displacements again from the original photographs, and identified the models with sensitivity-based virtual fields (SBVFs). Each fit uses three tests, one at each angle. A second set of three other tests shows the scatter.
 
-**Notched tests.** The specimens have two deep notches. They were pulled at 30, 45 and 60 degrees to the rolling direction of the sheet. Their names are DN-30, DN-45 and DN-60, and a last number counts the repeats. Three of the ten specimens bent during the test. We fitted only the other seven.
+For the truth we have separate tensile tests at 0, 45 and 90 degrees, and bulge tests. In a bulge test, pressure stretches the sheet in all directions at once, which gives the stress in biaxial tension. We also simulated the notched tests with steels which we chose ourselves, so that we know the right answer.
 
-**Strain.** We calculated the displacements from the raw photographs with stereo DIC. The calibration of the cameras is poor for three of the seven tests. We state this and did not change it.
+## How far from the truth are we?
 
-**Rolling direction.** Nobody knew to which side it leans in the photographs. We found the side from the strain field before the first fit. In DN-45-1 we could not see it, but this test changes the r-values by only about 0.02 if it leans the other way.
+![r-value and stress against the angle, for three fits and the tensile tests](figures/models.png)
 
-**Tensile and bulge tests.** Tensile tests at 0, 45 and 90 degrees give the yield stress and the r-value in these directions. In a bulge test, pressure stretches the sheet in all directions at once. This gives the stress in biaxial tension.
+*The first set of notched tests. Small circles are single tensile tests, diamonds their mean. The blue fit was given the stress at 0 degrees and the biaxial point of the bulge test.*
 
-**Fits.** We identified the models with sensitivity-based virtual fields (SBVFs), which give most weight to the points whose stress reacts to a parameter. Each identification started from eight different sets of parameters.
+| | Hill48, notched tests | Yld2000-2D, notched tests | Yld2000-2D, with bulge test and 0 degree curve | Tensile and bulge tests |
+|---|---|---|---|---|
+| r at 0 degrees | 1.22 | 1.84 | 1.78 | 1.89 |
+| **r at 45 degrees** | 1.23 | **1.94** | **1.63** | **1.38** |
+| r at 90 degrees | 1.32 | 2.45 | 2.00 | 2.08 |
+| Stress at 0, 45, 90 degrees, MPa | 297, 303, 303 | 284, 303, 292 | 291 (given), 306, 298 | 290, 306, 297 |
+| Biaxial stress / stress at 0 degrees | 1.07 | 1.08 | 1.13 (given) | 1.13 |
+| Error of the force, notched tests | 1.4 to 3.9% | 1.5 to 3.7% | 2.2 and 2.8% (FE, two tests) | |
 
-## What notched tests give alone
+**Hill48 misses the anisotropy.** Its r-values are almost the same in all directions. At 45 degrees it seems closer to the truth than Yld2000-2D, but only because it is too low everywhere.
 
-We fitted both models to three notched tests, one at each angle. A second set of three other tests shows the scatter. The stress in the table is given at a plastic strain of 5%.
+**Yld2000-2D from notched tests alone gets the shape of the stress right**, and its level within about 2%. The r-value at 45 degrees is far too high. The paper of 2020 found almost the same value, 1.86.
 
-| | r at 0, 45, 90 degrees | Stress at 0, 45, 90 degrees, MPa |
+**The bulge test and the curve at 0 degrees correct most of this.** The paper reached 1.50 at 45 degrees in this way, and we reach 1.63. Most of this difference comes from the strain calculation at the edges of the specimen. With the calculation of the paper we get 1.52. In a simulated test, however, that calculation gives an r-value which is too low, so we kept ours.
+
+**A check without virtual fields gives the same order.** We gave each set of parameters to a finite element (FE) model, moved its ends as in the real test, and compared the predicted strain with the measured one. The table shows the error over the whole field and all strain components, in microstrain.
+
+| Parameters from | DN-45-3 | DN-45-4 |
 |---|---|---|
-| Tensile tests | 1.89, 1.38, 2.08 | 290, 306, 297 |
-| Yld2000-2D, notched tests only | 1.84, 1.94, 2.45 | 284, 303, 292 |
-| Yld2000-2D, with bulge test and flow curve at 0 degrees | 1.78, 1.63, 2.00 | 291, 306, 298 |
-| Hill48, notched tests only | 1.22, 1.23, 1.32 | 297, 303, 303 |
+| Hill48, notched tests | 2960 | 3075 |
+| Yld2000-2D, notched tests | 2456 | 2672 |
+| Yld2000-2D, tensile and bulge tests only | 2443 | 2143 |
+| **Yld2000-2D, notched tests with bulge test and 0 degree curve** | **1741** | **1947** |
+| *The correct material, in a simulated test* | *190* | |
 
-**Hill48 misses the anisotropy.** Its r-value is almost the same in all directions, and so is its stress. Yld2000-2D finds the peak of the stress near 45 degrees, as in the tensile tests.
+DN-45-4 was not used in any of the fits except that of Hill48, so it is a fair test for Yld2000-2D. Two conclusions follow. The combined fit is the best description which we have of these notched tests, better than the tensile and bulge tests alone. And it is still far from the correct material, so **something is missing in the model or in the measurement**.
 
-**The r-value of Yld2000-2D at 45 degrees is too high.** The second set of tests also gives 1.94, so this is not scatter. The paper of 2020 had a similar value, 1.86, from its own analysis of the notched tests.
+## How precise is the r-value at 45 degrees?
 
-**The stress in biaxial tension is too low.** The bulge test gives 1.13 times the stress of the tensile test at 0 degrees, and the fit gives 1.08. This is about 4% less. The predicted curve of the bulge test is about 9% too low, because the stress at 0 degrees is too low as well.
+**The notched tests say that it is high, but not how high.** We held the r-value at different values, fitted all other parameters, and looked at the cost, which measures how well the model satisfies equilibrium. The virtual fields were the same for a whole curve, because costs with different fields cannot be compared.
 
-**The r-values at 0 and 90 degrees are not determined.** When we fitted all seven tests together, we found two more sets of parameters. They differ from the first one by up to 0.7 in the r-value at 90 degrees. The fits do not decide between the three. All of them give 1.9 at 45 degrees.
+![Cost against the r-value at 45 degrees and the biaxial stress](figures/cost.png)
 
-**The method alone does not cause this.** We did the same with simulated tests of a steel which follows Yld2000-2D exactly. The r-values were then correct within 0.1, and the stress within 0.5%.
+*Cost divided by the lowest cost of the curve. The dotted lines show the tensile and bulge tests, or the true value for the fixed surface. Blue and orange use virtual fields from two different materials.*
 
-**More parameters need more tests.** We fitted the tests of two angles and predicted the force at the third. The error is 4 to 8% with Yld2000-2D and 2 to 5% with Hill48. The simulated tests show the same: Yld2000-2D needs three angles.
+- **Between 1.7 and 2.5 the cost changes by at most 10%.** The value 1.94 is therefore loose.
+- **The value of the tensile tests, 1.38, costs 40 to 54% more.** With a fixed yield surface, the notched tests and the tensile tests contradict each other.
+- **The bulge value costs only 2 to 6% more.** The notched tests hardly object to the correct biaxial stress, but they do not ask for it either. This is why one bulge test helps so much.
 
-## What one biaxial point changes
+## Can the tests show that a model is not good enough?
 
-As in the paper of 2020, we then held two things which other tests had measured. The first is the biaxial point of the bulge test. The second is the flow curve of the tensile test at 0 degrees. The notched tests determine the rest.
+**The force cannot.** Hill48 and Yld2000-2D fit it equally well, although their r-values differ by up to 1.1. Other checks do show the problem:
 
-The r-value at 45 degrees falls to 1.63, and to 1.68 with the second set of tests. At 90 degrees it falls from 2.45 to 2.00, close to the 2.08 of the tensile tests. At 0 degrees it changes little. The bulge stress and the curve at 0 degrees also agree, but this is no result, because we put them in.
-
-**Does this fit describe the notched tests better?** To find out, we turned the question around. We gave the parameters to a finite element model and moved its two ends as the real sheet had moved. We then deformed the first photographs with the calculated motion and measured them with the same DIC. So the predicted and the measured strain have the same noise and the same smoothing. This check uses no virtual fields.
-
-The table shows the error of the strain across the width at the last load step. It is the root mean square over the whole measured field, in microstrain.
-
-| Parameters from | DN-45-3, in the fit | DN-45-4, not in the fit |
+| Check | Hill48 | Yld2000-2D |
 |---|---|---|
-| Tensile and bulge tests | 1725 | 1262 |
-| Notched tests only | 1704 | 2016 |
-| Notched tests, with bulge test and flow curve at 0 degrees | **751** | **963** |
+| Do different tests give the same material? | **No.** A test at 30 degrees gives r = 1.62 at 0 degrees, a test at 45 degrees gives 1.38. The tests at 60 degrees give impossible, negative values. | Two sets of three tests agree at 45 degrees (1.94 and 1.94). A single angle is not enough for this model. |
+| Do different load steps give the same material? | Not tried | **No.** Without the load steps before 10 MPa of plastic work, r at 45 degrees falls from 1.94 to 1.60 and 1.74. |
+| Is the strain field predicted? | **No**, worst of all | **No**, better but far from the noise |
+| Does it agree with a test of another kind? | **No**, neither r-values nor bulge test | **No**, r at 45 degrees and bulge test |
 
-- **The combined fit is the best in both tests**, also when all strain components are taken together.
-- **It is not the best in everything.** The tensile and bulge tests predict the strain along the pull 6 to 9% better.
-- **No set is good enough.** In a simulated test, the correct material gives an error of about 100 microstrain.
-- **The force does not help.** All sets predict it within 3%.
-- **We do not know which of the two inputs helps most.** In this check, both were always held together.
+These checks say that something is wrong. They do not say whether it is the model or the measurement. For Hill48 we are confident that it is the model: a [simulated steel which follows Yld2000-2D](../anisotropy_fe/README.md) causes the same differences between the angles, at 40 to 80% of their size.
 
-**The paper of 2020 has a lower value, 1.50.** The reason is mostly the strain calculation at the edges of the specimen. When we calculate the strain as in the paper, our value falls from 1.63 to 1.52. In a simulated test with a true value of 1.35, this calculation gives 1.22, and ours gives 1.32. We therefore kept ours.
+## Why does Yld2000-2D miss?
 
-## Why the notched tests mislead
+**Three notched tests are enough if the model is right.** We simulated a steel which follows Yld2000-2D exactly, with realistic noise. The three tests then gave r = 1.35 at 45 degrees, which is the true value, and the biaxial stress within 1%. So neither the method nor the choice of tests is wrong in itself.
 
-**The yield surface changes its shape.** We compared the tensile and bulge tests at equal plastic work. At the start, the biaxial stress is about 1.12 times the stress at 0 degrees. At a plastic work of 60 MPa, it is 1.25 times. The r-values fall by 0.2 to 0.4 over the same range. This is called differential hardening. Yld2000-2D with constant parameters cannot describe it.
+**The trouble begins when the model is wrong.** Notched tests contain mostly states between simple tension and stretching without a change of width. The fit bends the surface so that it agrees there, and nothing holds it elsewhere. In our simulation, a surface which was more than 20% wrong in biaxial tension still agreed within 2% with the truth where the test at 45 degrees lies. But its slope was wrong there, and the slope gives the r-value. The bulge test holds the surface where the notched tests do not reach.
 
-**We simulated a steel which does this.** We used the changes measured in DC04, simulated the three notched tests with camera images, and fitted the model with its fixed shape. For comparison, we did the same with a steel whose surface does not change. The table shows the r-value at 45 degrees.
+**We think that the model is wrong because the yield surface changes its shape.** This is called distortional or differential hardening. The tensile and bulge tests show it directly. As the plastic work grows from 5 to 60 MPa, the biaxial stress rises from 1.12 to 1.25 times the stress at 0 degrees, and the r-value at 45 degrees falls from about 1.4 to 1.2. No fixed surface can follow this.
 
-| | Simulated, fixed surface | Simulated, changing surface | Real tests |
-|---|---|---|---|
-| True value, or tensile tests | 1.35 | 1.22 to 1.43 | 1.38 |
-| Notched tests only | 1.33 | 2.84 | 1.94 |
-| With bulge test | 1.34 | 1.67 | 1.78 |
-| With bulge test and flow curve at 0 degrees | 1.32 | 1.46 | 1.63 |
+![r-value at 45 degrees with all load steps and with the late ones only](figures/early-steps.png)
 
-If the surface is fixed, each fit finds the correct value. If it changes, the pattern is that of the real tests. The r-value is too high, the biaxial stress is too low, and the bulge test brings both closer to the truth. **The size is different.** Without the bulge test, the error is much larger in the simulation than in the real tests. With both inputs held, it is smaller. So something else must contribute in the real tests, and we do not know what.
+*Notched tests only. The early load steps leave the fit, but the stress is still calculated from the first one.*
 
-**The notched tests see only a part of the yield surface.** In the simulation, the wrong surface agrees with the true one within 2% for the stress states of the test at 45 degrees. That is why the force fits. But the two surfaces have different slopes there, and the slope gives the r-value. In biaxial tension, which the notched tests do not reach, the fitted surface is 21 to 26% too low.
+| Supports it | Speaks against it, or weakens it |
+|---|---|
+| The change is measured in separate tests. | Below 5 MPa of plastic work, the curves are too noisy to show it. About a third of the work is done there. |
+| A simulated steel with this change gives the pattern of the real tests: r at 45 degrees too high, biaxial stress too low, both better with the bulge test. | The size is different. Notched tests alone give 2.8 to 3.0 in the simulation and 1.94 in reality. With both other tests it is 1.46 against 1.63. |
+| Without the early load steps, r falls in the simulated steel with the change and in both real sets. With a fixed surface it does not move. | With noise, most of these simulated fits did not converge. All real ones did. |
+| The cost curve of the real tests has the shape of the simulated steel with the change: steep below, flat above. | In the simulation the bulge value costs 50 to 100% more, in the real tests 2 to 6%. |
 
-**We then asked which part of the test causes the error.** Every point of the specimen passes low plastic work first, so the early load steps have much weight in the fit. If the surface changes, one fixed surface cannot describe the early and the late part together. A fit without the early part should then give a lower r-value. If the surface is fixed, nothing should change.
+## How sure are we?
 
-We calculated the stress from the first load step, as before. But only the load steps after a plastic work of 10 MPa, reached by half of the points, counted in the fit. The table shows the r-value at 45 degrees from notched tests only.
-
-| | All load steps count | Only the late load steps count |
+| Statement | Confidence | Because |
 |---|---|---|
-| Simulated, fixed surface, true value 1.35 | 1.35 | 1.34 to 1.39 |
-| Simulated, changing surface, exact strain | 2.97 | 1.67 |
-| Simulated, changing surface, with noise | 2.90 to 2.97 | 1.9 to 2.3, not reliable |
-| Real tests, first and second set | 1.94, 1.94 | 1.60, 1.74 |
+| Hill48 does not describe DC04 | high | every check fails, and a simulation reproduces the pattern |
+| Notched tests alone give a too high r at 45 degrees and a too low biaxial stress | high | two independent sets of tests, and the paper of 2020 |
+| A biaxial point and the 0 degree curve improve the result | high | r-values, and the strain of a test which was not in the fit |
+| The changing surface causes a part of the error | fairly high | the table above |
+| It is the main cause | moderate | the size does not agree |
+| The true r at 45 degrees for the notched tests is 1.38 | open | r changes during the test, and the measured strain fits a value near 1.6 better |
 
-**The real tests behave like the changing surface.** The biaxial stress also moves in the right direction. In the first set, it rises from 1.08 to 1.16 times the stress at 0 degrees, and the bulge test gives 1.13. Two things weaken this result. With noise, almost none of the simulated fits converged, while all fits to the real tests did. And errors of the calibration or bending of the sheet could also disturb the small strains at the start. We did not simulate these errors.
+**What we cannot separate** is how much of the last 0.25 in the r-value comes from the model and how much from the measurement. The tests are from an older campaign. Three of the seven which we could use have a poor camera calibration, some sheets bent out of the plane, and the strain calculation at the edges alone moves the r-value by about 0.1. We did not simulate a poor calibration or its effect on the early load steps. The trends therefore count more than the exact numbers.
 
-**Leaving out the early part is no remedy.** In the simulation, the r-value stays too high, because the surface also changes later. We also tried the opposite and stopped the tests earlier. This did not lower the r-value of the real tests.
+**The evidence is also narrow**: one steel, one shape of specimen, and an FE check of two tests at 45 degrees only.
 
-## Limits
+## What we would do next time
 
-- **The tests are from an older campaign.** The calibration is poor in three of the seven sound tests. Some sheets bent out of the plane, and the depth of field was limited. We remove the calculated bending from the strain.
-- **The numbers depend on the processing.** The strain calculation at the edges alone moves the r-value at 45 degrees by 0.1.
-- **The evidence is small.** We have one steel, one shape of specimen and two or three good tests at each angle. The strain check used two tests, both at 45 degrees. The first simulation of the changing surface used one pattern of noise, the later ones three.
-- **The start of yielding matters.** About a third of the plastic work in the simulated tests is done where the tensile and bulge curves are too noisy to show the shape of the surface. Another assumption for this part changed the result, and most of those fits did not converge.
-- **The lean of the rolling direction matters at 60 degrees.** If the two tests at 60 degrees leaned the other way, a fit to the notched tests alone would give 1.4 at 90 degrees and not 2.5.
-- **The loading speed increased in steps** during the tests, which caused small jumps of the force. The author knows and accepts this limit.
+- **Add a biaxial point** to notched tests before trusting a model with as many parameters as Yld2000-2D.
+- **Do not judge a model by the force.** Fit parts of the data, different tests and different load steps, and compare the parameters. Then predict the strain field with FE.
+- **A shape with more shear at 45 degrees is no replacement for the bulge test.** In a simulation it brought r at 45 degrees from 2.97 to 1.95, but corrected the biaxial stress less well.
 
 ## What is still open
 
-- **What else raises the r-value at 45 degrees?** The changing surface explains only a part.
-- **Which input helps most**, the biaxial point or the flow curve at 0 degrees?
-- **Would a model with a changing surface be better?** We have not tried one.
-- **Which tests would add the missing part?** Tests which reach biaxial tension at large strain are the natural candidates. In a simulation, we replaced the notched test at 45 degrees by a shape with more shear. An hourglass shape lowered the r-value from 2.97 to 1.95, but it corrected the biaxial stress less well. The [study of specimen shapes](../specimens/README.md) looks at other shapes. The general question which tests determine which parameters is [issue 26](https://github.com/AleksanderMarek/openvfm/issues/26).
-
-## What went wrong at first
-
-An SBVF depends on the parameters which we look for, so the program calculates it again during the fit. With Yld2000-2D and the real tests, no fit to several angles ended. Each new calculation moved the solution further than the last one, and the fits went back and forth around one point. We then moved only half of the way at each update. With this change nearly all fits end at the same solution. It does not change the answer: where the usual fits end, both ways give the same parameters. Whether the program should do this by default is a decision of the author, because it needs more time.
-
-## Earlier work: Hill48 alone
-
-Before Yld2000-2D, we fitted only Hill48, with the older displacement files of the same tests.
-
-**The forces are predicted well.** Parameters from two angles predict the force at the third angle within 2 to 5%. Parameters from the tensile tests are only within 7 to 15%. However, a good force proves little. One set of parameters predicted the forces within about 3%, although its r-values were negative, which is impossible for a metal.
-
-**The rest is wrong.** In the rolling direction, no good fit gives an r-value above 1.7, while the tensile tests give 1.89. The stress in the bulge test is 7 to 9% too low.
-
-**Each angle gives a different material.** The table shows the r-values from one test at each angle, after a correction for bending with a polynomial of order 4. The default order is now 3. If Hill48 were right, the first three rows would be equal.
-
-| Parameters from | r at 0 degrees | r at 45 degrees | r at 90 degrees |
-|---|---|---|---|
-| Test at 30 degrees | 1.67 | 1.02 | 1.00 |
-| Test at 45 degrees | 1.33 | 1.08 | 1.44 |
-| Test at 60 degrees | 0.92 | 1.02 | 1.65 |
-| Measured in tensile tests | 1.89 | 1.38 | 2.08 |
-
-We looked for the cause in the method, the virtual fields, the bending of the sheet, the strain at the edges and the number of images. None of them explains the disagreement ([log](log.md#dc04-again-the-edge-fit-and-fixed-fields-with-a-known-material)). One explanation is left which fits most observations: DC04 does not follow Hill48. Each specimen sees only a part of the possible stress states, and a wrong model adapts to that part. A [study with simulated tests](../anisotropy_fe/README.md) shows that this produces differences of the same kind.
+- **Does a model with a changing surface remove the error?** This would be the decisive test. We would take the change of the biaxial stress from the bulge test and fit the rest. The r-value should then fall towards 1.4, and it should no longer depend on the load steps. We have not started it.
+- **Which of the two added tests helps most?** In the FE check they were always used together.
+- **Which tests determine which parameters?** This general question is [issue 26](https://github.com/AleksanderMarek/openvfm/issues/26). The [study of specimen shapes](../specimens/README.md) looks at other shapes.
