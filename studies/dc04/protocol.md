@@ -324,3 +324,48 @@ The elements of the truth's own mesh whose nodes are all within 15 mm of the mid
 ## Changes to this part
 
 1. 2026-12-27, after the fits with exact F and the first forward runs of the three truths, before any run of this one: **a fourth truth, `early`**, is `full` with the measured change followed from 2 MPa instead of 5. Reason: half of the plastic work of the notched tests is done below 7.5 MPa, a third below 5 MPa, where the shape of `full` stands still while the measured equibiaxial ratio still rises from 1.06 to 1.11. The bulge test is less certain there. The rules above stay with `full`; `early` shows how much this choice matters.
+
+# Shapes with shear instead of the notched test at 45 degrees, 2026-12-27
+
+Written before the first fit of this part, while the FE runs were going. **Question of the author**: notched tests cover only tension to about 0.8 (mean of s11 and s22 over the flow stress). How much can the model patch from shear to tension or plane strain, without a biaxial test? So: if the test at 45 degrees is a shape which also has shear, does a fixed Yld2000-2D surface then give the equibiaxial stress and r at 45 by itself?
+
+**Known already**: the fits of 30+45+60 (`yld` on `full`: r at 45 2.97, sb/s0 0.969; on `fixed` right). For a material which is the model, each shape alone gives the surface with exact F within 0.5% in stress (`studies/specimens/log.md`). So `fixed` is a control here, and `full` is the question.
+
+## Data
+
+Truths `fixed` and `full`, as above. At 45 degrees: perforated cross, D and hourglass, with mesh, pull and 50 load steps of `data/shapes` (largest strain about 25%), through the UMAT of the notched tests. Exact F at all points of the region, no rows removed.
+
+Sets: 30+45+60 (reference; it must repeat the log), 30+60, 30+60 with each shape at 45, each shape alone, notched 45 alone. **Cut set**: the best shape once more, ending at the load step where its largest plastic strain at an integration point is nearest to that of notched 45. "Best" is the 30+60+shape with the smallest E below, for `yld` on `full`.
+
+Models `yld`, `bulge`, `bulgelaw`, half updates, eight starts.
+
+## Measures
+
+1. r at 45 and sb/s0 of the fit, less the mean of the truth over the plastic work of *that* set. Beside it the truth at 5, 10, 20 and 40 MPa.
+2. *Gap closed* = 1 - |error of the set| / |error of 30+45+60|, for `yld` on `full`, for each of the two.
+3. E: RMS error of the flow stress in MPa at equal plastic work, 10 and 20 MPa, over shear, tension at 45, plane strain and equibiaxial tension: eight numbers. All four lie on one line of the surface, s11 = s22 in material axes with shear s12. In each the direction of stress is held, that of plane strain is the direction where the *truth* at that work has no width strain. The error is that of the larger principal stress.
+
+A set is **not determined** if fewer than 4 of 8 starts converge to the best end, or if an alpha is on its bound. Its numbers are reported, but it cannot count as help. (The reference itself has alpha 6 on its bound.)
+
+## Rules, `yld` on `full` with exact F
+
+| | |
+|---|---|
+| **It helps** | 30+60+shape closes at least half of both gaps, E is below that of the reference, and the set is determined |
+| **It helps in part** | the same for one of the two, and the other does not get worse |
+| **It does not help** | neither |
+| **It harms** | an error of either grows by more than a quarter of the reference error, or E grows |
+
+- The answer to the author is "yes" only if the *cut* set also helps: otherwise the gain may be one of more strain.
+- Control: on `fixed` every set gives r at 45 within 0.05 and sb/s0 within 1%. If a determined set does not, the shape cannot be judged on `full`.
+- **Measured strain** is done only if a set closes at least half of one gap, determined or not. Then: does the set still close half of that gap from exact displacements with the default strain fit, and from stereo DIC near 0.02 pixels? No limits on noisy results, sizes only.
+- A shape alone is reported and does not decide.
+
+## Expectations
+
+- **Partly.** Shear fixes the other end of the line, but the strain in these shapes is spread over more work, so the change of the surface is seen more, not less. For 30+60+cross I expect r at 45 near 2.0 and sb/s0 near 1.05: about half of each gap. D and hourglass less, the D least since only 3% of its work is shear or compression.
+- 30+60 alone is worse than the reference and may not be determined.
+- Cross alone: nearer to the mean of the truth than with 30+60, r at 45 about 1.6, sb/s0 about 1.10, because it sees all states itself and cannot trade them.
+- SSR on `full` is higher with a shape than without: more states contradict one fixed surface.
+- The cut set gives sb/s0 lower than the whole one, since the truth at lower work is lower.
+- After the strain fit the cross loses most of the gain (its stress error on a right model grew from 0.05% to 4 to 6%).

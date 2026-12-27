@@ -20,7 +20,8 @@
 //!   0 degrees). FIELDS is `total`, `half` (total SBVFs whose updates
 //!   go half of the way) or `frozen`.
 //! - GROUP is one of [`GROUPS`] or test names joined by `+`; a name with `!` has the rolling
-//!   direction on the other side. For simulated sets it is pulls: `30+45+60`.
+//!   direction on the other side. For simulated sets it is pulls: `30+45+60`; a folder may
+//!   have more in its name, `45-perforated-cross`.
 //! - `DC04_SIGMA` changes the width of the strain fit, 2.65 points.
 //! - `fit` writes `target/dc04_yld2000/SET-MODEL-FIELDS-GROUP.csv`: one line for each start,
 //!   the best first: converged, same as the best, SSR, evaluations, parameters.
@@ -175,7 +176,7 @@ impl Test {
             let (_, side) = known.ok_or_else(|| format!("no test {name}"))?;
             (name[3..5].parse()?, *side)
         } else {
-            (name.parse()?, 1.0)
+            (name.split('-').next().unwrap_or(name).parse()?, 1.0)
         };
         let folder = set.folder.join(name);
         // Deformation gradients of 2018, in their own axes and with their angles, all positive.

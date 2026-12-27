@@ -4,6 +4,7 @@
     $P truths                          # curves of dogbones and bulge test -> three materials
     $P run full 45 [--threads 9]       # CalculiX, then strain, F, stress and displacements
     $P check full 45                   # stress against a separate integration; range of p
+    $P run full 45-perforated-cross    # another shape of data/shapes, also for check
     $P table                           # stored fits against the truths
     $P forward bulgelaw 45             # that fit of `full` under the motion of `full`
 
@@ -155,15 +156,23 @@ def made(levels: np.ndarray, wanted: tuple[str, ...]) -> dict:
 # ------------------------------------------------------------------------------- FE
 
 
-def mesh_of(pull: int) -> tuple[Mesh, dict]:
-    folder = MESHES / str(pull)
+def pull_of(test: str) -> int:
+    """Of `45`, a notched test, or `45-hourglass`, another shape of `scripts/fe/shapes.py`."""
+    return int(test.split("-")[0])
+
+
+def mesh_of(test: str) -> tuple[Mesh, dict]:
+    pull, _, shape = test.partition("-")
+    folder = (ROOT / "data/shapes" / shape / "work" if shape else MESHES) / pull
     return Mesh(**np.load(folder / "mesh.npz")), json.loads((folder / "model.json").read_text())
 
 
-def run(name: str, pull: int, threads: int) -> None:
-    """Mesh, pull and load steps of data/yld2000_dn, then the export of `specimen.py`."""
+def run(name: str, pull: str, threads: int) -> None:
+    """Mesh, pull and load steps of data/yld2000_dn or data/shapes, then the export of `specimen.py`."""
     model, settings = mesh_of(pull)
-    work, m = OUT / "work" / f"{name}-{pull}", material(name, 90 - pull)
+    work, m = OUT / "work" / f"{name}-{pull}", material(name, 90 - pull_of(pull))
+    shape = pull.partition("-")[2]
+    grid = ["--shape", shape] if shape else ["--shape", "deep-notched", "--pitch", "0.14"]
     results = solve(
         model, settings["element"], settings["thickness"], m, settings["pull"], work,
         stress=True, substeps=settings["substeps"], threads=threads, keep=True,
@@ -174,22 +183,23 @@ def run(name: str, pull: int, threads: int) -> None:
     settings["increments"] = results.increments
     (work / "model.json").write_text(json.dumps(settings))
     subprocess.run(
-        [sys.executable, ROOT / "scripts/fe/specimen.py", "--reuse", "--shape", "deep-notched",
-         "--pitch", "0.14", "--work", work, "--output", OUT / name / str(pull),
+        [sys.executable, ROOT / "scripts/fe/specimen.py", "--reuse", *grid,
+         "--work", work, "--output", OUT / name / str(pull),
          "--exact", OUT / f"{name}_exact" / str(pull)],
         check=True,
     )
     print(f"{name} {pull}: {results.seconds:.0f} s, {results.increments} increments")
 
 
-def check(name: str, pull: int) -> None:
+def check(name: str, pull: str) -> None:
     """Stress at the integration points against `evolving.integrate`, and p in the region."""
     work = OUT / "work" / f"{name}-{pull}"
     model, settings = Mesh(**np.load(work / "mesh.npz")), json.loads((work / "model.json").read_text())
-    steps, m = len(settings["pull"]), material(name, 90 - pull)
+    steps, m = len(settings["pull"]), material(name, 90 - pull_of(pull))
+    half = json.loads((OUT / name / pull / "model.json").read_text())["roi"] / 2
     results = read_results(work, model, settings["thickness"], steps)
     centre = model.nodes[model.elements[:, :4]].mean(1)
-    kept = np.flatnonzero(abs(centre[:, 1]) <= 8.8)
+    kept = np.flatnonzero(abs(centre[:, 1]) <= half)
     _, area, f = at_points(model, kept, results.displacement)
     stress, p = ev.integrate(m, f.reshape(steps, -1, 2, 2), settings["substeps"])
     error = results.stress[:, kept].reshape(steps, -1, 3) - stress
@@ -219,11 +229,11 @@ def check(name: str, pull: int) -> None:
 # ------------------------------------------------------------------- fits against truth
 
 
-def level_shares(name: str) -> tuple[np.ndarray, np.ndarray]:
-    """Values of p, and the plastic work of the three tests done at each: every increment of
+def level_shares(name: str, tests: tuple[str, ...] = ("30", "45", "60")) -> tuple[np.ndarray, np.ndarray]:
+    """Values of p, and the plastic work of the tests done at each: every increment of
     work in the region of the fit counts at its own level."""
     p, weight = [], []
-    for pull in (30, 45, 60):
+    for pull in tests:
         data = np.load(OUT / f"p-{name}-{pull}.npz")
         full = np.vstack([0 * data["p"][:1], data["p"]])
         p.append(((full[1:] + full[:-1]) / 2).ravel())
@@ -302,7 +312,7 @@ def table() -> None:
 # ------------------------------------------------------------------------ forward run
 
 
-def forward(name: str, pull: int, threads: int) -> None:
+def forward(name: str, pull: str, threads: int) -> None:
     """The middle of the sheet, held by the motion of the truth `full` on both cuts. `name` is
     a truth or the model of a fit to the exact F of `full`."""
     folder = OUT / "work" / f"full-{pull}"
@@ -318,11 +328,11 @@ def forward(name: str, pull: int, threads: int) -> None:
     part = Mesh(whole.nodes[used], number[whole.elements[inside]], number[cut[~up]], number[cut[up]], 0)
     motion = truth.displacement[:, cut]
     if name in ("full", "biaxial", "fixed"):
-        m = material(name, 90 - pull)
+        m = material(name, 90 - pull_of(pull))
     else:
         path = ROOT / f"target/dc04_yld2000/dc04_hardening_full_exact-{name}-half-30+45+60.csv"
         m = fitted(path, name)[0]
-        m.angle = 90 - pull
+        m.angle = 90 - pull_of(pull)
     work = OUT / "work" / f"forward-{name}-{pull}"
     work.mkdir(parents=True, exist_ok=True)
     job = work / "job.inp"
@@ -354,7 +364,7 @@ def forward(name: str, pull: int, threads: int) -> None:
     difference(name, pull)
 
 
-def difference(name: str, pull: int) -> None:
+def difference(name: str, pull: str) -> None:
     """Strain ln V of a forward run less that of the truth at the last load step."""
     from fe import Located
     from specimen import polar
@@ -380,7 +390,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("what", choices=["truths", "run", "check", "table", "forward", "difference"])
     parser.add_argument("name", nargs="?")
-    parser.add_argument("pull", nargs="?", type=int)
+    parser.add_argument("pull", nargs="?")
     parser.add_argument("--threads", type=int, default=9)
     args = parser.parse_args()
     if args.what == "truths":
