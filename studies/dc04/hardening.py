@@ -223,7 +223,9 @@ def check(name: str, pull: str) -> None:
           f"{weight[m.work(p[-1]) > high].sum():.1%}")
     mean = np.average(m.work(p[-1]) / 2, weights=weight * m.work(p[-1]))
     print(f"  mean level at which work is done: {mean:.1f} MPa")
-    np.savez_compressed(OUT / f"p-{name}-{pull}.npz", p=p, area=area.ravel())
+    # Mean of the two normal stresses over the flow stress: 0 shear, 0.5 tension, 1 about plane strain.
+    state = results.stress[:, kept].reshape(steps, -1, 3)[..., :2].mean(-1) / m.flow_stress(p)
+    np.savez_compressed(OUT / f"p-{name}-{pull}.npz", p=p, area=area.ravel(), state=state)
 
 
 # ------------------------------------------------------------------- fits against truth
@@ -295,7 +297,7 @@ def table() -> None:
             line("truth, mean over work", ev.properties(m.at(p[edges])).mean(0))
             low, middle, high = m.work(np.interp([0.05, 0.5, 0.95], np.cumsum(weight), p))
             print(f"    5, 50, 95% of the work is done below {low:.1f}, {middle:.1f}, {high:.1f} MPa")
-        for path in sorted((ROOT / "target/dc04_yld2000").glob(f"dc04_hardening_{name}_*.csv")):
+        for path in sorted((ROOT / "target/dc04_yld2000").glob(f"dc04_hardening_{name}_*-30+45+60.csv")):
             parts = path.stem.split("-")
             found, row, values = fitted(path, parts[-3])
             law = m if found is None else found

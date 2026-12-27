@@ -1,0 +1,246 @@
+"""Does a test at 45 degrees with shear give the equibiaxial stress? Tables and figure.
+
+    P="uv run --project scripts/fe --with matplotlib python studies/dc04/shear_shapes.py"
+    $P cut 45-perforated-cross       # that test up to the largest plastic strain of notched 45
+    $P tests                         # plastic strain, work and stress states of every test
+    $P table exact [MODEL...]        # every stored fit against the truth of its own tests
+    $P figure OUTPUT.png SET...      # sets as `30+60+45-hourglass`
+
+`shear_shapes.sh` runs all of it, after `hardening.py` made the tests. Measures and rules:
+last part of `protocol.md`; results: `log.md`.
+"""
+
+import csv
+import sys
+from pathlib import Path
+
+import numpy as np
+
+import hardening as h
+from hardening import OUT, ROOT, ev
+
+FITS = ROOT / "target/dc04_yld2000"
+REFERENCE = "30+45+60"
+TRUTHS = "fixed", "full"
+STATES = "shear", "tension", "plane strain", "equibiaxial"
+LEVELS = 10.0, 20.0
+
+
+# -------------------------------------------------------------- the line s11 = s22, with s12
+
+
+def on_line(angle) -> np.ndarray:
+    """Stress in material axes: 0 is shear, 90 equibiaxial, 45 tension at 45 degrees."""
+    a = np.radians(angle)
+    return np.stack([np.sin(a), np.sin(a), np.cos(a)], -1)
+
+
+def plane_strain(alphas) -> float:
+    """Where the sheet pulled at 45 degrees keeps its width."""
+    a = np.linspace(45, 90, 9001)
+    n = ev.normal(alphas, on_line(a))
+    return float(a[np.argmin(abs(n[:, 0] + n[:, 1] - n[:, 2]))])
+
+
+def larger_stress(m: ev.EvolvingYld2000, work: float, angle) -> np.ndarray:
+    """Larger principal stress, MPa, after this plastic work of the law of `m` itself."""
+    p = np.r_[0, np.geomspace(1e-8, 1, 20001)]
+    p = np.interp(work, m.work(p), p)
+    s = on_line(np.asarray(angle, float))
+    return m.flow_stress(p) / ev.equivalent(m.at(p), s) * (s[..., 0] + s[..., 2])
+
+
+def misses(m: ev.EvolvingYld2000, truth: ev.EvolvingYld2000) -> np.ndarray:
+    """(level, state) of `STATES`: fit less truth, MPa, at the same direction of stress."""
+    out = []
+    for work in LEVELS:
+        angles = [0, 45, plane_strain(truth.at(h.strain_at(work))), 90]
+        out.append(larger_stress(m, work, angles) - larger_stress(truth, work, angles))
+    return np.array(out)
+
+
+# ------------------------------------------------------------------------------------ tests
+
+
+def tests_of(group: str) -> tuple[str, ...]:
+    return tuple(group.split("+"))
+
+
+def mean_truth(name: str, group: str) -> np.ndarray:
+    p, weight = h.level_shares(name, tests_of(group))
+    edges = np.searchsorted(np.cumsum(weight), np.linspace(0, 1, 401)[1:-1:2])
+    return ev.properties(h.material(name, 0).at(p[edges])).mean(0)
+
+
+def cut(test: str) -> None:
+    """Links to the load steps of `<test>` up to the one whose largest plastic strain is
+    nearest to that of notched 45 at its end, as `<test>-cut`."""
+    for name in TRUTHS:
+        whole = np.load(OUT / f"p-{name}-{test}.npz")
+        aim = np.load(OUT / f"p-{name}-45.npz")["p"][-1].max()
+        steps = int(np.argmin(abs(whole["p"].max(1) - aim))) + 1
+        for folder in (OUT / f"{name}_exact", OUT / name):
+            old, new = folder / test, folder / f"{test}-cut"
+            for path in sorted(old.rglob("*.csv")):
+                place = new / path.relative_to(old)
+                if path.stem.isdigit() and int(path.stem) >= steps:
+                    continue
+                place.parent.mkdir(parents=True, exist_ok=True)
+                if path.name == "FGlob.csv":
+                    place.write_text("\n".join(path.read_text().split()[:steps]) + "\n")
+                elif not place.exists():
+                    place.symlink_to(path.resolve())
+        np.savez_compressed(OUT / f"p-{name}-{test}-cut.npz", p=whole["p"][:steps],
+                            area=whole["area"], state=whole["state"][:steps])
+        print(f"{name} {test}: {steps} steps, largest p {whole['p'][steps - 1].max():.3f}, aim {aim:.3f}")
+
+
+def tests() -> None:
+    print("p at the end: 50, 95, 100% of the area | share of plastic work below 5, above 20, above "
+          "60 MPa | by state, mean stress over flow stress below -0.1, to 0.25, 0.75, 0.95, above; "
+          "the last with p above 0.04")
+    for path in sorted(OUT.glob("p-f*.npz")):
+        _, name, test = path.stem.split("-", 2)
+        d, m = np.load(path), h.material(name, 0)
+        area, full = d["area"] / d["area"].sum(), np.vstack([0 * d["p"][:1], d["p"]])
+        order = np.argsort(full[-1])
+        q = np.interp([0.5, 0.95, 1], np.cumsum(area[order]), full[-1][order])
+        dw = np.diff(m.work(full), axis=0) * area
+        level = m.work((full[1:] + full[:-1]) / 2)
+        share = [dw[level < 5].sum(), dw[level > 20].sum(), dw[level > 60].sum()]
+        by = np.histogram(d["state"], [-9, -0.1, 0.25, 0.75, 0.95, 9], weights=dw)[0]
+        by = [*by, dw[(d["state"] > 0.95) & (d["p"] > 0.04)].sum()]
+        show = lambda v, all=dw.sum(): " ".join(f"{100 * x / all:5.1f}" for x in v)
+        print(f"{name:5s} {test:24s} {len(d['p'])} steps | {q.round(3)} | {show(share)} | {show(by)}")
+
+
+# ------------------------------------------------------------------------------------- fits
+
+
+def fit_of(name: str, route: str, model: str, group: str):
+    """The material, converged and same among the starts, SSR, alphas on their bounds."""
+    path = FITS / f"dc04_hardening_{name}_{route}-{model}-half-{group}.csv"
+    if not path.exists():
+        return None
+    try:
+        found, best, values = h.fitted(path, model)
+    except ValueError as error:
+        print(f"not a material: {error}")
+        return None
+    rows = list(csv.reader(path.read_text().splitlines()[1:]))
+    bound = sum(min(abs(v - 0.3), abs(v - 3)) < 1e-6 for v in values[3:])
+    return found, sum(r[0] == "1" for r in rows), sum(r[1] == "1" for r in rows), float(best[2]), bound
+
+
+def groups(name: str, route: str, model: str) -> list[str]:
+    start = f"dc04_hardening_{name}_{route}-{model}-half-"
+    found = [p.stem.removeprefix(start) for p in FITS.glob(start + "*.csv")]
+    return sorted(found, key=lambda g: (g != REFERENCE, not g.startswith("30+60"), g))
+
+
+def table(route: str, models: list[str]) -> None:
+    for name in TRUTHS:
+        truth = h.material(name, 0)
+        print(f"\n{name}: s45/s0, sb/s0 | r at 0, 45, 90 | rb | E, MPa | shear, tension, plane "
+              "strain, equibiaxial at 10; at 20 MPa | SSR | converged, same | on bounds | gaps closed")
+        for work in (5, 10, 20, 40):
+            v = ev.properties(truth.at(h.strain_at(work)))
+            print(f"  truth at {work:2d} MPa {'':27s} {v[1]:.3f} {v[3]:.3f} | {v[4:7].round(2)} | {v[7]:.2f}")
+        for model in models:
+            reference = None
+            for group in groups(name, route, model):
+                found = fit_of(name, route, model, group)
+                if found is None:
+                    continue
+                m, converged, same, ssr, bound = found
+                v, right = ev.properties(m.at(0.01)), mean_truth(name, group)
+                off, d = np.abs(v - right)[[5, 3]], misses(m, truth)
+                reference = off if group == REFERENCE else reference
+                gap = "" if reference is None else (1 - off / reference).round(2)
+                print(f"{model:9s}{group:34s} {v[1]:.3f} {v[3]:.3f} | {v[4]:.2f} {v[5]:.2f} {v[6]:.2f} | "
+                      f"{v[7]:.2f} | {np.sqrt((d**2).mean()):5.1f} | {d[0].round(1)} {d[1].round(1)} | "
+                      f"{ssr:.2e} | {converged} {same} | {bound} | {gap}")
+                if model == models[0]:
+                    print(f"{'':9s}{'  truth, mean over its work':34s} {right[1]:.3f} {right[3]:.3f} | "
+                          f"{right[4]:.2f} {right[5]:.2f} {right[6]:.2f} | {right[7]:.2f}")
+
+
+# ----------------------------------------------------------------------------------- figure
+
+COLOURS = {"30+45+60": "#257de0", "30+60": "#9c9c9c", "perforated-cross": "#f47230",
+           "hourglass": "#00b894", "d-specimen": "#6a4ce2", "cut": "#ee7fac"}
+LABELS = {"30+45+60": "notched 30+45+60", "30+60": "notched 30+60 only",
+          "perforated-cross": "30+60 and perforated cross at 45", "hourglass": "30+60 and hourglass at 45",
+          "d-specimen": "30+60 and D specimen at 45", "cut": "the same, only as much strain as notched"}
+INK, MUTED = "#191919", "#666666"
+
+
+def figure(output: Path, sets: list[str], route: str = "exact", work: float = 20.0) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.right": False,
+                         "axes.edgecolor": "#c2c2c2", "xtick.color": MUTED, "ytick.color": MUTED,
+                         "axes.labelcolor": MUTED, "text.color": INK, "axes.titlesize": 12.5})
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9.6), sharey="row")
+    line, turn = np.linspace(0, 90, 361), np.arange(0, 91.0)
+    for (upper, lower), name, title in zip(axes.T, TRUTHS, (
+            "Surface does not change with plastic work", "Surface changes as measured on DC04")):
+        truth = h.material(name, 0)
+        flow = truth.flow_stress(h.strain_at(work))
+        r = lambda a: np.array([ev.r_value(a, x) for x in turn])
+        upper.axhline(0, color=INK, lw=2.5)
+        lower.fill_between(turn, *(r(truth.at(h.strain_at(w))) for w in (5.0, 40.0)),
+                           color="#d9d9d9", lw=0, label="truth, 5 to 40 MPa of plastic work")
+        lower.plot(turn, r(truth.at(h.strain_at(10.0))),
+                   color=INK, lw=2.5, label="truth at 10 MPa")
+        for group in sets:
+            found = fit_of(name, route, "yld", group)
+            if found is None:
+                raise SystemExit(f"no fit of {name} {group}")
+            key = next(k for k in ("cut", *COLOURS) if k in group and (len(k) > 5 or k == "cut" or k == group))
+            style = dict(color=COLOURS[key], lw=2.2, label=LABELS[key], ls="--" if key == "cut" else "-")
+            upper.plot(line, larger_stress(found[0], work, line) - larger_stress(truth, work, line), **style)
+            lower.plot(turn, r(found[0].at(0.01)), **style)
+        marks = [0, 45, plane_strain(truth.at(h.strain_at(work))), 90]
+        for x in marks:
+            upper.axvline(x, color="#e7e7e7", lw=1, zorder=0)
+        upper.set(title=f"{title}\n", xticks=marks, xlim=(0, 90), xlabel="")
+        upper.set_xticklabels(["shear", "tension\nat 45°", "plane\nstrain", "equi-\nbiaxial"])
+        for label, side in zip(upper.get_xticklabels(), ("left", "center", "center", "right")):
+            label.set_ha(side)
+        upper.text(0, 1.02, f"Yield stress, fit less truth, at {work:.0f} MPa of plastic work "
+                   f"(0° flow stress {flow:.0f} MPa)", transform=upper.transAxes, color=MUTED, fontsize=10.5)
+        lower.set(xticks=range(0, 91, 15), xlim=(0, 90), xlabel="Angle of pull to the rolling direction, degrees")
+        lower.set_title("r-value against angle", loc="left", color=MUTED, fontsize=10.5)
+        for ax in (upper, lower):
+            ax.grid(axis="y", color="#e7e7e7", lw=0.8)
+            ax.set_axisbelow(True)
+    axes[0, 0].set_ylabel("MPa")
+    axes[1, 0].set_ylabel("r")
+    handles, labels = axes[1, 1].get_legend_handles_labels()
+    fig.suptitle("Can a test with shear replace a biaxial test? Fits of one Yld2000-2D surface, "
+                 + {"exact": "exact strain"}.get(route, route), x=0.06, ha="left", fontsize=15)
+    fig.legend(handles, labels, loc="lower center", ncols=3, frameon=False)
+    fig.tight_layout(rect=(0, 0.075, 1, 0.985))
+    fig.savefig(output, dpi=130, facecolor="white")
+
+
+def main() -> None:
+    what, *rest = sys.argv[1:] or ["help"]
+    if what == "cut":
+        cut(rest[0])
+    elif what == "tests":
+        tests()
+    elif what == "table":
+        table(rest[0], rest[1:] or ["yld", "bulge", "bulgelaw"])
+    elif what == "figure":
+        figure(Path(rest[0]), rest[1:])
+    else:
+        raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
