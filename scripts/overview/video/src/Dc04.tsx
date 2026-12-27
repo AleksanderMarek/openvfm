@@ -1,18 +1,14 @@
 // The DC04 study with Yld2000-2D. Storyboard: studies/dc04/storyboard.md. Numbers and pictures
 // come from scripts/overview/dc04.py and setup_model.py, in public/.
 import React from "react";
-import {AbsoluteFill, Img, staticFile, useCurrentFrame} from "remotion";
-import {TransitionSeries, linearTiming} from "@remotion/transitions";
-import {fade} from "@remotion/transitions/fade";
-import numbers from "../public/numbers.json";
+import {AbsoluteFill, Img, Series, staticFile, useCurrentFrame} from "remotion";
+import story from "../public/story.json";
 import places from "../public/setup/anchors.json";
-import {Band, Bar, Curve, Dot, HILL, INK, Key, Label, Page, Plot, REGION, SOFT, YLD, grow} from "./kit";
+import {BIAXIAL, Band, Curve, Dot, FREE, INK, Key, Label, Page, Plot, REGION, SOFT, Word, YLD, grow} from "./kit";
 
-const data = numbers as any;
-const real = data.sets.real;
-const best = {hill: real["hill half all"], yld: real["yld half all"]};
+const data = story as any;
 const angles: number[] = data.angles;
-const COLOR = {hill: HILL, yld: YLD};
+const mean = (v: number[]) => v.reduce((a, b) => a + b) / v.length;
 const TURN = 120; // frames of the turn of the setup, at most 5 s
 const SHOWN: [string, string, string][] = [["30-1", "30°", "#00a888"], ["45-3", "45°", "#6a4ce2"], ["60-1", "60°", "#b8860b"]];
 
@@ -23,7 +19,7 @@ const Question = () => {
     <AbsoluteFill style={{background: "white", fontFamily: "Inter, 'Noto Sans', sans-serif", color: INK}}>
       <div style={{...big, top: 250, fontSize: 84, fontWeight: 800, lineHeight: 1.15}}>Pull a sheet of steel, and it depends on the direction how it yields and how it thins.</div>
       <div style={{...big, top: 640, fontSize: 54, lineHeight: 1.35, opacity: grow(f, 45)}}>Can a few tests on notched specimens show this for all directions?</div>
-      <div style={{...big, top: 850, fontSize: 36, color: SOFT, opacity: grow(f, 75)}}>DC04 steel, real tests. Two material models: Hill48 and Yld2000-2D.</div>
+      <div style={{...big, top: 850, fontSize: 36, color: SOFT, opacity: grow(f, 75)}}>DC04 steel, real tests. The material model is Yld2000-2D.</div>
     </AbsoluteFill>
   );
 };
@@ -61,7 +57,7 @@ const Strain = () => {
   const part = Math.min(1, Math.max(0, (f - 20) / 200));
   const picture = Math.round(part * 179);
   return (
-    <Page captions={[[0, "Seven tests: the pull is 30, 45 or 60° from the rolling direction"], [215, "Close to the notches, the sheet stretches by about 12%"]]} note="Measured strain on the deformed specimen, not magnified. One of the tests at each angle is shown.">
+    <Page captions={[[0, "Seven tests: the pull is 30, 45 or 60° from the rolling direction"], [215, "Many different strains in one test, and the force for each image"]]} note="Measured strain on the deformed specimen, not magnified. One of the tests at each angle is shown.">
       <Img src={staticFile(`strain/${String(picture).padStart(4, "0")}.jpg`)} style={{position: "absolute", left: 60, top: 215, width: 1800}} />
       {SHOWN.map(([, name, color], i) => (
         <div key={name} style={{position: "absolute", left: 60 + 300 + 622 * i - 70, top: 168, width: 140, textAlign: "center", fontSize: 40, fontWeight: 700, color}}>{name}</div>
@@ -105,84 +101,131 @@ const Meaning = () => {
   );
 };
 
-const Compare: React.FC<{shown: [("hill" | "yld"), number][]; tensile: number; sets?: number; others?: number}> = ({shown, tensile, sets = 9999, others = 9999}) => {
+const RED = "Notched tests only";
+const BLUE = "With bulge test and 0° curve";
+const range = (sets: number[][], pick: (...v: number[]) => number) => sets[0].map((v, i) => pick(v, sets[1][i]));
+
+const Fits = () => {
   const f = useCurrentFrame();
-  const plot = (key: "r_all" | "stress5", points: number[][], left: number, title: string, ys: [number, number], yticks: number[]) => (
-    <Plot left={left} top={330} width={740} height={520} xs={[-4, 94]} ys={ys} xticks={[0, 15, 30, 45, 60, 75, 90]} yticks={yticks} title={title} xname="Angle to the rolling direction, degrees">
-      {shown.map(([m]) => {
-        const both = ["set1", "set2"].map((s) => real[`${m} half ${s}`][key] as number[]);
-        return <Band key={m} x={angles} low={both[0].map((v, i) => Math.min(v, both[1][i]))} high={both[0].map((v, i) => Math.max(v, both[1][i]))} color={COLOR[m]} opacity={grow(f, sets)} />;
-      })}
-      {shown.map(([m, from]) => <Curve key={m} x={angles} y={(best as any)[m][key]} color={COLOR[m]} part={grow(f, from, 45)} />)}
-      {["yld second at the limit all", "yld second all"].map((k) => <Curve key={k} x={angles} y={real[k][key]} color={YLD} part={grow(f, others, 40)} width={4} dash="14 14" />)}
-      {[0, 45, 90].map((a, i) => <Dot key={a} x={a} y={points[i].reduce((p, q) => p + q) / points[i].length} color={INK} diamond opacity={grow(f, tensile + 6 * i)} />)}
-    </Plot>
-  );
+  const {yld, bulgelaw} = data.fits;
   return (
-    <>
-      {plot("r_all", data.dogbones.r_each, 170, "r-value", [0.8, 3], [1, 1.5, 2, 2.5, 3])}
-      {plot("stress5", data.dogbones.at5, 1090, "Stress at 5% plastic strain, MPa", [265, 325], [270, 280, 290, 300, 310, 320])}
-    </>
+    <Page captions={[[0, "Fitted to notched tests only, the r-value at 45° is too high"], [130, "The stress in biaxial tension is about 4% too low, but the force fits"], [260, "Hold one biaxial point and the curve at 0°, and r comes down"]]} note="Real tests, material model Yld2000-2D. Bands: the same fit to three other notched tests. The bulge test gives the biaxial point.">
+      <Key left={170} top={180} items={[{color: INK, name: "Separate tensile tests", diamond: true}, {color: FREE, name: RED, from: 25}, {color: YLD, name: BLUE, from: 260}]} />
+      <Plot left={170} top={330} width={960} height={520} xs={[-4, 94]} ys={[1, 2.8]} xticks={[0, 15, 30, 45, 60, 75, 90]} yticks={[1, 1.5, 2, 2.5]} title="r-value" xname="Angle to the rolling direction, degrees">
+        <Band x={angles} low={range(yld.r, Math.min)} high={range(yld.r, Math.max)} color={FREE} opacity={grow(f, 80)} />
+        <Band x={angles} low={range(bulgelaw.r, Math.min)} high={range(bulgelaw.r, Math.max)} color={YLD} opacity={grow(f, 320)} />
+        <Curve x={angles} y={yld.r[0]} color={FREE} part={grow(f, 25, 45)} />
+        <Curve x={angles} y={bulgelaw.r[0]} color={YLD} part={grow(f, 268, 45)} />
+        {[0, 45, 90].map((a, i) => <Dot key={a} x={a} y={mean(data.dogbones[i])} color={INK} diamond opacity={grow(f, 6 + 6 * i)} />)}
+        <Word x={45} y={yld.r[0][9]} dy={-34} anchor="middle" color={FREE} opacity={grow(f, 70)}>{yld.r[0][9].toFixed(2)}</Word>
+        <Word x={45} y={bulgelaw.r[0][9]} dy={-30} anchor="middle" color={YLD} opacity={grow(f, 312)}>{bulgelaw.r[0][9].toFixed(2)}</Word>
+        <Word x={45} y={mean(data.dogbones[1])} dy={52} anchor="middle" opacity={grow(f, 18)}>{mean(data.dogbones[1]).toFixed(2)}</Word>
+      </Plot>
+      <div style={{position: "absolute", inset: 0, opacity: grow(f, 125)}}>
+        <Plot left={1330} top={330} width={440} height={520} xs={[-0.5, 1.5]} ys={[1, 1.2]} xticks={[0, 1]} xlabels={["notched only", "bulge held"]} yticks={[1, 1.05, 1.1, 1.15, 1.2]} title="Biaxial stress / tension at 0°">
+          <Curve x={[-0.5, 1.5]} y={[1.13, 1.13]} color={INK} part={grow(f, 135, 30)} width={4} dash="14 12" />
+          <Word x={-0.45} y={1.13} dy={-18} opacity={grow(f, 150)}>Bulge test, 1.13</Word>
+          <Dot x={0} y={yld.biaxial[0]} color={FREE} size={18} opacity={grow(f, 155)} />
+          <Word x={0} y={yld.biaxial[0]} dy={58} anchor="middle" color={FREE} opacity={grow(f, 155)}>{yld.biaxial[0].toFixed(2)}</Word>
+          <Dot x={1} y={bulgelaw.biaxial[0]} color={YLD} size={18} opacity={grow(f, 275)} />
+        </Plot>
+      </div>
+    </Page>
   );
 };
 
-const Hill = () => (
-  <Page captions={[[0, "Separate tensile tests show the target"], [80, "Hill48 cannot follow it: its r-value stays almost flat"]]} note="Tensile tests were not used in any fit.">
-    <Key left={170} top={200} items={[{color: INK, name: "Tensile tests", diamond: true}, {color: HILL, name: "Hill48, from the notched tests", from: 80}]} />
-    <Compare shown={[["hill", 90]]} tensile={12} />
-  </Page>
-);
-
-const Yld = () => (
-  <Page captions={[[0, "Yld2000-2D has more parameters, and finds the peak of the stress"], [140, "But r at 45° is too high, in every repeat"], [250, "At 0 and 90° other solutions fit as well: r is not fixed there"]]} note="Bands: two fits without a common test. Dashed: other solutions for the same tests.">
-    <Key left={170} top={200} items={[{color: INK, name: "Tensile tests", diamond: true}, {color: HILL, name: "Hill48"}, {color: YLD, name: "Yld2000-2D"}]} />
-    <Compare shown={[["hill", -100], ["yld", 25]]} tensile={-60} sets={100} others={250} />
-  </Page>
-);
-
-const Notch = () => {
+const Check = () => {
   const f = useCurrentFrame();
-  const tests = Object.entries(data.notch.tests as Record<string, {r: number}>).filter(([t]) => !data.tests[t].bent);
-  const at: Record<string, number> = {"30": 0, "45": 1, "60": 2};
+  const columns: [string, string, string, number][] = [["measured", "Measured", INK, 0], ["dogbone", "Tensile and bulge tests", INK, 50], ["notched-set1", RED, FREE, 80], ["bulge", "Notched, bulge, 0° curve", YLD, 110]];
+  const scale = (left: number, colours: string, ends: string[], name: string, from: number) => (
+    <div style={{position: "absolute", left, top: 872, width: 420, fontSize: 26, opacity: grow(f, from)}}>
+      {name}
+      <div style={{height: 20, marginTop: 6, background: `linear-gradient(90deg,${colours})`}} />
+      <div style={{display: "flex", justifyContent: "space-between", color: SOFT}}>{ends.map((e) => <span key={e}>{e}</span>)}</div>
+    </div>
+  );
   return (
-    <Page captions={[[0, "Is the model wrong? We read r from the strain at the notch"], [120, "It is high there as well, although no model was fitted"], [225, "Two DIC programs agree. We do not know the cause yet."]]} note="Scale from simulated tests with a known r-value. Each dot is one real test.">
-      <Key left={170} top={215} items={[{color: INK, name: "From tensile and bulge tests"}, {color: YLD, name: "Yld2000-2D, notched tests", from: 90}, {color: REGION, name: "Strain at the notch", from: 50}]} />
-      <Plot left={170} top={360} width={1560} height={500} xs={[-0.5, 2.5]} ys={[1, 2.4]} xticks={[0, 1, 2]} xlabels={["30°", "45°", "60°"]} yticks={[1, 1.5, 2]} title="r-value in the direction of the pull">
-        {[30, 45, 60].map((a, i) => {
-          const j = angles.indexOf(a);
-          return (
-            <g key={a}>
-              <Curve x={[i - 0.36, i + 0.36]} y={[data.truth.r_all[j], data.truth.r_all[j]]} color={INK} part={grow(f, 12)} />
-              <Curve x={[i - 0.36, i + 0.36]} y={[best.yld.r_all[j], best.yld.r_all[j]]} color={YLD} part={grow(f, 90)} />
-            </g>
-          );
-        })}
-        {tests.map(([t, v], i) => <Dot key={t} x={at[t.slice(0, 2)] + 0.13 * (Number(t.slice(-1)) - 2.5)} y={v.r} color={REGION} size={16} opacity={grow(f, 50 + 5 * i)} />)}
+    <Page captions={[[0, "Does the fit predict the strain across the width?"], [135, "With both held, the error is smallest in both tests"], [235, "DN-45-4 was not in the fit. We do not know which input helps most."]]} note="Predictions: FE simulations with the measured motion, then the same DIC. RMS error over the whole field, last load step.">
+      {columns.map(([name, head, color, from], i) => (
+        <div key={name} style={{position: "absolute", left: 60 + 455 * i + (i ? 15 : 0), top: 185, width: 420, opacity: grow(f, from)}}>
+          <div style={{fontSize: 30, fontWeight: 700, color, textAlign: "center"}}>{head}</div>
+          {[["45-3", "in the fit"], ["45-4", "not in the fit"]].map(([test, seen]) => (
+            <div key={test} style={{marginTop: 22}}>
+              <Img src={staticFile(`maps/${test}_${name}.png`)} style={{width: 420, display: "block"}} />
+              <div style={{fontSize: 32, marginTop: 8, textAlign: "center", fontWeight: name === "bulge" ? 700 : 400}}>{i ? `${data.maps[test][name].toFixed(0)} microstrain` : `DN-${test}, ${seen}`}</div>
+            </div>
+          ))}
+        </div>
+      ))}
+      {scale(60, "#440154,#3b528b,#21918c,#5ec962,#fde725", ["-8%", "-4%", "0%"], "Strain across the width", 0)}
+      {scale(985, "#053061,#4393c3,#f7f7f7,#d6604d,#67001f", ["-0.5%", "0%", "0.5%"], "Predicted less measured", 50)}
+      <div style={{position: "absolute", left: 1440, top: 872, width: 430, fontSize: 28, lineHeight: 1.3, opacity: grow(f, 150)}}>Along the pull, the tensile and bulge set is 6 to 9% closer.</div>
+    </Page>
+  );
+};
+
+const Changing = () => {
+  const f = useCurrentFrame();
+  const {levels} = data.work;
+  const curves: [string, string, string, number][] = [["bulge", "Biaxial (bulge test)", BIAXIAL, 20], ["45", "Tension at 45°", "#00a888", 60], ["90", "Tension at 90°", "#b8860b", 75]];
+  return (
+    <Page captions={[[0, "Why? The yield surface of DC04 changes shape as it deforms"], [110, "Mostly in biaxial tension. Our model has one fixed shape."]]} note="Real tests, mean of three tensile tests at each angle and of two bulge tests. This is called differential hardening.">
+      <Plot left={200} top={280} width={1180} height={570} xs={[0, 62]} ys={[0.98, 1.27]} xticks={[0, 10, 20, 30, 40, 50, 60]} yticks={[1, 1.05, 1.1, 1.15, 1.2, 1.25]} title="Stress, relative to tension at 0°" xname="Plastic work, MPa">
+        {curves.map(([key, name, color, from]) => (
+          <g key={key}>
+            <Curve x={levels} y={data.work[key]} color={color} part={grow(f, from, 60)} />
+            <Word x={62} y={data.work[key][levels.length - 1]} dy={11} color={color} opacity={grow(f, from + 45)}>{name}</Word>
+          </g>
+        ))}
+        <Curve x={[0, 62]} y={[1.13, 1.13]} color={SOFT} part={grow(f, 115, 30)} width={4} dash="14 12" />
+        <Word x={61} y={1.13} dy={-16} anchor="end" color={SOFT} opacity={grow(f, 135)}>1.13, held in the fits</Word>
       </Plot>
     </Page>
   );
 };
 
-const Predict = () => {
+const Part = () => {
   const f = useCurrentFrame();
-  const cases: [string, string][] = [["45+60", "30"], ["30+60", "45"], ["30+45", "60"]];
-  const unseen = (row: any, left: string) => Object.entries(row.force_rms as Record<string, number>).filter(([t]) => t.slice(3, 5) === left && !data.tests[t.slice(3)].bent).map(([, v]) => v);
-  const mean = (v: number[]) => v.reduce((a, b) => a + b) / v.length;
+  const {truth, fit, seen, work} = data.surface;
+  const [from, to] = seen;
   return (
-    <Page captions={[[0, "Can two angles predict the force at the third one?"], [130, "Yld2000-2D is worse here. More parameters need more tests."]]} note="Bars: mean of the unseen tests. Dots: single tests.">
-      <Key left={170} top={200} items={[{color: HILL, name: "Hill48"}, {color: YLD, name: "Yld2000-2D"}]} />
-      <Plot left={170} top={340} width={1560} height={520} xs={[-0.5, 2.5]} ys={[0, 12]} xticks={[0, 1, 2]} xlabels={cases.map(([, l]) => `${l}° not used in the fit`)} yticks={[0, 2, 4, 6, 8, 10, 12]} title="Force error of the unseen tests, %">
-        {cases.map(([group, left], i) => (["hill", "yld"] as const).map((m, j) => {
-          const v = unseen(real[`${m} half ${group}`], left);
-          const x = i + (j ? 0.17 : -0.17);
-          const p = grow(f, 20 + 25 * i, 30);
-          return (
-            <g key={m + group}>
-              <Bar x={x} y={mean(v) * p} width={130} color={COLOR[m]} />
-              {v.map((e, k) => <Dot key={k} x={x + 0.03 * (k - 1)} y={e} color={INK} size={9} opacity={grow(f, 50 + 25 * i)} />)}
-            </g>
-          );
-        }))}
+    <Page captions={[[0, "A notched test sees only a part of the yield surface"], [120, "There, a wrong surface agrees within 2%, and the force still fits"], [240, "But its slope is different, and the slope gives the r-value"]]} note={`Simulated steel whose surface changes as in DC04, exact strain. Yield surface at ${work.toFixed(0)} MPa of plastic work.`}>
+      <Key left={200} top={180} items={[{color: INK, name: "True surface"}, {color: REGION, name: "Seen by the test DN-45-3", from: 55}, {color: FREE, name: "Fitted to simulated notched tests", from: 120}]} />
+      <Plot left={200} top={330} width={1130} height={520} xs={[0, 460]} ys={[0, 230]} xticks={[0, 100, 200, 300, 400]} yticks={[0, 50, 100, 150, 200]} title="Shear stress, MPa" xname="Stress along and across rolling, equal, MPa">
+        <Curve x={truth[0].slice(from, to + 1)} y={truth[1].slice(from, to + 1)} color={REGION} part={grow(f, 55, 30)} width={34} opacity={0.35} />
+        <Curve x={truth[0]} y={truth[1]} color={INK} part={grow(f, 8, 50)} />
+        <Curve x={fit[0]} y={fit[1]} color={FREE} part={grow(f, 125, 60)} />
+        <Word x={6} y={truth[1][0]} dy={-18} opacity={grow(f, 30)}>Shear</Word>
+        <Word x={truth[0][180]} y={0} dx={14} dy={-24} opacity={grow(f, 50)}>Biaxial tension</Word>
+      </Plot>
+      <div style={{position: "absolute", left: 1440, top: 330, width: 420, fontSize: 38, lineHeight: 1.4, opacity: grow(f, 245)}}>
+        <div style={{fontWeight: 700}}>r-value at 45°</div>
+        <div>True: {data.surface.r[0].toFixed(1)}</div>
+        <div style={{color: FREE}}>Fit: {data.surface.r[1].toFixed(1)}</div>
+      </div>
+    </Page>
+  );
+};
+
+const Pattern = () => {
+  const f = useCurrentFrame();
+  const kinds: [string, string, string][] = [["yld", RED, FREE], ["bulge", "With bulge test", BIAXIAL], ["bulgelaw", BLUE, YLD]];
+  const groups: [string, string, number, [number, number]][] = [["fixed", "Simulated, fixed surface", 10, [1.35, 1.35]], ["full", "Simulated, changing surface", 80, [Math.min(...data.r45), Math.max(...data.r45)]], ["real", "Real tests, DC04", 160, [mean(data.dogbones[1]), mean(data.dogbones[1])]]];
+  return (
+    <Page captions={[[0, "If the surface keeps its shape, every fit finds the right r-value"], [80, "If it changes, r is too high, and the bulge test helps"], [160, "The real tests show the same pattern, but not the same size"], [260, "So the changing surface is a part of the explanation, not all of it"]]} note="Grey: the true r-value, for the changing surface its range, for DC04 the tensile tests. Simulated tests with images and noise.">
+      <Key left={170} top={180} items={kinds.map(([, name, color]) => ({color, name}))} />
+      <Plot left={170} top={330} width={1600} height={540} xs={[-0.5, 2.5]} ys={[1, 3]} xticks={[0, 1, 2]} xlabels={groups.map(([, name]) => name)} yticks={[1, 1.5, 2, 2.5, 3]} title="r-value at 45°">
+        {groups.map(([group, , from, [low, high]], i) => (
+          <g key={group}>
+            <Band x={[i - 0.36, i + 0.36]} low={[low - 0.012, low - 0.012]} high={[high + 0.012, high + 0.012]} color="#333333" opacity={2 * grow(f, from)} />
+            {kinds.map(([kind, , color], j) => (
+              <g key={kind}>
+                <Dot x={i + 0.22 * (j - 1)} y={data.pattern[group][kind]} color={color} size={18} opacity={grow(f, from + 12 + 14 * j)} />
+                <Word x={i + 0.22 * (j - 1)} y={data.pattern[group][kind]} dy={-30} anchor="middle" color={color} opacity={grow(f, from + 12 + 14 * j)}>{data.pattern[group][kind].toFixed(2)}</Word>
+              </g>
+            ))}
+          </g>
+        ))}
       </Plot>
     </Page>
   );
@@ -191,31 +234,39 @@ const Predict = () => {
 const End = () => {
   const f = useCurrentFrame();
   const lines: [string, string, string][] = [
-    ["Hill48", "good stress, but its r-value hardly depends on the direction", HILL],
-    ["Yld2000-2D", "finds the peak of the stress, but its r-value at 45° is too high", YLD],
-    ["Open", "why r is higher than in tensile tests, and what r is at 0 and 90°", INK],
+    ["Notched tests need a partner", "Alone, they do not determine Yld2000-2D. A biaxial point and the curve at 0° bring r at 45° closer to the tensile tests.", YLD],
+    ["The trends count more than the exact numbers", "One steel, and older tests: some with poor calibration, bending out of the plane, limited depth of field. Strain calculation at the edges alone moves r at 45° by 0.1.", INK],
+    ["Open", "What else raises r at 45°, and which of the two inputs helps most.", INK],
   ];
   return (
-    <Page captions={[[0, "What we learned from seven notched tests"]]} note="OpenVFM. One steel, two or three repeats of each angle. No independent proof of the r-value.">
+    <Page captions={[[0, "What we learned"]]} note="OpenVFM, study of DC04 steel">
       {lines.map(([head, text, color], i) => (
-        <div key={head} style={{position: "absolute", left: 150, right: 120, top: 270 + 210 * i, opacity: grow(f, 20 + 40 * i)}}>
-          <div style={{fontSize: 58, fontWeight: 800, color}}>{head}</div>
-          <div style={{fontSize: 46, marginTop: 8}}>{text}</div>
+        <div key={head} style={{position: "absolute", left: 150, right: 150, top: 200 + [0, 235, 525][i], opacity: grow(f, 15 + 50 * i)}}>
+          <div style={{fontSize: 54, fontWeight: 800, color}}>{head}</div>
+          <div style={{fontSize: 42, marginTop: 8, lineHeight: 1.35}}>{text}</div>
         </div>
       ))}
     </Page>
   );
 };
 
-const FADE = 15;
-const SCENES: [React.FC, number][] = [[Question, 180], [Setup, 330], [Strain, 330], [Meaning, 210], [Hill, 270], [Yld, 390], [Notch, 360], [Predict, 300], [End, 270]];
-export const LENGTH = SCENES.reduce((n, [, d]) => n + d, 0) - FADE * (SCENES.length - 1);
+/** Fades to white and back, so that the text of two scenes never overlaps. */
+const FADE = 8;
+const Faded: React.FC<{length: number; first: boolean; last: boolean; children: React.ReactNode}> = ({length, first, last, children}) => {
+  const f = useCurrentFrame();
+  return <AbsoluteFill style={{opacity: (first ? 1 : grow(f, 0, FADE)) * (last ? 1 : 1 - grow(f, length - FADE, FADE))}}>{children}</AbsoluteFill>;
+};
+const SCENES: [React.FC, number][] = [[Question, 180], [Setup, 330], [Strain, 330], [Meaning, 210], [Fits, 400], [Check, 345], [Changing, 260], [Part, 350], [Pattern, 370], [End, 330]];
+export const LENGTH = SCENES.reduce((n, [, d]) => n + d, 0);
 
 export const Overview = () => (
-  <TransitionSeries>
-    {SCENES.flatMap(([Scene, length], i) => [
-      ...(i ? [<TransitionSeries.Transition key={`t${i}`} presentation={fade()} timing={linearTiming({durationInFrames: FADE})} />] : []),
-      <TransitionSeries.Sequence key={i} durationInFrames={length}><Scene /></TransitionSeries.Sequence>,
-    ])}
-  </TransitionSeries>
+  <AbsoluteFill style={{background: "white"}}>
+    <Series>
+      {SCENES.map(([Scene, length], i) => (
+        <Series.Sequence key={i} durationInFrames={length}>
+          <Faded length={length} first={i === 0} last={i === SCENES.length - 1}><Scene /></Faded>
+        </Series.Sequence>
+      ))}
+    </Series>
+  </AbsoluteFill>
 );

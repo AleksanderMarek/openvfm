@@ -17,19 +17,22 @@ Set 1 is DN-30-2, 45-3 and 60-2, set 2 DN-30-1, 45-1 and 60-1. "Held" is the fit
 | 9 | A changing surface gives the pattern of the real tests, not the size | r at 45 degrees of three fits, for two simulated steels and DC04 | `log.md`, "Differential hardening" |
 | 10 | What we do not trust, and what is open | text in `scripts/overview/dc04_open.json` | `log.md` |
 
-**The video of 2026-12-26 tells the story before the bulge test and is out of date.** Its scenes:
+**The video of 2026-12-27**, `video-2026-12-27.mp4`, 103.5 s, tells the same story. `video.mp4` is the older one of 2026-12-26, from before the bulge test, and is out of date. Scenes fade through white. Numbers and maps come from `dc04.py story`, with the sources of the slide in the last column.
 
-| Scene of the video | Seconds | Made with |
-|---|---|---|
-| Question | 6 | Remotion |
-| Setup | 11, of which 4 of real camera motion | Blender, labels in Remotion |
-| Strain and force of three real tests, deformation not magnified | 11 | PyVista, Remotion |
-| What the r-value is (sketch, magnified) | 7 | Remotion |
-| Tensile tests, then Hill48 | 9 | Remotion |
-| Yld2000-2D, its other solutions | 13 | Remotion |
-| r beside the notch, without a model | 12 | Remotion |
-| Unseen angle | 10 | Remotion |
-| What we learned, what is open | 9 | Remotion |
+| Scene | Seconds | Made with | Slide |
+|---|---|---|---|
+| Question | 6 | Remotion | 1 |
+| Setup, 3D model | 11, of which 4 of real camera motion | Blender, labels in Remotion | 2 |
+| Strain and force of three real tests, deformation not magnified | 11 | PyVista, Remotion | 3, 4 |
+| What the r-value is (sketch, magnified) | 7 | Remotion | |
+| Notched tests only, then with bulge point and 0 degree curve | 13.3 | Remotion | 6; biaxial ratio of the fit from `polar.py` |
+| Error of the width strain in DN-45-3 and DN-45-4, whole field | 11.5 | Matplotlib, Remotion | 7 |
+| The surface changes with plastic work | 8.7 | Remotion | 5 |
+| Notched tests see a part of the surface (simulated) | 11.7 | Remotion | 8 |
+| Same pattern, not the same size (simulated and real) | 12.3 | Remotion | 9 |
+| What we learned, limits, open | 11 | Remotion | 10 |
+
+Render times on the desktop (Ryzen 9 7950X, 8 threads): draft at half size 26 s, full size 37 s. The Blender frames were reused.
 
 ```sh
 O=data/studies/dc04/overview; V=scripts/overview/video
@@ -38,6 +41,7 @@ blender --background --python scripts/overview/setup_model.py -- --out $O/close 
 uv run --project scripts/overview python scripts/overview/dc04.py data
 uv run --project scripts/overview python scripts/overview/dc04.py slides
 uv run --project scripts/overview python scripts/overview/dc04.py fields
+uv run --project scripts/overview python scripts/overview/dc04.py story     # after data
 blender --background --python scripts/overview/setup_model.py -- --out $V/public/setup --frames 120 --samples 64
-(cd $V && npm ci && npx remotion render src/index.ts Overview out/video.mp4)    # --scale=0.5 for a draft
+(cd $V && npm ci && npx tsc --noEmit -p . && npx remotion render src/index.ts Overview out/video-2026-12-27.mp4 --concurrency=8)    # --scale=0.5 for a draft
 ```

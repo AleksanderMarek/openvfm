@@ -3,10 +3,11 @@
     uv run --project scripts/overview python scripts/overview/dc04.py data      # numbers for slides and video
     uv run --project scripts/overview python scripts/overview/dc04.py slides
     uv run --project scripts/overview python scripts/overview/dc04.py fields    # frames of the strain, PyVista
+    uv run --project scripts/overview python scripts/overview/dc04.py story     # numbers and maps for the video only
 
 The storyboard, with the source of every number, is `studies/dc04/storyboard.md`. Needs the
-stored fits (`studies/dc04/yld2000.sh`), `studies/dc04/report.py`, `lean.py`, `notch_ratio.py`
-and the pictures of `setup_model.py`.
+stored fits (`studies/dc04/yld2000.sh`, `hardening.sh`), the forward runs (`forward.sh`),
+`studies/dc04/report.py`, `lean.py`, `notch_ratio.py` and the pictures of `setup_model.py`.
 """
 
 import argparse
@@ -76,6 +77,76 @@ def data() -> None:
     (OUT / "numbers.json").write_text(json.dumps(out))
     PUBLIC.mkdir(parents=True, exist_ok=True)
     (PUBLIC / "numbers.json").write_text(json.dumps(out))
+
+
+LAW = (164, 459, 0.43)  # flow curve at 0 degrees, held in the fits and in the simulated steels
+SHOWN_SETS = ("dogbone", "notched-set1", "bulge")
+
+
+def contour(law, alphas, work: float, dirs: np.ndarray) -> np.ndarray:
+    """Stress in MPa at which every stress state has done the same plastic work."""
+    import polar
+
+    strains = np.r_[0, np.geomspace(1e-6, 0.5, 4000)]
+    done = law[0] * strains + law[1] * strains ** (law[2] + 1) / (law[2] + 1)
+    flow = law[0] + law[1] * np.interp(work, done, strains) ** law[2]
+    return flow * dirs / np.array([polar.phi(v, alphas) for v in dirs.T])
+
+
+def story() -> None:
+    """Numbers and maps of the video, from the same fits and forward runs as slides 5 to 9."""
+    import hardening
+    import matplotlib.pyplot as plt
+    import polar
+
+    n = json.loads((OUT / "numbers.json").read_text())
+    angles = n["angles"]
+    load = lambda file, kind: polar.stored(file) if kind == "yld" else polar.bulged(file)  # noqa: E731
+    r_at = lambda p, a: float(polar.r_value(p[3:], a))  # noqa: E731
+    out = {"angles": angles, "dogbones": n["dogbones"]["r_each"], "tests": n["tests"], "fits": {}, "maps": {}}
+    for kind in ("yld", "bulgelaw"):
+        sets = [load(f"real-{kind}-half-set{k}.csv", kind) for k in (1, 2)]
+        out["fits"][kind] = {"r": [[r_at(p, a) for a in angles] for p in sets], "biaxial": [float(polar.biaxial(p[3:])[0]) for p in sets]}
+
+    mean = np.nanmean(hardening.measured(), 0)
+    out["work"] = {"levels": list(hardening.LEVELS), "bulge": mean[:, 3].tolist(), "45": mean[:, 1].tolist(), "90": mean[:, 2].tolist()}
+
+    # From shear to biaxial tension at 38 MPa of plastic work, as slide 8.
+    level = 9
+    line = np.linspace(0, np.pi / 2, 181)
+    dirs = np.array([np.sin(line), np.sin(line), np.cos(line)])
+    alphas = json.loads((ROOT / "data/dc04_hardening/truths.json").read_text())["full"]["alphas"][level]
+    wrong = polar.stored("dc04_hardening_full_exact-yld-half-30+45+60.csv")
+    work = hardening.LEVELS[level]
+    t, w = contour(LAW, alphas, work, dirs), contour(wrong[:3], wrong[3:], work, dirs)
+    one = contour(LAW, alphas, work, np.array([[1.0], [0.0], [0.0]]))[0, 0]
+    seen = np.flatnonzero((t[0] > 0.56 * one) & (t[0] < 0.77 * one))
+    size = np.linalg.norm(w, axis=0) / np.linalg.norm(t, axis=0) - 1
+    out["surface"] = {
+        "work": float(work), "truth": t[[0, 2]].tolist(), "fit": w[[0, 2]].tolist(), "seen": [int(seen[0]), int(seen[-1])],
+        "largest": float(abs(size[seen]).max()), "biaxial": float(size[-1]), "r": [r_at([0, 0, 0, *alphas], 45), r_at(wrong, 45)],
+    }
+
+    # r at 45 degrees of the changing steel over the measured range of plastic work.
+    out["r45"] = [r_at([0, 0, 0, *a], 45) for a in json.loads((ROOT / "data/dc04_hardening/truths.json").read_text())["full"]["alphas"]]
+    group = lambda name: {k: r_at(load(name.format(k), k), 45) for k in ("yld", "bulge", "bulgelaw")}  # noqa: E731
+    out["pattern"] = {g: group(f"dc04_hardening_{g}_dic1-{{}}-half-30+45+60.csv") for g in ("fixed", "full")} | {"real": group("real-{}-half-set1.csv")}
+
+    folder = PUBLIC / "maps"
+    folder.mkdir(parents=True, exist_ok=True)
+    for test in ("45-3", "45-4"):
+        runs = {s: np.load(ROOT / f"data/dc04_forward/DN-{test}_{s}.npz") for s in SHOWN_SETS}
+        true = strain(DIC / f"DN-{test}", [int(runs["bulge"]["at"][-1])])[0, 0]
+        errors = {s: runs[s]["e"][-1, 0] - true for s in SHOWN_SETS}
+        ok = np.isfinite(list(errors.values())).all(0)
+        out["maps"][test] = {s: float(1e6 * np.sqrt(np.mean(e[ok] ** 2))) for s, e in errors.items()}
+        for name, values, colours, low, high in [("measured", true, "viridis", -0.08, 0), *((s, e, "RdBu_r", -0.005, 0.005) for s, e in errors.items())]:
+            picture = plt.get_cmap(colours)((values - low) / (high - low))
+            picture[~np.isfinite(values)] = 0
+            plt.imsave(folder / f"{test}_{name}.png", np.kron(picture, np.ones((4, 4, 1))))
+    (PUBLIC / "story.json").write_text(json.dumps(out))
+    print(json.dumps({k: out[k] for k in ("maps", "pattern")} | {k: v for k, v in out["surface"].items() if k not in ("truth", "fit")}
+                     | {k: v["biaxial"] for k, v in out["fits"].items()}, indent=1))
 
 
 def rolling(ax, pull: float, lean: int, size: float, at=(0.0, 0.0)) -> None:
@@ -309,13 +380,6 @@ def slides() -> None:
     # 8 Evolving surface
     truth = json.loads((ROOT / "data/dc04_hardening/truths.json").read_text())["full"]
     wrong = polar.stored("dc04_hardening_full_exact-yld-half-30+45+60.csv")
-    strains = np.r_[0, np.geomspace(1e-6, 0.5, 4000)]
-
-    def contour(law, alphas, work: float, dirs: np.ndarray) -> np.ndarray:
-        """Stress in MPa at which every stress state has done the same plastic work."""
-        done = law[0] * strains + law[1] * strains ** (law[2] + 1) / (law[2] + 1)
-        flow = law[0] + law[1] * np.interp(work, done, strains) ** law[2]
-        return flow * dirs / np.array([polar.phi(v, alphas) for v in dirs.T])
 
     fig = deck.slide("A wrong surface can fit the notched tests: they see only a part of it", "Simulated steel whose surface changes as in DC04 (black), and a fixed surface fitted to its notched tests (red). Exact strain, no noise.\n"
                      "Where the test is, they agree within 2%, but the slope differs, and the slope gives r. In biaxial tension the fit is 21 to 26% too low.")
@@ -325,12 +389,12 @@ def slides() -> None:
         ax = fig.add_axes(box)
         for level, style in ((3, dict(ls=(0, (4, 2)))), (9, {})):
             work = levels[level]
-            t = contour((164, 459, 0.43), truth["alphas"][level], work, dirs)
+            t = contour(LAW, truth["alphas"][level], work, dirs)
             w = contour(wrong[:3], wrong[3:], work, dirs)
             ax.plot(t[0], t[up], color=INK, label=f"Truth, {work:.0f} MPa of work", **style)
             ax.plot(w[0], w[up], color=FREE, label=f"Fit, {work:.0f} MPa of work", **style)
             if up == 2:
-                one = contour((164, 459, 0.43), truth["alphas"][level], work, np.array([[1.0], [0.0], [0.0]]))[0, 0]
+                one = contour(LAW, truth["alphas"][level], work, np.array([[1.0], [0.0], [0.0]]))[0, 0]
                 seen = (t[0] > 0.56 * one) & (t[0] < 0.77 * one)
                 ax.plot(t[0, seen], t[2, seen], color=REGION, lw=11, alpha=0.35, solid_capstyle="butt", zorder=0)
                 size = np.hypot(np.hypot(w[0], w[1]), w[2]) / np.hypot(np.hypot(t[0], t[1]), t[2]) - 1
@@ -457,10 +521,10 @@ def fields(tests=("30-1", "45-3", "60-1"), frames: int = 180) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("data", "slides", "fields"))
+    parser.add_argument("what", choices=("data", "slides", "fields", "story"))
     args = parser.parse_args()
     np.seterr(divide="ignore", invalid="ignore")
-    {"data": data, "slides": slides, "fields": fields}[args.what]()
+    {"data": data, "slides": slides, "fields": fields, "story": story}[args.what]()
 
 
 if __name__ == "__main__":
