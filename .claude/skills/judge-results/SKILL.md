@@ -51,16 +51,11 @@ When a result does not fit, or a conclusion rests on it, work through this loop.
 5. **Keep a table in the log**: factor, effect, status (cause, part of the cause, ruled out, not tested). "Explains 0.1 of the 0.5" is a result.
 6. **Go back to the assumptions** when the effects do not add up to the gap, or when a new result contradicts an old one. The model or the question may be wrong.
 
-**Both sides of a comparison may differ in one thing only.** Check data, region, strain fit, order of the bending correction, virtual fields, seeds, version of the program and date of the dataset. Otherwise run the missing partner, or name the difference before the number.
-
-- Simulated tests with frozen SBVFs against real ones with normal SBVFs gave a ratio of 0.48. With the same fields on both sides it was 0.83 (normal) and 0.56 or 0.43 (frozen, by choice of tests).
-- Exact displacements at the points of the FE export gave r = 1.823, at the points of the DIC 1.848.
-- "Finer mesh" also meant "another mesh", because gmsh does not repeat one.
+**Both sides of a comparison may differ in one thing only.** Check data, mesh (gmsh does not repeat one), region, points, strain fit, order of the bending correction, virtual fields, seeds, version of the program and date of the dataset. Otherwise run the missing partner, or name the difference before the number.
 
 **Read the pattern to find the factor.**
 
-- *The same sign in every repeat* is a bias, not scatter. An r-value low with three sets of seeds was the strain fit and the cropped region, not noise.
-- *Scatter larger than expected* has a source common to all points. Noise of pixels averages out over 26000 points; a movement of the cameras does not.
+- *Scatter larger than expected* needs a cause. Do not assume that noise averages out over many points: that may hold for grey levels, but the strain fit makes the errors of neighbouring points alike, and plasticity turns noise into a bias ([lesson](../../../docs/lessons/load-steps.md)). Look also for a source common to all points, such as a movement of the cameras.
 - *Only the seed changed, and the effort or the result jumped*: the first case may have been the lucky one. Try more seeds, then trace the iterations.
 
 ## 4. Say what the result cannot show
