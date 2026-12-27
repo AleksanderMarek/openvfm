@@ -5,6 +5,7 @@
     $P cut 45 45-perforated-cross    # notched 45 with as much of its work below 5 MPa as the cross
     $P tests                         # plastic strain, work and stress states of every test
     $P camera hourglass              # options of stereo_images.py: the view of studies/specimens
+    $P noise noisy1                  # of the image pairs at rest
     $P table exact [MODEL...]        # every stored fit against the truth of its own tests
     $P figure OUTPUT.png SET...      # sets as `30+60+45-hourglass`
 
@@ -17,6 +18,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import convolve
 
 import hardening as h
 from hardening import OUT, ROOT, ev
@@ -79,7 +81,8 @@ def low_share(name: str, d) -> np.ndarray:
     m, full = h.material(name, 0), np.vstack([0 * d["p"][:1], d["p"]])
     dw = np.diff(m.work(full), axis=0) * d["area"]
     low = m.work((full[1:] + full[:-1]) / 2) < 5
-    return np.cumsum((dw * low).sum(1)) / np.cumsum(dw.sum(1))
+    total = np.cumsum(dw.sum(1))
+    return np.cumsum((dw * low).sum(1)) / np.where(total > 0, total, np.nan)
 
 
 def cut(test: str, like: str | None = None) -> None:
@@ -95,7 +98,7 @@ def cut(test: str, like: str | None = None) -> None:
         else:
             aim = np.load(OUT / f"p-{name}-45.npz")["p"][-1].max()
             found = whole["p"].max(1)
-        steps = int(np.argmin(abs(found - aim))) + 1
+        steps = int(np.nanargmin(abs(found - aim))) + 1
         for folder in (OUT / f"{name}_exact", OUT / name):
             old, new = folder / test, folder / f"{test}-{kind}"
             for path in sorted(old.rglob("*.csv")):
@@ -122,6 +125,43 @@ def camera(shape: str) -> None:
     print("--roi", OUTLINES[shape].roi, "--step", STEP, "--scale", view.scale, "--camera", *sides,
           "--centre", view.left + view.wide / 2, view.bottom + view.high / 2,
           "--target", view.scale / 0.02)
+
+
+def slopes(u, x, y, ok) -> np.ndarray:
+    """Gradient of u along x and y at the points `ok`, by weighted planes like the solver."""
+    r = np.arange(-8, 9)
+    window = np.exp(-0.5 * (r[:, None] ** 2 + r**2) / 2.65**2)
+    x, y = np.nan_to_num(x), np.nan_to_num(y)
+    total = lambda v: convolve(np.where(ok, v, 0.0), window, mode="constant")[ok]
+    one = total(np.ones_like(x))
+    mean = lambda v: total(v) / one
+    mx, my, mu = mean(x), mean(y), mean(u)
+    xx, yy, xy = mean(x * x) - mx**2, mean(y * y) - my**2, mean(x * y) - mx * my
+    ux, uy = mean(u * x) - mu * mx, mean(u * y) - mu * my
+    det = xx * yy - xy**2
+    return np.stack([ux * yy - uy * xy, uy * xx - ux * xy]) / det
+
+
+def noise(route: str) -> None:
+    """Of the three image pairs at rest: displacement in pixels without its best plane, and
+    strain after the plane fit of the solver, sigma 2.65 points, without its mean."""
+    rms = lambda v: float(np.sqrt((v**2).mean()))
+    for folder in sorted(p for t in TRUTHS for p in (OUT / f"{t}_{route}").glob("*_unloaded")):
+        name = folder.parent.name.split("_")[0]
+        test = folder.name.removesuffix("_unloaded")
+        read = lambda name: np.genfromtxt(folder / f"{name}.csv", delimiter=",")
+        x, y = read("X"), read("Y")
+        ok, steps = np.isfinite(x), [p.stem for p in (folder / "Ux").glob("*.csv")]
+        u = np.stack([[np.where(ok, read(f"{c}/{t}"), 0) for t in steps] for c in ("Ux", "Uy")])
+        columns = np.stack([np.ones(ok.sum()), x[ok], y[ok]], 1)
+        flat = u[..., ok] - u[..., ok] @ np.linalg.pinv(columns).T @ columns.T
+        g = np.array([[slopes(v, x, y, ok) for v in c] for c in u])  # (component, pair, 2, point)
+        setup = h.json.loads((OUT / f"images/{name}-{test}/setup.json").read_text())
+        pixels = [rms(v) / setup["mm_per_pixel"] for v in flat]
+        e = np.stack([g[0, :, 0], g[1, :, 1], (g[0, :, 1] + g[1, :, 0]) / 2])
+        e = e - e.mean(-1, keepdims=True)
+        print(f"{name:5s} {test:22s} pixels {np.round(pixels, 4)}, strain 11, 22, 12 "
+              f"{[round(1e6 * rms(v)) for v in e]} microstrain, {setup['mm_per_pixel']:.4f} mm per pixel")
 
 
 def tests() -> None:
@@ -198,11 +238,13 @@ def table(route: str, models: list[str]) -> None:
 
 # ----------------------------------------------------------------------------------- figure
 
-COLOURS = {"30+45+60": "#257de0", "30+60": "#9c9c9c", "perforated-cross": "#f47230",
-           "hourglass": "#00b894", "d-specimen": "#6a4ce2", "cut": "#ee7fac"}
-LABELS = {"30+45+60": "notched 30+45+60", "30+60": "notched 30+60 only",
-          "perforated-cross": "30+60 and perforated cross at 45", "hourglass": "30+60 and hourglass at 45",
-          "d-specimen": "30+60 and D specimen at 45", "cut": "the same, only as much strain as notched"}
+STYLES = {
+    "30+45+60": ("#257de0", "notched at 30, 45 and 60"),
+    "30+60": ("#8a8a8a", "notched at 30 and 60 only"),
+    "30+60+45-hourglass": ("#00b894", "notched at 30 and 60, hourglass at 45"),
+    "30+60+45-perforated-cross": ("#f47230", "notched at 30 and 60, perforated cross at 45"),
+    "45-perforated-cross": ("#6a4ce2", "perforated cross at 45 alone"),
+}
 INK, MUTED = "#191919", "#666666"
 
 
@@ -231,15 +273,15 @@ def figure(output: Path, sets: list[str], route: str = "exact", work: float = 20
             found = fit_of(name, route, "yld", group)
             if found is None:
                 raise SystemExit(f"no fit of {name} {group}")
-            key = next(k for k in ("cut", *COLOURS) if k in group and (len(k) > 5 or k == "cut" or k == group))
-            style = dict(color=COLOURS[key], lw=2.2, label=LABELS[key], ls="--" if key == "cut" else "-")
+            colour, label = STYLES[group]
+            style = dict(color=colour, lw=2.2, label=label)
             upper.plot(line, larger_stress(found[0], work, line) - larger_stress(truth, work, line), **style)
             lower.plot(turn, r(found[0].at(0.01)), **style)
         marks = [0, 45, plane_strain(truth.at(h.strain_at(work))), 90]
         for x in marks:
             upper.axvline(x, color="#e7e7e7", lw=1, zorder=0)
         upper.set(title=f"{title}\n", xticks=marks, xlim=(0, 90), xlabel="")
-        upper.set_xticklabels(["shear", "tension\nat 45°", "plane\nstrain", "equi-\nbiaxial"])
+        upper.set_xticklabels(["shear", "tension at 45°", "plane strain", "\nequibiaxial"])
         for label, side in zip(upper.get_xticklabels(), ("left", "center", "center", "right")):
             label.set_ha(side)
         upper.text(0, 1.02, f"Yield stress, fit less truth, at {work:.0f} MPa of plastic work "
@@ -254,7 +296,7 @@ def figure(output: Path, sets: list[str], route: str = "exact", work: float = 20
     handles, labels = axes[1, 1].get_legend_handles_labels()
     fig.suptitle("Can a test with shear replace a biaxial test? Fits of one Yld2000-2D surface, "
                  + {"exact": "exact strain"}.get(route, route), x=0.06, ha="left", fontsize=15)
-    fig.legend(handles, labels, loc="lower center", ncols=3, frameon=False)
+    fig.legend(handles, labels, loc="lower center", ncols=4, frameon=False)
     fig.tight_layout(rect=(0, 0.075, 1, 0.985))
     fig.savefig(output, dpi=130, facecolor="white")
 
@@ -265,6 +307,8 @@ def main() -> None:
         cut(*rest)
     elif what == "camera":
         camera(rest[0])
+    elif what == "noise":
+        noise(rest[0])
     elif what == "tests":
         tests()
     elif what == "table":
