@@ -5,7 +5,6 @@ relative to the dogbone and bulge set. Surfaces in MPa at 4.4% plastic strain (1
     uv run --project scripts/overview python studies/dc04/polar.py
 """
 from pathlib import Path
-import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -48,15 +47,34 @@ def r_value(a, deg):
     return -width / (g[0] + g[1])
 
 
-def stored(name):
+def stored(name, whole=True):
     v = [float(x) for x in (FITS / name).read_text().splitlines()[1].split(",")[4:]]
-    return v[:3] + eight(v[3:])
+    return v[:3] + eight(v[3:]) if whole else v
+
+
+def biaxial(a, h=1e-6):
+    g = [phi(np.array([1, 1, 0]) + h * e, a) - phi(np.array([1, 1, 0]) - h * e, a) for e in np.eye(3)]
+    return np.array([1 / phi([1, 1, 0], a), g[1] / g[0]])
+
+
+def bulged(name):
+    """A fit through the bulge test: alpha 3 and 6 follow from it, as in `yld2000.rs`."""
+    *law, a2, a4, a5, a7, a8 = stored(name, whole=False)
+    of = lambda v: eight([a2, v[0], a4, a5, v[1], a7, a8])
+    at = np.array([a4 - 0.125, 4 * a5 - 2.812])
+    for _ in range(50):
+        miss = np.array([1.130, 0.77]) - biaxial(of(at))
+        slope = np.array([(biaxial(of(at + 1e-5 * e)) - biaxial(of(at - 1e-5 * e))) / 2e-5 for e in np.eye(2)]).T
+        step = np.linalg.solve(slope, miss)
+        at = at + step * min(1, 0.1 / abs(step).max())
+    assert abs(miss).max() < 1e-6
+    return law + of(at)
 
 
 SETS = {
-    "OpenVFM, 7 tests": stored("real-yld-half-all.csv"),
-    "OpenVFM, 0° curve held": stored("real-yldlaw-half-all.csv"),
     "OpenVFM, set 1": stored("real-yld-half-set1.csv"),
+    "OpenVFM, set 1 + bulge": bulged("real-bulgelaw-half-set1.csv"),
+    "OpenVFM, set 2 + bulge": bulged("real-bulgelaw-half-set2.csv"),
     "Paper, set 1": L + [1.120, 0.979, 0.913, 0.900, 0.930, 1.067, 1.009, 0.857],
     "Paper, set 1 + bulge": L + [1.090, 0.982, 0.752, 0.902, 0.920, 0.900, 0.977, 0.968],
     "Paper, set 2 + bulge": L + [1.104, 0.945, 0.752, 0.903, 0.922, 0.894, 0.981, 0.979],
@@ -87,7 +105,8 @@ def main():
         print(f"{name:24s} | {abs(diff).mean():.1f} {abs(diff).max():.1f} | " + " ".join(f"{v:+.1f}" for v in at) + " | " + " ".join(f"{r_value(a, t):.2f}" for t in (0, 45, 90)) + f" | {g[1] / g[0]:.2f}")
     fig.colorbar(im, ax=axes, label="Difference to the dogbone and bulge set, %")
     out = ROOT / "data/studies/dc04/overview/polar.png"
-    fig.savefig(out, dpi=90); print(out)
+    fig.savefig(out, dpi=90)
+    print(out)
 
 
 if __name__ == "__main__":

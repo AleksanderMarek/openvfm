@@ -508,3 +508,33 @@ cargo run --release --example dc04 -- compare raw raw:ends8 quadratic quadratic:
 cargo run --release --example dc04 -- path raw total                          # needs the stored fits of raw
 cargo run --release --example dc04 -- orders 8
 ```
+
+## Constraint by the bulge test, and difference maps (2026-12-27)
+
+As in the paper of 2020: `alpha 3` and `alpha 6` are solved so that Yld2000-2D has the equibiaxial stress ratio 1.130 and strain ratio 0.77 exactly (`Bulged` in `yld2000.rs`). `bulgelaw`: the law is also held at the dogbone curve at 0 degrees, as in the paper. SBVFs with half updates; every fit: 8 of 8 starts, the same end. Difference: equation 30 of the paper against the dogbone and bulge set at 4.4% plastic strain, azimuth and elevation 0 to 90 degrees.
+
+```sh
+target/release/examples/dc04_yld2000 check-bulge real set1
+target/release/examples/dc04_yld2000 fit real bulgelaw half set1 set2 all    # and bulge; sim1 30+45+60
+uv run --project scripts/overview python studies/dc04/polar.py
+```
+
+| Fit | r at 0, 45, 90 | Difference, mean / largest, % | SSR, own fields |
+|---|---|---|---|
+| set 1 | 1.84, 1.94, 2.45 | 2.7 / 7.3 | 0.168 |
+| set 1, bulge | 2.00, 1.78, 2.42 | | 0.181 |
+| set 1, law held | 1.74, 2.16, 2.81 | | 0.320 |
+| **set 1, bulge and law held** | 1.78, 1.63, 2.00 | 0.7 / 1.4 | 0.483 |
+| **set 2, bulge and law held** | 1.88, 1.68, 2.04 | 1.2 / 1.9 | 0.722 |
+| all, bulge and law held | 1.86, 1.64, 2.04 | | 1.450 |
+| simulated (truth 1.91, 1.35, 2.05), bulge and law held | 1.84, 1.32, 2.01 | | 0.214 |
+| paper, set 1 | 2.37, 1.86, 2.60 | 1.8 / 6.2 | |
+| paper, set 1 and bulge | 1.99, 1.50, 1.96 | 0.3 / 1.4 | |
+| paper, set 2 and bulge | 1.83, 1.49, 1.81 | 0.4 / 1.0 | |
+
+- Without the bulge test, the paper and this program agree: r at 45 is 1.86 and 1.94, the equibiaxial stress 6.2 and 6.7% too low.
+- With it, r at 45 falls to 1.63 and 1.68. The paper has 1.50 and 1.49, the dogbones 1.38. The rest is not explained.
+- The flow curve at 0 degrees and the bulge point are inputs here, so agreement there is no result.
+- Started from the paper's parameters of set 1, set 1 and bulge, or the reference, the fits without bulge test end where the other starts end.
+
+**Bending of one layer of solids** (`data/dc04_forward/scripts/layers.py`, DN-45-3, dogbone set, coarse mesh, last load step): three layers less one 36, 39, 29 microstrain RMS in 11, 22, 12, the force within 0.001%. Without any bending: 165, 81, 72.

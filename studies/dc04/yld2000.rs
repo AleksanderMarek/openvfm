@@ -309,6 +309,181 @@ impl Model for Yld {
     }
 }
 
+/// The bulge test as in the paper: stress over that along the rolling direction at 10 MPa of
+/// plastic work (Table 4), and the measured strain ratio.
+const BULGE: [f64; 2] = [1.130, 0.77];
+
+/// Yld2000-2D which passes through the bulge test exactly: `alpha 3` and `alpha 6` follow from
+/// [`BULGE`], `alpha 1` from the curve along the rolling direction. Of all pairs these two are
+/// the best determined by it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Bulged {
+    hardening: LudwikParams,
+    /// `alpha` 2, 4, 5, 7, 8
+    free: [f64; 5],
+}
+
+/// Places of the free and of the solved ones in `Yld::others`.
+const FREE: [usize; 5] = [0, 2, 3, 5, 6];
+const SOLVED: [usize; 2] = [1, 4];
+
+fn bulge_of(others: [f64; 7]) -> Option<[f64; 2]> {
+    let hardening = LAW;
+    let (stress, strain) = (Yld { hardening, others }.full().criterion().ok()?).biaxial();
+    Some([stress, strain])
+}
+
+/// Derivatives of [`bulge_of`] with respect to the value at each of `places`.
+fn bulge_slopes<const N: usize>(others: [f64; 7], places: [usize; N]) -> Option<[[f64; 2]; N]> {
+    let mut out = [[0.0; 2]; N];
+    for (slope, place) in out.iter_mut().zip(places) {
+        let at = |h: f64| {
+            let mut moved = others;
+            moved[place] += h;
+            bulge_of(moved)
+        };
+        let (low, high) = (at(-1e-5)?, at(1e-5)?);
+        *slope = [0, 1].map(|i| (high[i] - low[i]) / 2e-5);
+    }
+    Some(out)
+}
+
+/// `x` with `x[0] a + x[1] b = c`.
+fn solve_two([a, b]: [[f64; 2]; 2], c: [f64; 2]) -> [f64; 2] {
+    let d = a[0] * b[1] - a[1] * b[0];
+    [
+        (c[0] * b[1] - c[1] * b[0]) / d,
+        (a[0] * c[1] - a[1] * c[0]) / d,
+    ]
+}
+
+impl Bulged {
+    /// Newton steps from the set of the dogbone and bulge tests.
+    fn solve(&self) -> Option<Yld> {
+        let mut others = [0.0; 7];
+        for (place, value) in FREE.into_iter().zip(self.free) {
+            others[place] = value;
+        }
+        // Where alpha 4 is another one, alpha 3 starts at the same distance from it.
+        others[SOLVED[0]] = others[2] - 0.125;
+        others[SOLVED[1]] = 4.0 * others[3] - 2.812;
+        for _ in 0..50 {
+            let found = bulge_of(others)?;
+            let miss = [0, 1].map(|i| BULGE[i] - found[i]);
+            if miss.iter().all(|m| m.abs() < 1e-10) {
+                let hardening = self.hardening;
+                return Some(Yld { hardening, others });
+            }
+            let step = solve_two(bulge_slopes(others, SOLVED)?, miss);
+            let largest = step[0].abs().max(step[1].abs());
+            for (place, step) in SOLVED.into_iter().zip(step) {
+                others[place] += step * (0.1 / largest).min(1.0);
+            }
+        }
+        None
+    }
+
+    /// NaN where the bulge test cannot be reached, which the solver rejects.
+    fn whole(&self) -> Yld {
+        self.solve().unwrap_or(Yld {
+            hardening: self.hardening,
+            others: [f64::NAN; 7],
+        })
+    }
+}
+
+impl Parameters for Bulged {
+    type Values = [f64; 8];
+    type Material = <Yld as Parameters>::Material;
+
+    const NAMES: &'static [&'static str] = &["Y0", "K", "n", "a2", "a4", "a5", "a7", "a8"];
+    const KERNEL_DERIVATIVES: usize = <Yld as Parameters>::KERNEL_DERIVATIVES;
+
+    fn values(&self) -> [f64; 8] {
+        let LudwikParams { y0, k, n } = self.hardening;
+        let [a2, a4, a5, a7, a8] = self.free;
+        [y0, k, n, a2, a4, a5, a7, a8]
+    }
+
+    fn from_values([y0, k, n, free @ ..]: [f64; 8]) -> Self {
+        let hardening = LudwikParams { y0, k, n };
+        Self { hardening, free }
+    }
+
+    fn material(&self, elasticity: Elasticity) -> Result<Self::Material, FastError> {
+        self.solve()
+            .ok_or(FastError::InvalidAlphas)?
+            .material(elasticity)
+    }
+
+    fn chain(&self, _derivatives: &mut [f64; 8]) {}
+
+    /// Along the condition that the bulge test is met.
+    fn reduce(&self, kernel: &[f64]) -> [f64; 8] {
+        let whole = self.whole();
+        let all = whole.reduce(kernel);
+        let slopes = (bulge_slopes(whole.others, SOLVED)).zip(bulge_slopes(whole.others, FREE));
+        let Some((solved, free)) = slopes else {
+            return [f64::NAN; 8];
+        };
+        let mut out = [0.0; 8];
+        out[..3].copy_from_slice(&all[..3]);
+        for (i, (place, slope)) in FREE.into_iter().zip(free).enumerate() {
+            let follows = solve_two(solved, slope.map(|s| -s));
+            out[3 + i] =
+                all[3 + place] + follows[0] * all[3 + SOLVED[0]] + follows[1] * all[3 + SOLVED[1]];
+        }
+        out
+    }
+
+    fn may_vanish(index: usize) -> bool {
+        index < 3 && <Yld as Parameters>::may_vanish(index)
+    }
+}
+
+impl Model for Bulged {
+    fn describe(&self) -> Result<Material, Failure> {
+        self.solve().ok_or("the bulge test is not met")?.describe()
+    }
+}
+
+/// Derivatives of the residuals against differences, for a parameter set of the paper.
+fn check_bulged(set_name: &str, group: &str) -> Result<(), Failure> {
+    let set = Set::parse(set_name)?;
+    let at = Bulged {
+        hardening: LAW,
+        free: [0.982, 0.902, 0.920, 0.977, 0.968],
+    };
+    println!(
+        "paper: a3 0.752, a6 0.900; solved: {:.4?}",
+        at.whole().others
+    );
+    let test = Test::load(&set, &members(&set, group)[0])?;
+    let mut problem = test.problem()?;
+    problem.set_virtual_fields(&test.frozen_fields()?)?;
+    let exact = problem.evaluate(at)?.jacobian;
+    for i in 0..8 {
+        let moved = |h: f64| {
+            let mut values = at.values();
+            values[i] *= 1.0 + h;
+            problem.evaluate(Bulged::from_values(values))
+        };
+        let (low, high) = (moved(-1e-5)?.residuals, moved(1e-5)?.residuals);
+        let (mut off, mut size) = (0.0_f64, 0.0_f64);
+        for ((l, h), row) in low.iter().zip(&high).zip(&exact) {
+            let slope = (h - l) / (2e-5 * at.values()[i]);
+            off += (slope - row[i]).powi(2);
+            size += slope.powi(2);
+        }
+        println!(
+            "{}: relative error {:.1e}",
+            Bulged::NAMES[i],
+            (off / size).sqrt()
+        );
+    }
+    Ok(())
+}
+
 /// As in `dc04` and `yld2000_fe`.
 struct Random(u64);
 
@@ -781,6 +956,37 @@ fn main() -> Result<(), Failure> {
             }
             fit((set, model, fields), &args[4..], &yld_bounds(held), &starts)
         }
+        [
+            "fit",
+            set,
+            model @ ("bulge" | "bulgelaw"),
+            fields @ ("half" | "frozen"),
+            ..,
+        ] => {
+            let held = *model == "bulgelaw";
+            let mut starts: Vec<Bulged> = Vec::new();
+            while starts.len() < STARTS {
+                let Yld { hardening, others } = random.yld();
+                let start = Bulged {
+                    hardening: if held { LAW } else { hardening },
+                    free: FREE.map(|place| others[place]),
+                };
+                if start.is_admissible() {
+                    starts.push(start);
+                }
+            }
+            let of = |m: Yld| Bulged {
+                hardening: m.hardening,
+                free: FREE.map(|place| m.others[place]),
+            };
+            let Bounds { lower, upper } = yld_bounds(held);
+            let bounds = Bounds {
+                lower: of(lower),
+                upper: of(upper),
+            };
+            fit((set, model, fields), &args[4..], &bounds, &starts)
+        }
+        ["check-bulge", set, group] => check_bulged(set, group),
         ["trace", set, "hill", fields, group] => {
             trace((set, "hill", fields), group, hill_bounds().lower)
         }
