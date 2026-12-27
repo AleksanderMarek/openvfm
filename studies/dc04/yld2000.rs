@@ -22,6 +22,7 @@
 //! - GROUP is one of [`GROUPS`] or test names joined by `+`; a name with `!` has the rolling
 //!   direction on the other side. For simulated sets it is pulls: `30+45+60`; a folder may
 //!   have more in its name, `45-perforated-cross`.
+//! - A test folder with `first.csv` (`trim.py`) counts only from that load step on, `half` only.
 //! - `DC04_SIGMA` changes the width of the strain fit, 2.65 points.
 //! - `fit` writes `target/dc04_yld2000/SET-MODEL-FIELDS-GROUP.csv`: one line for each start,
 //!   the best first: converged, same as the best, SSR, evaluations, parameters.
@@ -163,6 +164,8 @@ struct Test {
     deformation: GradientSeries,
     /// Degrees from x to the rolling direction; y points down the image.
     angle: f64,
+    /// First load step which counts in the cost, from `first.csv` of `trim.py`.
+    first: Option<usize>,
 }
 
 impl Test {
@@ -179,6 +182,10 @@ impl Test {
             (name.split('-').next().unwrap_or(name).parse()?, 1.0)
         };
         let folder = set.folder.join(name);
+        let first = match std::fs::read_to_string(folder.join("first.csv")) {
+            Ok(text) => Some(text.trim().parse()?),
+            Err(_) => None,
+        };
         // Deformation gradients of 2018, in their own axes and with their angles, all positive.
         if folder.join("F").is_dir() {
             let (coords, force) = coords_and_force(&folder)?;
@@ -187,6 +194,7 @@ impl Test {
                 coords,
                 force,
                 angle: if mirrored { pull - 90.0 } else { 90.0 - pull },
+                first,
             });
         }
         let DisplacementTest { measured, force } = DisplacementTest::from_folder(&folder)?;
@@ -204,6 +212,7 @@ impl Test {
             force,
             deformation: fields.deformation,
             angle: side * (90.0 - pull),
+            first,
         })
     }
 
@@ -572,12 +581,41 @@ fn yld_bounds(law_is_held: bool) -> Bounds<Yld> {
 
 // ------------------------------------------------------------------------------ fits
 
+/// Take the load steps before `test.first` out of the cost: their virtual fields become zero.
+/// The stress is still integrated from the first load step.
+fn leave_out_early<M: Model>(
+    problem: &mut Problem,
+    fields: &SensitivityFields<M>,
+    test: &Test,
+) -> Result<(), FastError> {
+    let Some(first) = test.first else {
+        return Ok(());
+    };
+    let count = M::NAMES.len();
+    let left: Vec<_> = (0..count)
+        .map(|i| {
+            let mut field = fields.to_gradient(i, &test.coords);
+            let steps = field.gradient.time_steps.iter_mut();
+            for (t, (step, u)) in steps.zip(&mut field.displacement).enumerate() {
+                let scale = if t < first { 0.0 } else { fields.scale(i) };
+                *u *= scale;
+                for grid in [&mut step.c11, &mut step.c12, &mut step.c21, &mut step.c22] {
+                    grid.mapv_inplace(|g| g * scale);
+                }
+            }
+            field
+        })
+        .collect();
+    problem.set_virtual_fields(&left)
+}
+
 /// Total SBVFs whose updates go half of the way: the fields are computed at `p`, the fit runs
 /// to its minimum `q` with the fields held, and `p` moves to the middle. Where the usual
 /// updates converge, they end at the same point, since there `q = p`; on the real tests they
 /// end in a cycle of two points, one on each side of it.
 fn identify_halfway<M: Model>(
     tests: &mut [(Problem, SensitivityFields<M>)],
+    data: &[Test],
     start: M,
     bounds: &Bounds<M>,
 ) -> Result<Fit<M>, FastError> {
@@ -588,8 +626,9 @@ fn identify_halfway<M: Model>(
     let (mut at, mut evaluations) = (start, 0);
     let mut last = None;
     for round in 0..60 {
-        for (problem, fields) in tests.iter_mut() {
+        for ((problem, fields), test) in tests.iter_mut().zip(data) {
             problem.update_sensitivity_fields(fields, at)?;
+            leave_out_early(problem, fields, test)?;
         }
         let problems: Vec<&Problem> = tests.iter().map(|(problem, _)| problem).collect();
         let mut fit = identify_tests(&problems, at, Some(bounds), &options)?;
@@ -624,6 +663,9 @@ fn identify<M: Model>(
         ..Default::default()
     };
     let frozen = kind == "frozen";
+    if kind != "half" && tests.iter().any(|test| test.first.is_some()) {
+        return Err("only `half` can leave out early load steps".into());
+    }
     let (mut problems, mut with_fields) = (Vec::new(), Vec::new());
     for test in tests {
         let mut problem = test.problem()?;
@@ -641,7 +683,7 @@ fn identify<M: Model>(
         let fit = if frozen {
             identify_tests(&problems, start, Some(bounds), &options)
         } else if kind == "half" {
-            identify_halfway(&mut with_fields, start, bounds)
+            identify_halfway(&mut with_fields, tests, start, bounds)
         } else {
             let rule = UpdateRule::SELECTIVE;
             identify_tests_with_sensitivity(&mut with_fields, start, Some(bounds), &options, rule)

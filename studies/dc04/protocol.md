@@ -389,3 +389,11 @@ Written before the first fit of this part. **Question**: if the change of the su
 **Reading**: the change of r at 45 from the whole test to 54%, less the change of `fixed` with noise. A fall towards the dogbones (1.38) in both real sets, larger than the scatter of `fixed` between seeds, supports the changing surface. It does not prove it: errors of calibration and bending which grow with the load would do the same. No fall does not rule it out, if `early` does not fall either.
 
 **Expected**: `full` 2.97 to 1.80 (known), `early` falls less, `fixed` stays within 0.05 with exact F and within 0.15 with noise. Real, `yld`: from 1.94 and 1.86 to about 1.7. `bulgelaw`: less than 0.1.
+
+## Change 1: early load steps without weight
+
+Before any fit with it, after most fits of the part above. The author's objection: the fit gives late load steps little weight (moments below 5 MPa carry 38 to 49%, above 20 MPa 5 to 6%), so cutting them may change little. The opposite test: **the early load steps leave the cost function**, and the stress is still integrated from the first one. Their virtual fields are set to zero after every update; the scale of a field stays, since it comes from the largest 30% of its internal work.
+
+- First load step which counts: the one where the median plastic work of the points reaches 5 or 10 MPa. As a check of the code also step 0, which must repeat the usual fit.
+- Same tests, models, starts and reading as above.
+- **Expected**: `fixed` with exact F stays right; with noise its scatter grows, since fewer load steps are left. `full`: r at 45 falls from 2.97 too, because one surface now has a smaller range of plastic work to describe, and towards the lower truth at high work (1.37 at 20 MPa). If the changing surface is also the cause in the real tests, their r at 45 falls from 1.94.
