@@ -275,7 +275,7 @@ def table() -> None:
     print(f"{'':32s}" + " ".join(f"{n:>7s}" for n in NAMES[1:]) + "  s at p=0.002, 0.05  SSR")
     for name in ("fixed", "biaxial", "full", "early"):
         m = material(name, 0)
-        line = lambda what, v, more="": print(
+        line = lambda what, v, more="", name=name: print(
             f"{name + ' ' + what:32s}" + " ".join(f"{x:7.3f}" for x in v[1:]) + more)
         for level in (2, 5, 10, 20, 40, 60):
             line(f"truth at {level} MPa", ev.properties(m.at(strain_at(level))))

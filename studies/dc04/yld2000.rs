@@ -7,6 +7,7 @@
 //! cargo run --release --example dc04_yld2000 -- trace SET MODEL FIELDS GROUP
 //! cargo run --release --example dc04_yld2000 -- cycle SET yld|yldlaw GROUP PART
 //! cargo run --release --example dc04_yld2000 -- weigh SET GROUP PARAMETERS...
+//! cargo run --release --example dc04_yld2000 -- fields SET TEST PARAMETERS FILE
 //! cargo run --release --example dc04_yld2000 -- describe SET FILE
 //! ```
 //!
@@ -28,6 +29,7 @@
 //!   fit does not converge. `DC04_START` gives another start, ten parameters with commas.
 //! - `weigh` evaluates several Yld2000-2D sets, ten parameters with commas each, with the same
 //!   virtual fields.
+//! - `fields` writes the scaled SBVFs of one test for ten parameters, for `weights.py`.
 //! - `describe` reads lines `name,model,parameters...` and prints for each material the law,
 //!   stress ratio and r at every 5 degrees, equibiaxial ratio and strain ratio, and the force
 //!   of every test in SET at every load step, as JSON lines for `studies/dc04/report.py`.
@@ -889,6 +891,28 @@ fn trace<M: Model>(
     Ok(())
 }
 
+/// Scaled SBVFs of a set of parameters as 32-bit floats, [field][step][G11, G12, G21, G22][point],
+/// for `weights.py`. Points without data are NaN.
+fn write_fields(set: &str, name: &str, params: Yld, file: &str) -> Result<(), Failure> {
+    let test = Test::load(&Set::parse(set)?, name)?;
+    let mut problem = test.problem()?;
+    let settings = SensitivityOptions::default();
+    let mut fields = SensitivityFields::for_model(&problem, &test.coords, settings)?;
+    problem.update_sensitivity_fields(&mut fields, params)?;
+    let mut bytes = Vec::new();
+    for field in 0..Yld::NAMES.len() {
+        let scale = fields.scale(field);
+        for step in &fields.to_gradient(field, &test.coords).gradient.time_steps {
+            for part in [&step.c11, &step.c12, &step.c21, &step.c22] {
+                bytes.extend(part.iter().flat_map(|g| ((g * scale) as f32).to_le_bytes()));
+            }
+        }
+    }
+    std::fs::write(file, bytes)?;
+    println!("{:?} points", test.coords.shape());
+    Ok(())
+}
+
 // ------------------------------------------------------------------------- description
 
 fn describe(set_name: &str, file: &Path) -> Result<(), Failure> {
@@ -1054,6 +1078,17 @@ fn main() -> Result<(), Failure> {
                 known.push(Yld::from_values(values.as_slice().try_into()?));
             }
             weigh(set, group, &known)
+        }
+        ["fields", set, test, values, file] => {
+            let values: Vec<f64> = (values.split(','))
+                .map(|v| v.trim().parse())
+                .collect::<Result<_, _>>()?;
+            write_fields(
+                set,
+                test,
+                Yld::from_values(values.as_slice().try_into()?),
+                file,
+            )
         }
         ["describe", set, file] => describe(set, Path::new(file)),
         _ => Err("see the head of studies/dc04/yld2000.rs".into()),

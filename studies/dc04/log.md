@@ -736,3 +736,19 @@ Fixed sets under the motion of `full` at 45 degrees, last load step, RMS in micr
 What else raises the width strain of the real notched tests beside the notch. A second cause, in the sheet or in the measurement, is needed for the step from 1.40 to between 1.55 and 1.90.
 
 **Proposal for stage 2** (not started): make `fixed` and `full` of the shapes of `studies/specimens` (hourglass, D, perforated cross) and fit each alone and with the notched tests, exact F only. A shape exposes the mismatch if `yld` on `full` stays near the mean of the truth, or if notched and new shape together leave a residual far above that of `fixed`. Rank the shapes by the spread of work between plane strain and equibiaxial tension at equal p. Run the cruciform first, since it reaches equibiaxial tension.
+
+## What the fit weighs (2026-12-27)
+
+Question of the author: do the sensitivity-based fields make the fit look mostly at the notches, so at high plastic work? `weights.py` gives each point and load step its weight: the change of the residual with a parameter through this point, with the field of the same parameter, as a share of the sum; then the mean of the ten parameters. Internal and external work agree within 2% RMS for nine of the ten fields in DN-45-3 (α7: 11%).
+
+| | DN-30-2 | DN-45-3 | DN-60-2 |
+|---|---|---|---|
+| Points which end above 20 MPa, share of points | 29% | 24% | 26% |
+| the same points, share of the weight | 39% | 34% | 36% |
+| Weight from moments below 5 MPa | 38% | 49% | 39% |
+| Weight from moments above 20 MPa | 6% | 5% | 6% |
+
+- The notches count more than the average point, about twice at most in DN-45-3. Only α7 lives there: 58 to 61% of its weight is in points which end above 20 MPa.
+- In time it is the other way round: most of the weight is at low plastic work, because each load step counts about the same and every point passes low work first.
+- The weights follow from the choice of load steps and the scaling of the fields. Whether a fit without the early steps gives another r at 45 degrees was not tested.
+- In exact FE fields of six shapes pulled at 45 degrees (deep-notched, hourglass, spline notch, D, perforated cross, compliant), none has more than 0.05% of its area with a mean of s11 and s22 above 0.9 of the yield stress and more than 10 MPa of plastic work.
