@@ -397,3 +397,20 @@ Before any fit with it, after most fits of the part above. The author's objectio
 - First load step which counts: the one where the median plastic work of the points reaches 5 or 10 MPa. As a check of the code also step 0, which must repeat the usual fit.
 - Same tests, models, starts and reading as above.
 - **Expected**: `fixed` with exact F stays right; with noise its scatter grows, since fewer load steps are left. `full`: r at 45 falls from 2.97 too, because one surface now has a smaller range of plastic work to describe, and towards the lower truth at high work (1.37 at 20 MPa). If the changing surface is also the cause in the real tests, their r at 45 falls from 1.94.
+
+# Cost against r at 45 degrees, 2026-12-27
+
+Written before the first curve. **Question**: do the notched tests ask for r at 45 of 1.94, or do they hardly determine it? The same for the biaxial stress ratio sb/s0.
+
+- **Curve**: the property is held at each value of a grid, the other nine parameters are fitted, and the lowest SSR is kept. Every value is reached from both sides.
+- **Fields**: SBVFs change with the parameters, so costs of fits with their own fields cannot be compared. All ten SBVFs of the free model, with their scales, are frozen for a whole curve. The field which reacts most to the held property stays in the cost.
+- **Frozen at two materials**: the free fit, and the fit with the property held at another value: 1.38 and 1.13 (dogbones, bulge test) for the real tests and `full`; 1.94 and 1.08 for `fixed`, so its second fields are those of a wrong material.
+- **Tests**: real sets 1 and 2; `fixed` and `full`, exact F and three seeds of noise near 0.02 pixels. Notched tests at 30, 45 and 60 degrees. Law free, all load steps.
+
+**Reading**:
+
+- The rise of SSR above the lowest one, from r of the lowest cost to 1.38. In `fixed` with noise the same distance from its lowest cost shows what a rise means when only noise is present. SSRs of real tests also hold model error, so no confidence interval is made from them.
+- Flat in the real tests: 1.94 means little. Steep: the tests contradict 1.38 for a fixed surface, and model or measurement is wrong. The curve cannot tell which of the two.
+- If the lowest cost moves with the fields towards the value at which they were frozen, the fields steer the answer.
+
+**Expected**: `fixed` lowest at 1.35 with both fields, within 0.02 for exact F and 0.1 with noise. `full`: steep, lowest near 3 with its own fields and lower with those frozen at 1.38. Real: r at 45 well determined, lowest at 1.8 to 1.95 with both. sb/s0 much flatter than r at 45, since the notched tests do not reach biaxial tension.

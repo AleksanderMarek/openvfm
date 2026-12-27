@@ -9,6 +9,7 @@
 //! cargo run --release --example dc04_yld2000 -- weigh SET GROUP PARAMETERS...
 //! cargo run --release --example dc04_yld2000 -- fields SET TEST PARAMETERS FILE
 //! cargo run --release --example dc04_yld2000 -- describe SET FILE
+//! cargo run --release --example dc04_yld2000 -- curve SET GROUP r45|biaxial OTHER VALUES...
 //! ```
 //!
 //! - SET is `real` (our stereo DIC, `data/dc04_dic`), `keep` (the same, bending as measured),
@@ -35,6 +36,7 @@
 //! - `describe` reads lines `name,model,parameters...` and prints for each material the law,
 //!   stress ratio and r at every 5 degrees, equibiaxial ratio and strain ratio, and the force
 //!   of every test in SET at every load step, as JSON lines for `studies/dc04/report.py`.
+//! - `curve` writes the lowest cost for each of VALUES, with frozen SBVFs, for `curve.py`.
 //!
 //! `DC04_THREADS` sets the number of threads, 4 by default.
 
@@ -872,6 +874,288 @@ fn weigh(set_name: &str, group: &str, sets: &[Yld]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Yld2000-2D in which one property is held, r at 45 degrees or the biaxial stress ratio, for
+/// the curves of the cost. One of `Yld::others` follows from it. What is held is the same for
+/// all fits which run at a time, so it is not a part of the parameters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Held {
+    hardening: LudwikParams,
+    /// `Yld::others` without the one which follows.
+    free: [f64; 6],
+}
+
+#[derive(Clone, Copy)]
+struct Holding {
+    biaxial: bool,
+    value: f64,
+    /// Which of `Yld::others` follows, and where its solution starts.
+    place: usize,
+    near: f64,
+}
+
+static HOLDING: std::sync::RwLock<Holding> = std::sync::RwLock::new(Holding {
+    biaxial: false,
+    value: 1.0,
+    place: 0,
+    near: 1.0,
+});
+
+impl Holding {
+    fn now() -> Self {
+        *HOLDING.read().expect("no fit panics")
+    }
+
+    fn set(self) {
+        *HOLDING.write().expect("no fit panics") = self;
+    }
+
+    fn property(&self, others: [f64; 7]) -> Option<f64> {
+        let hardening = LAW;
+        let criterion = (Yld { hardening, others }).full().criterion().ok()?;
+        Some(match self.biaxial {
+            true => criterion.biaxial().0,
+            false => criterion.lankford(45.0),
+        })
+    }
+
+    fn slope(&self, others: [f64; 7], place: usize) -> Option<f64> {
+        let at = |h: f64| {
+            let mut moved = others;
+            moved[place] += h;
+            self.property(moved)
+        };
+        Some((at(1e-5)? - at(-1e-5)?) / 2e-5)
+    }
+}
+
+impl Held {
+    fn of(whole: Yld) -> Self {
+        let place = Holding::now().place;
+        let free = std::array::from_fn(|i| whole.others[i + usize::from(i >= place)]);
+        let hardening = whole.hardening;
+        Self { hardening, free }
+    }
+
+    fn solve(&self) -> Option<Yld> {
+        let holding = Holding::now();
+        let place = holding.place;
+        let mut others = std::array::from_fn(|i| match i.cmp(&place) {
+            std::cmp::Ordering::Less => self.free[i],
+            std::cmp::Ordering::Equal => holding.near,
+            std::cmp::Ordering::Greater => self.free[i - 1],
+        });
+        for _ in 0..60 {
+            let miss = holding.value - holding.property(others)?;
+            if miss.abs() < 1e-10 {
+                let hardening = self.hardening;
+                return Some(Yld { hardening, others });
+            }
+            others[place] += (miss / holding.slope(others, place)?).clamp(-0.1, 0.1);
+        }
+        None
+    }
+
+    fn whole(&self) -> Yld {
+        self.solve().unwrap_or(Yld {
+            hardening: self.hardening,
+            others: [f64::NAN; 7],
+        })
+    }
+}
+
+impl Parameters for Held {
+    type Values = [f64; 9];
+    type Material = <Yld as Parameters>::Material;
+
+    const NAMES: &'static [&'static str] = &["Y0", "K", "n", "f1", "f2", "f3", "f4", "f5", "f6"];
+    const KERNEL_DERIVATIVES: usize = <Yld as Parameters>::KERNEL_DERIVATIVES;
+
+    fn values(&self) -> [f64; 9] {
+        let LudwikParams { y0, k, n } = self.hardening;
+        let [a, b, c, d, e, f] = self.free;
+        [y0, k, n, a, b, c, d, e, f]
+    }
+
+    fn from_values([y0, k, n, free @ ..]: [f64; 9]) -> Self {
+        let hardening = LudwikParams { y0, k, n };
+        Self { hardening, free }
+    }
+
+    fn material(&self, elasticity: Elasticity) -> Result<Self::Material, FastError> {
+        self.solve()
+            .ok_or(FastError::InvalidAlphas)?
+            .material(elasticity)
+    }
+
+    fn chain(&self, _derivatives: &mut [f64; 9]) {}
+
+    /// Along the condition that the property is held.
+    fn reduce(&self, kernel: &[f64]) -> [f64; 9] {
+        let (holding, whole) = (Holding::now(), self.whole());
+        let all = whole.reduce(kernel);
+        let slope = |place| holding.slope(whole.others, place).unwrap_or(f64::NAN);
+        let follows = all[3 + holding.place] / slope(holding.place);
+        std::array::from_fn(|i| {
+            if i < 3 {
+                return all[i];
+            }
+            let place = i - 3 + usize::from(i - 3 >= holding.place);
+            all[3 + place] - follows * slope(place)
+        })
+    }
+
+    fn may_vanish(index: usize) -> bool {
+        index < 3 && <Yld as Parameters>::may_vanish(index)
+    }
+}
+
+/// The lowest cost for each value of r at 45 degrees (`r45`) or of the biaxial stress ratio
+/// (`biaxial`), all other parameters free. The SBVFs of the ten parameters, scales included, are
+/// frozen at one material for a whole curve: first at the stored free fit, then at the fit with
+/// the property held at `other`. Each value is reached from both sides, and the lower cost stays.
+fn curve(
+    set_name: &str,
+    group: &str,
+    property: &str,
+    other: f64,
+    grid: &[f64],
+) -> Result<(), Failure> {
+    let set = Set::parse(set_name)?;
+    let folder = root().join("target/dc04_yld2000");
+    let name = file_name(set_name);
+    let text = std::fs::read_to_string(folder.join(format!("{name}-yld-half-{group}.csv")))?;
+    let line = text.lines().nth(1).ok_or("no fit")?;
+    let values: Vec<f64> = (line.split(',').skip(4))
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
+    let free = Yld::from_values(values.as_slice().try_into()?);
+    let mut holding = Holding {
+        biaxial: property == "biaxial",
+        ..Holding::now()
+    };
+    let strongest = (0..7).max_by(|&a, &b| {
+        let size = |i| holding.slope(free.others, i).map_or(0.0, f64::abs);
+        size(a).total_cmp(&size(b))
+    });
+    holding.place = strongest.ok_or("no parameter")?;
+    let of = |m: Yld| holding.property(m.others).ok_or("no property");
+    let hold = |value: f64, near: Yld| {
+        Holding {
+            value,
+            near: near.others[holding.place],
+            ..holding
+        }
+        .set();
+        Held::of(near)
+    };
+    let mut tests = Vec::new();
+    for name in members(&set, group) {
+        let test = Test::load(&set, &name)?;
+        let problem = test.problem()?;
+        let settings = SensitivityOptions::default();
+        let fields = SensitivityFields::<Yld>::for_model(&problem, &test.coords, settings)?;
+        tests.push((problem, fields));
+    }
+    let limits = yld_bounds(false);
+    let options = LmOptions {
+        max_evaluations: 200,
+        ..Default::default()
+    };
+    let fit_at = |tests: &[(Problem, SensitivityFields<Yld>)], value: f64, near: Yld| {
+        let start = hold(value, near);
+        let bounds = Bounds {
+            lower: Held::of(limits.lower),
+            upper: Held::of(limits.upper),
+        };
+        let problems: Vec<&Problem> = tests.iter().map(|(problem, _)| problem).collect();
+        let fit = identify_tests(&problems, start, Some(&bounds), &options).ok()?;
+        Some((fit.params.solve()?, fit.ssr, fit.converged))
+    };
+    let update = |tests: &mut [(Problem, SensitivityFields<Yld>)], at: Yld| {
+        (tests.iter_mut())
+            .try_for_each(|(problem, fields)| problem.update_sensitivity_fields(fields, at))
+    };
+
+    // The held fit at `other`, updates which go half of the way.
+    let (mut at, mut near, mut step) = (free, of(free)?, f64::INFINITY);
+    for round in 0..80 {
+        // The property moves to `other` in small steps too.
+        near += (other - near).clamp(-0.1, 0.1);
+        update(&mut tests, at)?;
+        let (end, ..) = fit_at(&tests, near, at).ok_or("no held fit")?;
+        let mut next = at.values();
+        step = 0.0;
+        for (x, q) in next.iter_mut().zip(end.values()) {
+            step = step.max((q / *x - 1.0).abs());
+            *x += 0.5 * (q - *x);
+        }
+        at = Yld::from_values(next);
+        if near == other && step < 1e-4 && round > 1 {
+            break;
+        }
+    }
+    println!(
+        "{set_name} {group} {property}: free {:.3}, held {:.3} (last step {step:.0e})",
+        of(free)?,
+        of(at)?
+    );
+
+    let mut out = String::from("fields,value,ssr,converged,Y0,K,n,a2,a3,a4,a5,a6,a7,a8\n");
+    for (label, frozen) in [("free", free), ("held", at)] {
+        update(&mut tests, frozen)?;
+        let problems: Vec<&Problem> = tests.iter().map(|(problem, _)| problem).collect();
+        let lowest = identify_tests(&problems, frozen, Some(&limits), &options)?;
+        let mut rows = vec![(
+            of(lowest.params)?,
+            Some((lowest.params, lowest.ssr, lowest.converged)),
+        )];
+        let middle = grid.partition_point(|&v| v < of(lowest.params).unwrap_or(0.0));
+        let mut best: Vec<Option<(Yld, f64, bool)>> = vec![None; grid.len()];
+        // Outwards from the lowest cost, then back from the ends.
+        let up = middle..grid.len();
+        let down = (0..middle).rev();
+        let ways: [Vec<usize>; 2] = [
+            up.clone().chain(up.rev()).collect(),
+            down.clone().chain(down.rev()).collect(),
+        ];
+        for way in ways {
+            let mut near = lowest.params;
+            for i in way {
+                if let Some(found) = fit_at(&tests, grid[i], near) {
+                    near = found.0;
+                    if best[i].is_none_or(|b| found.1 < b.1) {
+                        best[i] = Some(found);
+                    }
+                }
+            }
+        }
+        rows.extend(grid.iter().copied().zip(best));
+        for (value, found) in rows {
+            let Some((params, ssr, converged)) = found else {
+                writeln!(out, "{label},{value},nan,0")?;
+                continue;
+            };
+            let values: Vec<_> = params.values().iter().map(f64::to_string).collect();
+            writeln!(
+                out,
+                "{label},{value},{ssr},{},{}",
+                u8::from(converged),
+                values.join(",")
+            )?;
+        }
+        println!(
+            "  fields of the {label} fit: lowest at {:.3}, SSR {:.4e}",
+            of(lowest.params)?,
+            lowest.ssr
+        );
+    }
+    std::fs::write(
+        folder.join(format!("curve-{name}-{property}-{group}.csv")),
+        out,
+    )?;
+    Ok(())
+}
+
 /// The set in the name of a result file, with the sigma of the strain fit if it was chosen.
 fn file_name(set_name: &str) -> String {
     let name = set_name.replace([':', '/'], "_");
@@ -1132,6 +1416,17 @@ fn main() -> Result<(), Failure> {
                 Yld::from_values(values.as_slice().try_into()?),
                 file,
             )
+        }
+        [
+            "curve",
+            set,
+            group,
+            property @ ("r45" | "biaxial"),
+            other,
+            grid @ ..,
+        ] => {
+            let grid: Vec<f64> = (grid.iter().map(|v| v.parse())).collect::<Result<_, _>>()?;
+            curve(set, group, property, other.parse()?, &grid)
         }
         ["describe", set, file] => describe(set, Path::new(file)),
         _ => Err("see the head of studies/dc04/yld2000.rs".into()),
