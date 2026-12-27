@@ -376,3 +376,16 @@ A set is **not determined** if fewer than 4 of 8 starts converge to the best end
    - **Notched tests cut** where the share of their work below 5 MPa is that of the cross, as `30-low` and so on. If the cut 30+45+60 is as good as the cross alone, low work is the reason and not the states. Expected: better than the whole notched tests, but not as good as the cross.
    - **Truth `early`**, whose surface changes from 2 MPa, for cross and hourglass, alone and with notched 30+60, `yld` and `bulgelaw`. Expected: the shapes alone get worse than on `full`.
 2. The rule for the cut set names the set with the smallest E, the hourglass (20.6 against 21.6 MPa). The cross was cut too, since it is the only one which meets the rule "it helps".
+
+# Notched tests stopped earlier, 2026-12-27
+
+Written before the first fit of this part. **Question**: if the change of the surface with plastic work biases r at 45 in the real tests, a fit to the first load steps only should bias it less. No new FE and no new DIC: the history is cut, the fit is run again.
+
+- **Where to stop**: at the load step where 45, 54 or 70% of the plastic work of the test was done below 5 MPa (about 33% in a whole test). 54% is the share of the control in the part before.
+- **Real tests**: set 1 (DN-30-2, 45-3, 60-2) and set 2 (DN-30-1, 45-1, 60-1). Plastic work from the strain of the test and the set with bulge test and law held.
+- **Simulated tests**, pulls 30, 45 and 60: `full`, `early` and `fixed` with exact F; `full` and `fixed` with noise near 0.02 pixels, three seeds. `fixed` shows what the shorter history does by itself. `early` has no part below 5 MPa in which the surface stands still.
+- Models `yld` and `bulgelaw`, half updates, eight starts. Fewer than 4 of 8 starts at the best end: not determined.
+
+**Reading**: the change of r at 45 from the whole test to 54%, less the change of `fixed` with noise. A fall towards the dogbones (1.38) in both real sets, larger than the scatter of `fixed` between seeds, supports the changing surface. It does not prove it: errors of calibration and bending which grow with the load would do the same. No fall does not rule it out, if `early` does not fall either.
+
+**Expected**: `full` 2.97 to 1.80 (known), `early` falls less, `fixed` stays within 0.05 with exact F and within 0.15 with noise. Real, `yld`: from 1.94 and 1.86 to about 1.7. `bulgelaw`: less than 0.1.
