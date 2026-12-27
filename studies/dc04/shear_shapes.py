@@ -149,7 +149,7 @@ def noise(route: str) -> None:
     for folder in sorted(p for t in TRUTHS for p in (OUT / f"{t}_{route}").glob("*_unloaded")):
         name = folder.parent.name.split("_")[0]
         test = folder.name.removesuffix("_unloaded")
-        read = lambda name: np.genfromtxt(folder / f"{name}.csv", delimiter=",")
+        read = lambda name, folder=folder: np.genfromtxt(folder / f"{name}.csv", delimiter=",")
         x, y = read("X"), read("Y")
         ok, steps = np.isfinite(x), [p.stem for p in (folder / "Ux").glob("*.csv")]
         u = np.stack([[np.where(ok, read(f"{c}/{t}"), 0) for t in steps] for c in ("Ux", "Uy")])
@@ -179,8 +179,8 @@ def tests() -> None:
         share = [dw[level < 5].sum(), dw[level > 20].sum(), dw[level > 60].sum()]
         by = np.histogram(d["state"], [-9, -0.1, 0.25, 0.75, 0.95, 9], weights=dw)[0]
         by = [*by, dw[(d["state"] > 0.95) & (d["p"] > 0.04)].sum()]
-        show = lambda v, all=dw.sum(): " ".join(f"{100 * x / all:5.1f}" for x in v)
-        print(f"{name:5s} {test:24s} {len(d['p'])} steps | {q.round(3)} | {show(share)} | {show(by)}")
+        share, by = (" ".join(f"{100 * x / dw.sum():5.1f}" for x in v) for v in (share, by))
+        print(f"{name:5s} {test:24s} {len(d['p'])} steps | {q.round(3)} | {share} | {by}")
 
 
 # ------------------------------------------------------------------------------------- fits

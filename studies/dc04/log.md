@@ -752,3 +752,143 @@ Question of the author: do the sensitivity-based fields make the fit look mostly
 - In time it is the other way round: most of the weight is at low plastic work, because each load step counts about the same and every point passes low work first.
 - The weights follow from the choice of load steps and the scaling of the fields. Whether a fit without the early steps gives another r at 45 degrees was not tested.
 - In exact FE fields of six shapes pulled at 45 degrees (deep-notched, hourglass, spline notch, D, perforated cross, compliant), none has more than 0.05% of its area with a mean of s11 and s22 above 0.9 of the yield stress and more than 10 MPa of plastic work.
+
+## Shapes with shear at 45 degrees instead of the notched test (2026-12-27)
+
+Question of the author: how much can the model patch from a distribution between shear and tension or plane strain, so that no biaxial test is needed? Rules and expectations, committed before the fits: last part of [`protocol.md`](protocol.md). Program: `shear_shapes.py`, `shear_shapes.sh`. Truths and `yld`, `bulge`, `bulgelaw` as in "Differential hardening".
+
+**In short**
+
+- **If the surface does not change with plastic work, yes**: every set and every single test gives the equibiaxial stress within 1% and r at 45 within 0.02 from exact F, the notched tests too. Shear is not needed for it.
+- **If it changes as measured on DC04 (`full`), no.** With the perforated cross at 45, r at 45 is 1.87 instead of 2.97 (truth 1.42) and sb/s0 1.089 instead of 0.969 (truth 1.137). By the rule set beforehand this helps, also with the cross cut off early. But the equibiaxial stress is still 43 MPa too low at 20 MPa of plastic work.
+- **Shear is not the main reason for the gain.** Leaving out the notched test at 45 gives half of it, and stopping the three notched tests 12 or 13 load steps earlier gives about as much as the cross. What counts is how much of the change of the surface the tests contain.
+- **With measured strain** no starting point converges for the notched tests with the cross. The hourglass keeps its gain in r at 45, but not half of that in the equibiaxial stress.
+
+```sh
+studies/dc04/shear_shapes.sh fe fits                             # after `hardening.sh fe`; JOBS, THREADS, MODELS, GROUPS_
+SHAPE=perforated-cross studies/dc04/shear_shapes.sh cut images dic
+uv run --project scripts/fe python studies/dc04/shear_shapes.py cut 30 45-perforated-cross    # 30-low; also 45 and 60
+ROUTE=noisy1 studies/dc04/shear_shapes.sh fits table             # `linear`: links <truth>_linear to <truth>
+```
+
+### What the tests contain
+
+At 45 degrees, truth `full`, all points of the region. State is the mean of the two normal stresses over the flow stress.
+
+| | Notched | Hourglass | D | Perforated cross | Cross, cut | Notched `low` |
+|---|---|---|---|---|---|---|
+| Load steps | 50 | 50 | 50 | 50 | 27 | 37 |
+| Largest p | 0.125 | 0.251 | 0.255 | 0.269 | 0.124 | 0.082 |
+| Plastic work done below 5 MPa, % | 33 | 30 | 40 | 54 | 87 | 54 |
+| above 20 MPa | 6 | 21 | 10 | 5 | 0.3 | 0.1 |
+| above 60 MPa, where `full` stands still | 0 | 0.7 | 0.2 | 0.1 | 0 | 0 |
+| Work in compression, state below -0.1, % | 0 | 0 | 0.7 | 5.7 | 5.5 | 0 |
+| near shear, -0.1 to 0.25 | 0 | 0.3 | 4 | 13 | 13 | 0 |
+| near tension, 0.25 to 0.75 | 69 | 94 | 90 | 74 | 74 | 67 |
+| 0.75 to 0.95 | 31 | 5 | 6 | 5 | 4 | 33 |
+| above 0.95 | 0 | 0.8 | 0 | 3.4 | 2.9 | 0 |
+
+- **The hourglass has almost no shear**, so it does not test the question of the author; the cross does, the D a little.
+- At most 0.5% of the area ends above 60 MPa. The limit of the measured surface does not matter here.
+- The cross does work above 0.95, but none of it at p above 0.04.
+- FE against the separate integration: 0.11 to 0.16 MPa RMS where the stress through the thickness is below 0.5 MPa (62 to 87% of the points), limit of the older study 0.6. Over all points 0.58 (D), 0.60 (hourglass), 1.74 MPa (cross), the known effect of CPS8R.
+
+### Exact F, free fit (`yld`)
+
+Truth `full`: 5, 10, 20, 40 MPa: r at 45 1.43, 1.42, 1.37, 1.29; sb/s0 1.110, 1.150, 1.190, 1.230; r at 0 1.99, 1.95, 1.86, 1.73; at 90 2.10, 2.10, 2.06, 1.96; s45/s0 1.047, 1.044, 1.040, 1.035; rb 0.96, 0.84, 0.76, 0.73. Mean over the work of a set: r at 45 1.40 to 1.42, sb/s0 in the table. E: RMS over the four states at 10 and 20 MPa. *Closed*: share of the error of the reference which is gone, r at 45 and sb/s0.
+
+| Set | r at 0, 45, 90 | s45/s0 | sb/s0; truth | rb | E, MPa | Shear, tension, plane strain, equibiaxial at 10 MPa | at 20 MPa | Closed | Converged | SSR |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **notched 30+45+60** | 1.49, 2.97, 2.98 | 1.106 | 0.969; 1.139 | 1.35 | 50.2 | -10, -2, -48, -68 | -12, -1, -72, -89 | | 8, on a bound | 0.127 |
+| notched 30+60 | 1.80, 2.28, 2.14 | 1.167 | 1.068; 1.139 | 0.99 | 35.9 | -4, 7, -30, -48 | -4, 9, -50, -66 | 0.44, 0.58 | 8 | 0.022 |
+| **30+60 + cross** | 1.70, 1.87, 2.12 | 1.077 | 1.089; 1.137 | 1.03 | 21.6 | -4, 1, -14, -25 | -6, 1, -32, -43 | **0.71, 0.72** | 8 | 0.216 |
+| 30+60 + cross, cut | 1.66, 1.96, 2.18 | 1.086 | 1.082 | 1.07 | 23.1 | -4, 2, -17, -29 | -5, 3, -33, -45 | 0.65, 0.68 | 8 | 0.086 |
+| 30+60 + hourglass | 1.70, 1.95, 1.94 | 1.037 | 1.054; 1.143 | 1.06 | 20.6 | -5, -1, -15, -26 | -6, 2, -29, -40 | 0.65, 0.48 | 8 | 0.208 |
+| 30+60 + hourglass, cut | 1.76, 1.90, 2.00 | 1.036 | 1.059 | 1.07 | 19.7 | -5, -1, -14, -24 | -5, 2, -27, -39 | 0.69, 0.54 | 8 | 0.260 |
+| 30+60 + D | 8.39, 1.32, 21.2 | 1.180 | 1.131; 1.139 | 1.15 | 30.9 | -1, 0, -31, -42 | 0, 6, -44, -55 | not determined | **1** | 0.343 |
+| notched 45 alone | 1.27, 3.33, 1.97 | 1.220 | 0.976; 1.140 | 0.83 | 65.5 | -10, 0, -68, -88 | -12, 1, -96, -112 | -0.23, 0.04 | 6, on a bound | 0.001 |
+| cross alone | 2.07, 1.40, 2.10 | 1.047 | 1.109; 1.130 | 1.56 | 17.5 | -2, -3, -11, -15 | -5, -6, -29, -35 | 0.99, 0.88 | 8 | 0.004 |
+| cross alone, cut | 1.97, 1.44, 2.10 | 1.044 | 1.110 | 0.94 | 12.6 | -1, 0, -8, -11 | -2, 0, -20, -26 | 0.99, 0.98 | 8 | 0.0001 |
+| hourglass alone | 1.90, 1.44, 2.02 | 1.034 | 1.101; 1.153 | 0.86 | 12.3 | 0, 2, -6, -9 | -2, 0, -20, -26 | 0.97, 0.70 | **0** | 0.003 |
+| hourglass alone, cut | 1.98, 1.42, 2.11 | 1.046 | 1.113 | 0.97 | 13.2 | -1, 0, -8, -11 | -3, -1, -21, -27 | 1.00, 0.94 | 8 | 0.0004 |
+| D alone | 1.66, 1.50, 2.25 | 1.166 | 1.054; 1.139 | 2.11 | 44.9 | -4, -1, -44, -59 | -6, -1, -66, -80 | not determined | **1** | 0.008 |
+| *control:* notched `low`, 30+45+60 | 2.01, 1.80, 2.53 | 1.050 | 1.060; 1.123 | 1.16 | 20.5 | -4, 0, -16, -26 | -4, 4, -28, -40 | 0.76, 0.63 | 6 | 0.055 |
+| *control:* notched `low` 30+60, whole cross | 1.80, 1.73, 2.07 | 1.069 | 1.093; 1.125 | 1.02 | 21.4 | -4, -1, -15, -24 | -7, -3, -32, -42 | 0.80, 0.81 | 8 | 0.180 |
+| *control:* notched `low`, 45 alone | 1.21, 3.62, 1.70 | 1.184 | 0.951 | 0.94 | 65.2 | -11, -1, -68, -88 | -13, 0, -95, -111 | -0.41, -0.01 | 8, on a bound | 0.0004 |
+
+Truth `fixed` (r 1.91, 1.35, 2.05; sb/s0 1.130): all sets give r at 0 of 1.89 to 1.94, at 45 1.35 to 1.36, at 90 2.04 to 2.06, sb/s0 1.129 to 1.133, notched 45 alone 1.123; E at most 1.8 MPa; 8 of 8 converged each. SSR 8e-6 to 2e-3. So every shape can be judged.
+
+With knowledge from outside, `full`, r at 45 and E: `bulge` 1.71 and 22.0 (reference), 1.97 and 38.0 (30+60, 4 starts), 1.78 (cross), 1.72 (hourglass), 1.39 and 9.3 (D, but r at 0 and 90 of 2.8). `bulgelaw` 1.49, 1.41, 1.49, 1.53, 1.40, E 8.4 to 8.8 in every set. **With bulge point and law held, the shape at 45 hardly matters**, and E is less than half of that of any free fit with notched tests.
+
+### What makes the difference
+
+The clue: the cross alone returns r at 45 1.40 and sb/s0 1.109, the values of `full` at 5 MPa, and does more than half of its work below 5 MPa, where the surface of `full` stands still. Two controls, set down before they were run (protocol, change 1).
+
+- **Notched tests stopped where 54% of their work is below 5 MPa, as in the cross**: r at 45 falls from 2.97 to 1.80, sb/s0 rises from 0.969 to 1.060. That is as good as the cross in the set, without any new stress state.
+- **A single test needs the states as well**: notched 45 alone stays wrong with little work (3.62), cross and hourglass alone are near the truth. The hourglass is, too, with 0.3% of its work near shear. So it is not shear in particular.
+- **Truth `early`**, whose surface changes from 2 MPa: every set gets worse, the shapes alone too. Same points in the same shapes, only the truth differs:
+
+| Set, exact F | r at 45: `full`; `early` | sb/s0: `full`; `early`; mean truth of `early` | E: `full`; `early` | Converged on `early`, same end |
+|---|---|---|---|---|
+| notched 30+60 | 2.28; 3.23 | 1.068; 0.996; 1.130 | 35.9; 59.5 | 8, 8, on a bound |
+| 30+60 + cross | 1.87; 2.15 | 1.089; 1.045; 1.126 | 21.6; 30.5 | 7, 7 |
+| 30+60 + hourglass | 1.95; 2.27 | 1.054; 0.991; 1.134 | 20.6; 29.8 | 8, 4 |
+| cross alone | 1.40; 1.40 | 1.109; **1.025**; 1.111 | 17.5; 33.9 | 8, 8 |
+| hourglass alone | 1.44; 1.32 | 1.101; 1.063; 1.143 | 12.3; 26.7 | 8, 5 |
+
+So the good equibiaxial stress of the cross alone on `full` came from the part of the test in which the surface did not change. Its r at 45 stays right. The cross still does better than leaving the test out, on both truths. The notched reference has no end on `early` (known before), and `bulgelaw` on `early` was stopped except for the hourglass alone (r at 45 1.26).
+
+### Measured strain
+
+Free fit. Exact displacements with the default local fit, then stereo DIC with camera noise 1.64, 0.154 and vibration 0.02: 0.018 pixels in U and V at rest (three image pairs, best plane removed), 99 to 123 microstrain in 11 and 22, 73 to 89 in 12, single step, sigma 2.65 points, pitch 0.147 mm (cross), 0.160 (hourglass) or 0.162 (notched). Each value is three seeds, lowest to highest.
+
+| Truth, set | Exact displacements: r at 0, 45, 90; sb/s0; converged | DIC: r at 0 | r at 45 | r at 90 | sb/s0 | Closed | Converged |
+|---|---|---|---|---|---|---|---|
+| `fixed`, 30+45+60 | 1.85, 1.32, 2.00; 1.131; 8 | 1.84 to 1.86 | 1.35 | 2.06 to 2.08 | 1.121 to 1.124 | | 8 |
+| 30+60 | 1.85, 1.33, 2.00; 1.131; 8 | 1.69 to 1.76 | 1.51 to 1.55 | 1.83 to 1.89 | 1.129 to 1.135 | | 8 |
+| 30+60 + cross | 1.72, 1.39, 1.75; 1.127; 8 | 1.69 to 1.71 | 1.42 to 1.43 | 1.74 to 1.75 | 1.116 to 1.122 | | 8 |
+| 30+60 + hourglass | 1.94, 1.36, 1.99; 1.113; 8 | 1.95 to 1.97 | 1.38 to 1.39 | 2.01 to 2.04 | 1.105 to 1.107 | | 8 |
+| cross alone | 1.80, 1.49, 1.96; 1.168; 8 | 1.75 to 1.84 | 1.51 to 1.54 | 1.95 to 2.00 | 1.162 to 1.170 | | 8 |
+| `full`, 30+45+60 | 1.45, 2.86, 2.83; 0.967; 8, bound | 1.45 | 2.90 to 2.97 | 2.86 to 2.87 | 0.957 to 0.965 | | 8, bound |
+| 30+60 | 1.72, 2.26, 2.07; 1.067; 8 | 1.74 to 1.76 | 2.40 to 2.41 | 2.04 to 2.05 | 1.052 | 0.34 to 0.37, 0.50 to 0.52 | 8 |
+| 30+60 + cross | 2.30, 1.84, 1.60; 1.041; **0** | 1.77 to 1.91 | 1.60 to 1.85 | 1.54 to 1.83 | 1.083 to 1.117 | 0.71 to 0.88, 0.69 to 0.89 | **0** |
+| 30+60 + hourglass | 1.79, 1.94, 1.98; 1.041; 8 | 1.82 to 1.85 | 1.95 to 1.99 | 1.96 to 2.00 | 1.030 to 1.036 | 0.62 to 0.66, 0.37 to 0.41 | 8 |
+| cross alone | 1.93, 1.54, 2.02; 1.153; 8 | 1.90 to 1.98 | 1.56 to 1.59 | 2.04 to 2.07 | 1.146 to 1.154 | 0.89 to 0.91, 0.86 to 0.91 | 8 |
+
+- **Cross with notched tests**: the numbers look good but are the ends of fits which did not converge, so they show nothing. On `fixed`, which it should get right, r at 0 and 90 is 0.2 and 0.3 too low. The older finding holds: the local fit undoes the gain at tight radii.
+- **Cross alone** looks right in the ratios, but on `fixed` it is wrong by 0.16 to 0.19 in r at 45 and by 3% in equibiaxial stress in the same direction, and with exact displacements its yield stress at 0 degrees is 7% low (183 for 196 MPa). On `full` this bias adds to sb/s0 and so hides a part of the error.
+- **Hourglass with notched tests** is stable, and what it gains in r at 45 stays.
+- The strain fit, not the noise, decides: exact displacements and DIC differ by at most 0.05 in r at 45 for notched tests with the hourglass, 0.11 for the reference; on 30+60 by 0.15, or 0.22 on `fixed`.
+- 30+60 without a third test: on `fixed` noise moves r at 45 by 0.2 and s45/s0 by 0.07. So leaving out the 45 degree test is no remedy.
+
+### Against the rules
+
+| Rule | Found |
+|---|---|
+| Control on `fixed`, every set | met |
+| 30+60 + cross | **helps**; also cut |
+| 30+60 + hourglass | helps in part (0.65 and 0.48); cut: helps (0.69 and 0.54) |
+| 30+60 + D | not determined |
+| Survives the strain fit, half of a gap | hourglass: r at 45 yes, equibiaxial stress no; cross: not determined |
+
+The rule had no comparison with 30+60 alone or at equal work, so "helps" is less than it sounds.
+
+| Expected | Found |
+|---|---|
+| 30+60 alone worse than with the notched test at 45 | **better**: 2.28 against 2.97 |
+| 30+60 + cross: r at 45 2.0, sb/s0 1.05 | 1.87 and 1.089, a little better |
+| D gains the least | it does not converge |
+| Cross alone 1.6 and 1.10 | 1.40 and 1.109 |
+| SSR higher with a shape | yes, 0.21 against 0.13 |
+| Cut set has a lower sb/s0 | cross yes (by 0.007), hourglass no |
+| Strain fit takes most of the gain of the cross | in stress on `fixed` yes; the set does not converge |
+| Notched `low` better, not as good as the cross alone | yes |
+| Shapes alone worse on `early` than on `full` | in equibiaxial stress and E yes, in r at 45 no |
+
+### Limits
+
+- `full` and `early` are two guesses for the first 5 MPa, and the results depend on them.
+- E measures the four states at 10 and 20 MPa. A set which sees little work above 20 MPa is wrong there also because its law is extrapolated.
+- Plane stress; in a sheet of 1.5 mm the radii of 0.4 to 1 mm of the cross are below the thickness.
+- Test at 45 degrees only. Notched tests use the low region of 17.6 mm, the shapes the region of `studies/specimens`.
+- Truths share seeds, so `fixed` and `full` have the same noise. Three seeds are a range.
