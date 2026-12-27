@@ -3,6 +3,7 @@
     P="uv run --project scripts/fe --with matplotlib python studies/dc04/shear_shapes.py"
     $P cut 45-perforated-cross       # that test up to the largest plastic strain of notched 45
     $P tests                         # plastic strain, work and stress states of every test
+    $P camera hourglass              # options of stereo_images.py: the view of studies/specimens
     $P table exact [MODEL...]        # every stored fit against the truth of its own tests
     $P figure OUTPUT.png SET...      # sets as `30+60+45-hourglass`
 
@@ -93,6 +94,17 @@ def cut(test: str) -> None:
         np.savez_compressed(OUT / f"p-{name}-{test}-cut.npz", p=whole["p"][:steps],
                             area=whole["area"], state=whole["state"][:steps])
         print(f"{name} {test}: {steps} steps, largest p {whole['p'][steps - 1].max():.3f}, aim {aim:.3f}")
+
+
+def camera(shape: str) -> None:
+    """As in `studies/specimens/gallery.py`."""
+    from shapes import CAMERA, OUTLINES, STEP, VIEWS, picture
+
+    view = picture(OUTLINES[shape], VIEWS[shape])
+    sides = sorted(CAMERA, reverse=view.wide > view.high)
+    print("--roi", OUTLINES[shape].roi, "--step", STEP, "--scale", view.scale, "--camera", *sides,
+          "--centre", view.left + view.wide / 2, view.bottom + view.high / 2,
+          "--target", view.scale / 0.02)
 
 
 def tests() -> None:
@@ -232,6 +244,8 @@ def main() -> None:
     what, *rest = sys.argv[1:] or ["help"]
     if what == "cut":
         cut(rest[0])
+    elif what == "camera":
+        camera(rest[0])
     elif what == "tests":
         tests()
     elif what == "table":
