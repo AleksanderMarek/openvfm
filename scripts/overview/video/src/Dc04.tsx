@@ -169,7 +169,7 @@ const Changing = () => {
   const {levels} = data.work;
   const curves: [string, string, string, number][] = [["bulge", "Biaxial (bulge test)", BIAXIAL, 20], ["45", "Tension at 45°", "#00a888", 60], ["90", "Tension at 90°", "#b8860b", 75]];
   return (
-    <Page captions={[[0, "Why? The yield surface of DC04 changes shape as it deforms"], [110, "Mostly in biaxial tension. Our model has one fixed shape."]]} note="Real tests, mean of three tensile tests at each angle and of two bulge tests. This is called differential hardening.">
+    <Page captions={[[0, "Why? Distortional hardening: the yield surface changes shape"], [110, "Mostly in biaxial tension. Our model assumes isotropic hardening."]]} note="Real tests, mean of three tensile tests at each angle and of two bulge tests. Also called differential hardening.">
       <Plot left={200} top={280} width={1180} height={570} xs={[0, 62]} ys={[0.98, 1.27]} xticks={[0, 10, 20, 30, 40, 50, 60]} yticks={[1, 1.05, 1.1, 1.15, 1.2, 1.25]} title="Stress, relative to tension at 0°" xname="Plastic work, MPa">
         {curves.map(([key, name, color, from]) => (
           <g key={key}>
@@ -189,7 +189,7 @@ const Part = () => {
   const {truth, fit, seen, work} = data.surface;
   const [from, to] = seen;
   return (
-    <Page captions={[[0, "A notched test sees only a part of the yield surface"], [120, "There, a wrong surface agrees within 2%, and the force still fits"], [240, "But its slope is different, and the slope gives the r-value"]]} note={`Simulated steel whose surface changes as in DC04, exact strain. Yield surface at ${work.toFixed(0)} MPa of plastic work.`}>
+    <Page captions={[[0, "A notched test sees only a part of the yield surface"], [120, "There, a wrong surface agrees within 2%, and the force still fits"], [240, "But its slope is different, and the slope gives the r-value"]]} note={`Simulated steel with distortional hardening as in DC04, exact strain. Yield surface at ${work.toFixed(0)} MPa of plastic work.`}>
       <Key left={200} top={180} items={[{color: INK, name: "True surface"}, {color: REGION, name: "Seen by the test DN-45-3", from: 55}, {color: FREE, name: "Fitted to simulated notched tests", from: 120}]} />
       <Plot left={200} top={330} width={1130} height={520} xs={[0, 460]} ys={[0, 230]} xticks={[0, 100, 200, 300, 400]} yticks={[0, 50, 100, 150, 200]} title="Shear stress, MPa" xname="Stress along and across rolling, equal, MPa">
         <Curve x={truth[0].slice(from, to + 1)} y={truth[1].slice(from, to + 1)} color={REGION} part={grow(f, 55, 30)} width={34} opacity={0.35} />
@@ -210,9 +210,9 @@ const Part = () => {
 const Pattern = () => {
   const f = useCurrentFrame();
   const kinds: [string, string, string][] = [["yld", RED, FREE], ["bulge", "With bulge test", BIAXIAL], ["bulgelaw", BLUE, YLD]];
-  const groups: [string, string, number, [number, number]][] = [["fixed", "Simulated, fixed surface", 10, [1.35, 1.35]], ["full", "Simulated, changing surface", 80, [Math.min(...data.r45), Math.max(...data.r45)]], ["real", "Real tests, DC04", 160, [mean(data.dogbones[1]), mean(data.dogbones[1])]]];
+  const groups: [string, string, number, [number, number]][] = [["fixed", "Simulated: isotropic hardening", 10, [1.35, 1.35]], ["full", "Simulated: distortional hardening", 80, [Math.min(...data.r45), Math.max(...data.r45)]], ["real", "Real tests, DC04", 160, [mean(data.dogbones[1]), mean(data.dogbones[1])]]];
   return (
-    <Page captions={[[0, "If the surface keeps its shape, every fit finds the right r-value"], [80, "If it changes, r is too high, and the bulge test helps"], [160, "The real tests show the same pattern, but not the same size"], [260, "So the changing surface is a part of the explanation, not all of it"]]} note="Grey: the true r-value, for the changing surface its range, for DC04 the tensile tests. Simulated tests with images and noise.">
+    <Page captions={[[0, "With isotropic hardening, every fit finds the right r-value"], [80, "With distortional hardening r is too high, and the bulge test helps"], [160, "The real tests show the same pattern, but not the same size"], [260, "So distortional hardening is a part of the explanation, not all of it"]]} note="Grey: the true r-value, for distortional hardening its range, for DC04 the tensile tests. Simulated tests with images and noise.">
       <Key left={170} top={180} items={kinds.map(([, name, color]) => ({color, name}))} />
       <Plot left={170} top={330} width={1600} height={540} xs={[-0.5, 2.5]} ys={[1, 3]} xticks={[0, 1, 2]} xlabels={groups.map(([, name]) => name)} yticks={[1, 1.5, 2, 2.5, 3]} title="r-value at 45°">
         {groups.map(([group, , from, [low, high]], i) => (
@@ -233,9 +233,9 @@ const Pattern = () => {
 
 const Early = () => {
   const f = useCurrentFrame();
-  const lines: [string, string, string, number, number][] = [["fixed", "Simulated, fixed surface", SOFT, 20, 11], ["full", "Simulated, changing surface", FREE, 90, 11], ["set2", "Real tests, two sets", INK, 180, -9], ["set1", "", INK, 180, 31]];
+  const lines: [string, string, string, number, number][] = [["fixed", "Simulated: isotropic hardening", SOFT, 20, 11], ["full", "Simulated: distortional hardening", FREE, 90, 11], ["set2", "Real tests, two sets", INK, 180, -9], ["set1", "", INK, 180, 31]];
   return (
-    <Page captions={[[0, "A test: only the late load steps count in the fit"], [90, "If the surface changes, r falls. If it is fixed, r stays."], [180, "In the real tests r falls too"], [265, "This fits a changing surface, but it is no proof"]]} note="Late: from 10 MPa of plastic work. Simulated: exact strain. With noise, most fits to the changing surface did not converge.">
+    <Page captions={[[0, "A test: only the late load steps count in the fit"], [90, "Distortional hardening: r falls. Isotropic hardening: r stays."], [180, "In the real tests r falls too"], [265, "This fits distortional hardening, but it is no proof"]]} note="Late: from 10 MPa of plastic work. Simulated: exact strain. With noise, most fits with distortional hardening did not converge.">
       <Key left={170} top={180} items={lines.filter(([, name]) => name).map(([, name, color, from]) => ({color, name, from}))} />
       <Plot left={170} top={330} width={1300} height={540} xs={[-0.3, 1.3]} ys={[1, 3.1]} xticks={[0, 1]} xlabels={["All load steps", "Late load steps only"]} yticks={[1, 1.5, 2, 2.5, 3]} title="r-value at 45°">
         {lines.map(([key, , color, from, dy]) => (

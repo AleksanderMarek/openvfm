@@ -136,7 +136,7 @@ def story() -> None:
         "largest": float(abs(size[seen]).max()), "biaxial": float(size[-1]), "r": [r_at([0, 0, 0, *alphas], 45), r_at(wrong, 45)],
     }
 
-    # r at 45 degrees of the changing steel over the measured range of plastic work.
+    # r at 45 degrees of the steel with distortional hardening over the measured range of plastic work.
     out["r45"] = [r_at([0, 0, 0, *a], 45) for a in json.loads((ROOT / "data/dc04_hardening/truths.json").read_text())["full"]["alphas"]]
     group = lambda name: {k: r_at(load(name.format(k), k), 45) for k in ("yld", "bulge", "bulgelaw")}  # noqa: E731
     out["pattern"] = {g: group(f"dc04_hardening_{g}_dic1-{{}}-half-30+45+60.csv") for g in ("fixed", "full")} | {"real": group("real-{}-half-set1.csv")}
@@ -215,7 +215,7 @@ def slides() -> None:
         ("Notched tests\nonly", FREE, f"r at 45 degrees is {r45(free):.2f}, the biaxial stress 4% too low.\nThe force shows no problem."),
         ("With bulge test\nand 0° curve", MODEL["yld"], f"r at 45 degrees falls to {r45(held):.2f}. The strain of a test\nwhich was not in the fit is predicted best."),
         ("Tensile and\nbulge tests", MEASURED, f"r at 45 degrees is {n['dogbones']['r'][1]:.2f}. This set predicts the strain\nof the notched tests worse."),
-        ("Why?", SOFT, "The yield surface of DC04 changes its shape with\nplastic work. In a simulation, this gives the same\npattern, but not the same size."),
+        ("Why?", SOFT, "Probably distortional hardening: the yield surface\nchanges its shape. In a simulation, this gives the\nsame pattern, but not the same size."),
     ]
     for (head, color, body), top in zip(text, (0.82, 0.655, 0.49, 0.35)):
         fig.text(0.045, top, head, fontsize=18, weight="bold", color=color, va="top", linespacing=1.3)
@@ -314,9 +314,9 @@ def slides() -> None:
     import hardening
 
     m, levels = hardening.measured(), hardening.LEVELS
-    fig = deck.slide("Input: the surface of DC04 changes with plastic work, mostly in biaxial tension",
+    fig = deck.slide("Input: DC04 shows distortional hardening, mostly in biaxial tension",
                      "Compared at equal plastic work: three tensile tests at each angle, two bulge tests. Thin: single tests. Thick: mean.\n"
-                     "r is the slope at that moment, not from the total strain. All fits use one fixed surface.")
+                     "r is the slope at that moment, not from the total strain. All fits assume isotropic hardening.")
     ax = fig.add_axes([0.07, 0.24, 0.37, 0.59])
     for column, name, color in ((3, "Bulge", BIAXIAL), (1, "45°", TENSION[45]), (2, "90°", TENSION[90])):
         for one in m[..., column]:
@@ -392,7 +392,7 @@ def slides() -> None:
     truth = json.loads((ROOT / "data/dc04_hardening/truths.json").read_text())["full"]
     wrong = polar.stored("dc04_hardening_full_exact-yld-half-30+45+60.csv")
 
-    fig = deck.slide("A wrong surface can fit the notched tests: they see only a part of it", "Simulated steel whose surface changes as in DC04 (black), and a fixed surface fitted to its notched tests (red). Exact strain, no noise.\n"
+    fig = deck.slide("A wrong surface can fit the notched tests: they see only a part of it", "Simulated steel with distortional hardening as in DC04 (black), and isotropic hardening fitted to its notched tests (red). Exact strain.\n"
                      "Where the test is, they agree within 2%, but the slope differs, and the slope gives r. In biaxial tension the fit is 21 to 26% too low.")
     ways, line = np.linspace(-np.pi / 4, 3 * np.pi / 4, 361), np.linspace(0, np.pi / 2, 181)
     places = (([0.07, 0.24, 0.36, 0.59], np.array([np.cos(ways), np.sin(ways), 0 * ways]), 1), ([0.56, 0.24, 0.40, 0.59], np.array([np.sin(line), np.sin(line), np.cos(line)]), 2))
@@ -424,7 +424,7 @@ def slides() -> None:
     deck.add(fig)
 
     # 9 Same pattern
-    fig = deck.slide("A changing surface gives the pattern of the real tests, but not the size",
+    fig = deck.slide("Distortional hardening gives the pattern of the real tests, but not the size",
                      "Left: grey is the true r, for DC04 the tensile tests. Filled: simulated images with noise. Open: exact strain.\n"
                      "Right: notched tests only, simulated with exact strain. Late: from 10 MPa of work. With noise, most of the red fits did not converge.")
     ax = fig.add_axes([0.06, 0.24, 0.56, 0.59])
@@ -444,7 +444,7 @@ def slides() -> None:
             ax.plot(at, value, "o", ms=13, color=color, mec="white")
             ax.text(at, value - 0.115, f"{value:.2f}", ha="center", va="center", fontsize=14)
     ax.set(xticks=range(3), xlim=(-0.5, 2.5), ylim=(1, 3.15), title="r-value at 45 degrees")
-    ax.set_xticks(range(3), ["Simulated,\nfixed surface", "Simulated,\nchanging surface", "Real tests,\nDC04"], color=INK)
+    ax.set_xticks(range(3), ["Simulated: isotropic\nhardening", "Simulated: distor-\ntional hardening", "Real tests,\nDC04"], color=INK)
     ax.grid(axis="x", visible=False)
     ax.legend([Line2D([], [], color=c, marker="o", ls="", ms=12) for _, c, _ in kinds], [t for *_, t in kinds], loc="upper right", fontsize=14)
     ax = fig.add_axes([0.69, 0.24, 0.28, 0.59])
@@ -453,7 +453,7 @@ def slides() -> None:
         ax.plot([0, 1], r, "o-", color=color, ms=11, mec="white")
         ax.text(1.09, r[1] + up, f"{r[1]:.2f}", fontsize=14, va="center", color=color)
         ax.text(-0.09, r[0], f"{r[0]:.2f}" if name != "set2" else "", fontsize=14, va="center", ha="right", color=color)
-    for y, text, color in ((2.62, "Changing\nsurface", FREE), (1.6, "Real tests", INK), (1.22, "Fixed surface", SOFT)):
+    for y, text, color in ((2.62, "Distortional\nhardening", FREE), (1.6, "Real tests", INK), (1.22, "Isotropic hardening", SOFT)):
         ax.text(0.5 if color == FREE else 0.36, y, text, fontsize=14, color=color, ha="left" if color == FREE else "center", va="center")
     ax.set(xlim=(-0.45, 1.45), ylim=(1, 3.15), title="Load steps used in the fit")
     ax.set_xticks([0, 1], ["all", "late only"], color=INK)

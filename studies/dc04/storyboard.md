@@ -14,7 +14,7 @@ Set 1 is DN-30-2, 45-3 and 60-2, set 2 DN-30-1, 45-1 and 60-1. "Held" is the fit
 | 6 | Bulge test and 0 degree curve bring r down, close to the 2020 paper | r and stress against angle, band from set 2 | the same fits; paper: `polar.py`; edges: `log.md`, "Strain calculation as in the paper" |
 | 7 | With both held, the fit predicts the strain of notched tests best | maps of the error in width strain, RMS over the whole field | `forward.py`, `log.md`, "Forward check of set 1" |
 | 8 | A wrong surface can fit the notched tests | contours of equal work, truth and fit | `hardening.py`, truth `full`, fit `yld`, exact F; position of DN-45-3 from its strain, with the held surface |
-| 9 | A changing surface gives the pattern of the real tests, not the size | r at 45 degrees of three fits, for two simulated steels and DC04; the same with the late load steps only | `log.md`, "Differential hardening" and "Notched tests without their late, or without their early load steps"; `trim.py` |
+| 9 | Distortional hardening gives the pattern of the real tests, not the size | r at 45 degrees of three fits, for two simulated steels and DC04; the same with the late load steps only | `log.md`, "Differential hardening" and "Notched tests without their late, or without their early load steps"; `trim.py` |
 | 10 | What we do not trust, and what is open | text in `scripts/overview/dc04_open.json` | `log.md` |
 
 **The video of 2026-12-27**, `video-2026-12-27.mp4`, 114.8 s, tells the same story. `video.mp4` is the older one of 2026-12-26, from before the bulge test, and is out of date. Scenes fade through white. Numbers and maps come from `dc04.py story`, with the sources of the slide in the last column.
@@ -27,7 +27,7 @@ Set 1 is DN-30-2, 45-3 and 60-2, set 2 DN-30-1, 45-1 and 60-1. "Held" is the fit
 | What the r-value is (sketch, magnified) | 7 | Remotion | |
 | Notched tests only, then with bulge point and 0 degree curve | 13.3 | Remotion | 6; biaxial ratio of the fit from `polar.py` |
 | Error of the width strain in DN-45-3 and DN-45-4, whole field | 11.5 | Matplotlib, Remotion | 7 |
-| The surface changes with plastic work | 8.7 | Remotion | 5 |
+| Distortional hardening | 8.7 | Remotion | 5 |
 | Notched tests see a part of the surface (simulated) | 11.7 | Remotion | 8 |
 | Same pattern, not the same size (simulated and real) | 12.3 | Remotion | 9 |
 | Only the late load steps count (simulated and real) | 11.3 | Remotion | 9 |

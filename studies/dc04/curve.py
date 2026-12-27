@@ -21,10 +21,10 @@ import numpy as np
 FOLDER = Path(__file__).resolve().parents[2] / "target/dc04_yld2000"
 RUNS = {
     "Real DC04 tests": [("real", "set1"), ("real", "set2")],
-    "Simulated, changing surface": [(f"dc04_hardening_full_{r}", "30+45+60") for r in ("noisy1", "noisy2", "noisy3", "exact")],
-    "Simulated, fixed surface": [(f"dc04_hardening_fixed_{r}", "30+45+60") for r in ("noisy1", "noisy2", "noisy3", "exact")],
+    "Simulated: distortional hardening": [(f"dc04_hardening_full_{r}", "30+45+60") for r in ("noisy1", "noisy2", "noisy3", "exact")],
+    "Simulated: isotropic hardening": [(f"dc04_hardening_fixed_{r}", "30+45+60") for r in ("noisy1", "noisy2", "noisy3", "exact")],
 }
-PROPERTIES = {"r45": ("r at 45 degrees", 1.38), "biaxial": ("biaxial stress / stress at 0 degrees", 1.13)}
+PROPERTIES = {"r45": ("r at 45 degrees, held", 1.38), "biaxial": ("biaxial stress / stress at 0 degrees, held", 1.13)}
 
 
 def curves(name: str, group: str, which: str) -> dict[str, tuple[np.ndarray, tuple[float, float]]]:
@@ -61,13 +61,13 @@ def plot(target: Path) -> None:
     fig, axes = plt.subplots(2, 3, figsize=(12, 7), sharey=True, sharex="row", layout="constrained")
     for row, (which, (label, truth)) in zip(axes, PROPERTIES.items()):
         for ax, (title, runs) in zip(row, RUNS.items()):
-            ax.axvline(1.35 if which == "r45" and "fixed" in title else truth, color="#8a8a8a", lw=1.2, ls=":")
+            ax.axvline(1.35 if which == "r45" and "isotropic" in title else truth, color="#8a8a8a", lw=1.2, ls=":")
             for i, (name, group) in enumerate(r for r in runs if "exact" not in r[0]):
                 for fields, ((x, y), (at, low)) in curves(name, group, which).items():
                     x, y = np.append(x, at), np.append(y, low)
                     x, y = x[np.argsort(x)], y[np.argsort(x)]
                     colour = "#257de0" if fields == "free" else "#f47230"
-                    text = {"free": "fields frozen at the free fit", "held": "fields frozen at the held fit"}[fields]
+                    text = {"free": "SBVFs from the free fit", "held": "SBVFs from the constrained fit"}[fields]
                     ax.plot(x, y / low, color=colour, lw=1.8, alpha=0.85, label=None if i else text)
                     ax.plot(at, 1, "o", color=colour, ms=7, mec="white")
             ax.set(xlabel=label, yscale="log", ylim=(0.93, 8))
@@ -76,7 +76,7 @@ def plot(target: Path) -> None:
             ax.grid(axis="y", color="#e3e3e3")
             ax.spines[["top", "right"]].set_visible(False)
             if which == "r45":
-                ax.set_title(title + (", noise" if "Sim" in title else ""), loc="left", fontsize=12, weight="bold")
+                ax.set_title(title, loc="left", fontsize=12, weight="bold")
         row[0].set_ylabel("Cost / lowest cost")
     axes[0, 0].legend(frameon=False, loc="upper right", fontsize=10)
     fig.savefig(target, dpi=130)

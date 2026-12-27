@@ -129,12 +129,12 @@ def plot(target: Path) -> None:
     simulated = lambda truth, runs: [(f"dc04_hardening/{truth}_{r}", "30+45+60") for r in runs]
     noisy = "noisy1", "noisy2", "noisy3"
     panels = (
-        ("Simulated, fixed surface", 1.35, "truth",
-         [("exact strain", blue, simulated("fixed", ["exact"])), ("DIC noise, 3 seeds", orange, simulated("fixed", noisy))]),
-        ("Simulated, changing surface", 1.37, "truth at 20 MPa",
-         [("exact strain", blue, simulated("full", ["exact"]) + simulated("early", ["exact"])),
+        ("Simulated: isotropic hardening", 1.35, "truth",
+         [("exact strain (FE)", blue, simulated("fixed", ["exact"])), ("DIC noise, 3 seeds", orange, simulated("fixed", noisy))]),
+        ("Simulated: distortional hardening", 1.37, "truth at 20 MPa",
+         [("exact strain (FE)", blue, simulated("full", ["exact"]) + simulated("early", ["exact"])),
           ("DIC noise, 3 seeds", orange, simulated("full", noisy))]),
-        ("Real DC04 tests", 1.38, "dogbones", [("two sets", ink, [("real", "set1"), ("real", "set2")])]),
+        ("Real DC04 tests", 1.38, "dogbones", [("sets 1 and 2", ink, [("real", "set1"), ("real", "set2")])]),
     )
     fig, axes = plt.subplots(1, 3, figsize=(12, 4.6), sharey=True, layout="constrained")
     for ax, (title, truth, label, series) in zip(axes, panels):
@@ -154,8 +154,8 @@ def plot(target: Path) -> None:
         ax.grid(axis="y", color="#e3e3e3")
         ax.spines[["top", "right"]].set_visible(False)
         ax.legend(frameon=False, loc="upper right", fontsize=10)
-    axes[0].set_ylabel("r at 45 degrees, free fit")
-    fig.supxlabel("Load steps which count in the cost (median plastic work). "
+    axes[0].set_ylabel("Identified r at 45 degrees")
+    fig.supxlabel("Load steps used in the fit, by median plastic work. "
                   "Open circle: fewer than 4 of 8 starts converged", fontsize=10.5)
     fig.savefig(target, dpi=150)
 

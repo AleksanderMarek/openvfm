@@ -1,4 +1,4 @@
-[["The changing surface does not explain everything.",
+[["Distortional hardening does not explain everything.",
   "In the simulation, the fit to notched tests only gives r = 2.8 at 45 degrees, in the real tests 1.9.\nWith bulge test and 0° curve it is 1.46, in the real tests 1.63. No fit predicts the real strain within its noise."],
  ["We do not know which of the two constraints helps most.",
   "In the strain check, the bulge test and the 0° curve were always held together."],
@@ -7,4 +7,4 @@
  ["The data are few.",
   "One steel, one shape of specimen. The strain check used two tests, both at 45 degrees."],
  ["Next.",
-  "A model whose surface changes with plastic work, and tests which reach biaxial tension at large strain. Neither is started."]]
+  "A model with distortional hardening, and tests which reach biaxial tension at large strain. Neither is started."]]
