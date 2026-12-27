@@ -41,7 +41,8 @@ def surface(p, d):
 
 
 def r_value(a, deg):
-    t = np.radians(deg); c, s = np.cos(t), np.sin(t); v = np.array([c * c, s * s, c * s]); h = 1e-6
+    c, s, h = np.cos(np.radians(deg)), np.sin(np.radians(deg)), 1e-6
+    v = np.array([c * c, s * s, c * s])
     g = [(phi(v + h * e, a) - phi(v - h * e, a)) / (2 * h) for e in np.eye(3)]
     width = g[0] * s * s + g[1] * c * c - g[2] * s * c
     return -width / (g[0] + g[1])
