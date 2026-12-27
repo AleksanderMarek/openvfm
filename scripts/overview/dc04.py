@@ -93,6 +93,15 @@ def contour(law, alphas, work: float, dirs: np.ndarray) -> np.ndarray:
     return flow * dirs / np.array([polar.phi(v, alphas) for v in dirs.T])
 
 
+def early() -> dict[str, list[float]]:
+    """r at 45 degrees, notched tests only: all load steps count, or those from 10 MPa of work."""
+    import trim
+
+    runs = {"fixed": ("dc04_hardening/fixed_exact", "30+45+60"), "full": ("dc04_hardening/full_exact", "30+45+60"),
+            "set1": ("real", "set1"), "set2": ("real", "set2")}
+    return {k: [float(trim.result(*run, steps, "yld")[0][5]) for steps in ("whole", "from10")] for k, run in runs.items()}
+
+
 def story() -> None:
     """Numbers and maps of the video, from the same fits and forward runs as slides 5 to 9."""
     import hardening
@@ -132,6 +141,8 @@ def story() -> None:
     group = lambda name: {k: r_at(load(name.format(k), k), 45) for k in ("yld", "bulge", "bulgelaw")}  # noqa: E731
     out["pattern"] = {g: group(f"dc04_hardening_{g}_dic1-{{}}-half-30+45+60.csv") for g in ("fixed", "full")} | {"real": group("real-{}-half-set1.csv")}
 
+    out["early"] = early()
+
     folder = PUBLIC / "maps"
     folder.mkdir(parents=True, exist_ok=True)
     for test in ("45-3", "45-4"):
@@ -145,7 +156,7 @@ def story() -> None:
             picture[~np.isfinite(values)] = 0
             plt.imsave(folder / f"{test}_{name}.png", np.kron(picture, np.ones((4, 4, 1))))
     (PUBLIC / "story.json").write_text(json.dumps(out))
-    print(json.dumps({k: out[k] for k in ("maps", "pattern")} | {k: v for k, v in out["surface"].items() if k not in ("truth", "fit")}
+    print(json.dumps({k: out[k] for k in ("maps", "pattern", "early")} | {k: v for k, v in out["surface"].items() if k not in ("truth", "fit")}
                      | {k: v["biaxial"] for k, v in out["fits"].items()}, indent=1))
 
 
@@ -413,10 +424,10 @@ def slides() -> None:
     deck.add(fig)
 
     # 9 Same pattern
-    fig = deck.slide("Such a changing surface gives the pattern of the real tests, but not the size",
-                     "Same fits, same tests at 30, 45 and 60 degrees. Open: exact strain from FE.\n"
-                     "Filled: simulated images with noise, about 0.01 pixels. Grey: true r; for the changing surface its range, for DC04 the tensile tests.")
-    ax = fig.add_axes([0.08, 0.24, 0.86, 0.59])
+    fig = deck.slide("A changing surface gives the pattern of the real tests, but not the size",
+                     "Left: grey is the true r, for DC04 the tensile tests. Filled: simulated images with noise. Open: exact strain.\n"
+                     "Right: notched tests only, simulated with exact strain. Late: from 10 MPa of work. With noise, most of the red fits did not converge.")
+    ax = fig.add_axes([0.06, 0.24, 0.56, 0.59])
     kinds = (("yld", FREE, "Notched tests only"), ("bulge", "#6a4ce2", "With bulge test"), ("bulgelaw", MODEL["yld"], "With bulge test and 0° curve"))
     load = lambda file, kind: polar.stored(file) if kind == "yld" else polar.bulged(file)  # noqa: E731
     for k, group in enumerate(("fixed", "full", "real")):
@@ -433,9 +444,20 @@ def slides() -> None:
             ax.plot(at, value, "o", ms=13, color=color, mec="white")
             ax.text(at, value - 0.115, f"{value:.2f}", ha="center", va="center", fontsize=14)
     ax.set(xticks=range(3), xlim=(-0.5, 2.5), ylim=(1, 3.15), title="r-value at 45 degrees")
-    ax.set_xticks(range(3), ["Simulated, fixed surface", "Simulated, changing surface", "Real tests, DC04"], color=INK)
+    ax.set_xticks(range(3), ["Simulated,\nfixed surface", "Simulated,\nchanging surface", "Real tests,\nDC04"], color=INK)
     ax.grid(axis="x", visible=False)
-    ax.legend([Line2D([], [], color=c, marker="o", ls="", ms=12) for _, c, _ in kinds], [t for *_, t in kinds], loc="upper left", fontsize=14)
+    ax.legend([Line2D([], [], color=c, marker="o", ls="", ms=12) for _, c, _ in kinds], [t for *_, t in kinds], loc="upper right", fontsize=14)
+    ax = fig.add_axes([0.69, 0.24, 0.28, 0.59])
+    for name, color, text, up in (("full", FREE, "Changing surface", 0), ("set2", INK, "Real, set 2", 0.05), ("set1", INK, "Real, set 1", -0.05), ("fixed", SOFT, "Fixed surface", 0)):
+        r = early()[name]
+        ax.plot([0, 1], r, "o-", color=color, ms=11, mec="white")
+        ax.text(1.09, r[1] + up, f"{r[1]:.2f}", fontsize=14, va="center", color=color)
+        ax.text(-0.09, r[0], f"{r[0]:.2f}" if name != "set2" else "", fontsize=14, va="center", ha="right", color=color)
+    for y, text, color in ((2.62, "Changing\nsurface", FREE), (1.6, "Real tests", INK), (1.22, "Fixed surface", SOFT)):
+        ax.text(0.5 if color == FREE else 0.36, y, text, fontsize=14, color=color, ha="left" if color == FREE else "center", va="center")
+    ax.set(xlim=(-0.45, 1.45), ylim=(1, 3.15), title="Load steps used in the fit")
+    ax.set_xticks([0, 1], ["all", "late only"], color=INK)
+    ax.grid(axis="x", visible=False)
     deck.add(fig)
 
     # 10 Open

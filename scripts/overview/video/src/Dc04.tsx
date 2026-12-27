@@ -231,6 +231,26 @@ const Pattern = () => {
   );
 };
 
+const Early = () => {
+  const f = useCurrentFrame();
+  const lines: [string, string, string, number, number][] = [["fixed", "Simulated, fixed surface", SOFT, 20, 11], ["full", "Simulated, changing surface", FREE, 90, 11], ["set2", "Real tests, two sets", INK, 180, -9], ["set1", "", INK, 180, 31]];
+  return (
+    <Page captions={[[0, "A test: only the late load steps count in the fit"], [90, "If the surface changes, r falls. If it is fixed, r stays."], [180, "In the real tests r falls too"], [265, "This fits a changing surface, but it is no proof"]]} note="Late: from 10 MPa of plastic work. Simulated: exact strain. With noise, most fits to the changing surface did not converge.">
+      <Key left={170} top={180} items={lines.filter(([, name]) => name).map(([, name, color, from]) => ({color, name, from}))} />
+      <Plot left={170} top={330} width={1300} height={540} xs={[-0.3, 1.3]} ys={[1, 3.1]} xticks={[0, 1]} xlabels={["All load steps", "Late load steps only"]} yticks={[1, 1.5, 2, 2.5, 3]} title="r-value at 45°">
+        {lines.map(([key, , color, from, dy]) => (
+          <g key={key}>
+            <Curve x={[0, 1]} y={data.early[key]} color={color} part={grow(f, from + 10, 40)} />
+            {[0, 1].map((k) => <Dot key={k} x={k} y={data.early[key][k]} color={color} size={16} opacity={grow(f, from + 45 * k)} />)}
+            {key !== "set1" && <Word x={0} y={data.early[key][0]} dx={-24} dy={11} anchor="end" color={color} opacity={grow(f, from)}>{data.early[key][0].toFixed(2)}</Word>}
+            <Word x={1} y={data.early[key][1]} dx={24} dy={dy} color={color} opacity={grow(f, from + 45)}>{data.early[key][1].toFixed(2)}</Word>
+          </g>
+        ))}
+      </Plot>
+    </Page>
+  );
+};
+
 const End = () => {
   const f = useCurrentFrame();
   const lines: [string, string, string][] = [
@@ -256,7 +276,7 @@ const Faded: React.FC<{length: number; first: boolean; last: boolean; children: 
   const f = useCurrentFrame();
   return <AbsoluteFill style={{opacity: (first ? 1 : grow(f, 0, FADE)) * (last ? 1 : 1 - grow(f, length - FADE, FADE))}}>{children}</AbsoluteFill>;
 };
-const SCENES: [React.FC, number][] = [[Question, 180], [Setup, 330], [Strain, 330], [Meaning, 210], [Fits, 400], [Check, 345], [Changing, 260], [Part, 350], [Pattern, 370], [End, 330]];
+const SCENES: [React.FC, number][] = [[Question, 180], [Setup, 330], [Strain, 330], [Meaning, 210], [Fits, 400], [Check, 345], [Changing, 260], [Part, 350], [Pattern, 370], [Early, 340], [End, 330]];
 export const LENGTH = SCENES.reduce((n, [, d]) => n + d, 0);
 
 export const Overview = () => (
