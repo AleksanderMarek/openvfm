@@ -11,7 +11,8 @@
 //! ```
 //!
 //! - SET is `real` (our stereo DIC, `data/dc04_dic`), `keep` (the same, bending as measured),
-//!   `matchid` (MatchID displacements on the same grid, `data/dc04_matchid`, no W), or `sim1`
+//!   `matchid` (MatchID displacements on the same grid, `data/dc04_matchid`, no W), `paper` (the
+//!   author's strain of 2018, `paper_inputs.py`), `dc04_like/VARIANT` (`like_paper.py`), or `sim1`
 //!   to `sim3` (simulated stereo DIC of a Yld2000-2D material, `data/yld2000_dn/dic1` to `3`),
 //!   also with `:keep`.
 //! - MODEL is `hill`, `yld` or `yldlaw` (Yld2000-2D whose law is held at the dogbone curve at
@@ -19,6 +20,7 @@
 //!   go half of the way) or `frozen`.
 //! - GROUP is one of [`GROUPS`] or test names joined by `+`; a name with `!` has the rolling
 //!   direction on the other side. For simulated sets it is pulls: `30+45+60`.
+//! - `DC04_SIGMA` changes the width of the strain fit, 2.65 points.
 //! - `fit` writes `target/dc04_yld2000/SET-MODEL-FIELDS-GROUP.csv`: one line for each start,
 //!   the best first: converged, same as the best, SSR, evaluations, parameters.
 //! - `trace` prints the singular values of the Jacobian at the best end.
@@ -42,7 +44,7 @@ use openvfm::fast::{
     SensitivityFields, SensitivityOptions, UpdateRule, YieldStresses, Yld2000Params,
     Yld2000Rolling, identify_tests, identify_tests_with_sensitivity,
 };
-use openvfm::io::datasets::DisplacementTest;
+use openvfm::io::datasets::{DisplacementTest, coords_and_force, deformation_from_folder};
 use openvfm::strain::bending::Bending;
 use openvfm::strain::local_fit::{FitOptions, LocalFit, fitted_fields};
 use openvfm::strain::modes::Modes;
@@ -119,7 +121,10 @@ impl Set {
         let folder = match name {
             "real" | "keep" => "data/dc04_dic".to_string(),
             "matchid" => "data/dc04_matchid".to_string(),
+            "paper" => "data/dc04_paper".to_string(),
             sim if sim.starts_with("sim") => format!("data/yld2000_dn/dic{}", &sim[3..]),
+            // Made by `like_paper.py`.
+            other if other.starts_with("dc04_like") => format!("data/{other}"),
             other => return Err(format!("unknown set {other}").into()),
         };
         Ok(Self {
@@ -129,7 +134,7 @@ impl Set {
             } else {
                 Bending::default()
             },
-            measured: !name.starts_with("sim"),
+            measured: !(name.starts_with("sim") || name.starts_with("dc04_like_sim")),
         })
     }
 
@@ -166,10 +171,21 @@ impl Test {
         } else {
             (name.parse()?, 1.0)
         };
-        let DisplacementTest { measured, force } =
-            DisplacementTest::from_folder(&set.folder.join(name))?;
+        let folder = set.folder.join(name);
+        // Deformation gradients of 2018, in their own axes and with their angles, all positive.
+        if folder.join("F").is_dir() {
+            let (coords, force) = coords_and_force(&folder)?;
+            return Ok(Self {
+                deformation: deformation_from_folder(&folder, &coords, &force)?,
+                coords,
+                force,
+                angle: if mirrored { pull - 90.0 } else { 90.0 - pull },
+            });
+        }
+        let DisplacementTest { measured, force } = DisplacementTest::from_folder(&folder)?;
+        let sigma = std::env::var("DC04_SIGMA").map_or(Ok(2.65), |text| text.parse())?;
         let options = FitOptions {
-            fit: LocalFit::linear(2.65),
+            fit: LocalFit::linear(sigma),
             modes: Modes::All,
             trim: None,
             bending: set.bending,
@@ -682,7 +698,7 @@ fn fit<M: Model>(
                 values.join(",")
             )?;
         }
-        let name = set_name.replace(':', "_");
+        let name = file_name(set_name);
         std::fs::write(
             folder.join(format!("{name}-{model}-{fields}-{group}.csv")),
             text,
@@ -807,6 +823,15 @@ fn weigh(set_name: &str, group: &str, sets: &[Yld]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The set in the name of a result file, with the sigma of the strain fit if it was chosen.
+fn file_name(set_name: &str) -> String {
+    let name = set_name.replace([':', '/'], "_");
+    match std::env::var("DC04_SIGMA") {
+        Ok(sigma) => format!("{name}-sigma{sigma}"),
+        Err(_) => name,
+    }
+}
+
 /// Singular values of the scaled Jacobian at a stored end, and what the weakest direction
 /// changes.
 fn trace<M: Model>(
@@ -817,7 +842,7 @@ fn trace<M: Model>(
     let set = Set::parse(set_name)?;
     let file = root().join(format!(
         "target/dc04_yld2000/{}-{model}-{fields}-{group}.csv",
-        set_name.replace(':', "_")
+        file_name(set_name)
     ));
     let text = std::fs::read_to_string(file)?;
     let line = text.lines().nth(1).ok_or("no fit")?;

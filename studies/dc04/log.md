@@ -533,8 +533,41 @@ uv run --project scripts/overview python studies/dc04/polar.py
 | paper, set 2 and bulge | 1.83, 1.49, 1.81 | 0.4 / 1.0 | |
 
 - Without the bulge test, the paper and this program agree: r at 45 is 1.86 and 1.94, the equibiaxial stress 6.2 and 6.7% too low.
-- With it, r at 45 falls to 1.63 and 1.68. The paper has 1.50 and 1.49, the dogbones 1.38. The rest is not explained.
+- With it, r at 45 falls to 1.63 and 1.68. The paper has 1.50 and 1.49, the dogbones 1.38. The next section explains the difference from the paper; the one from the dogbones stays open.
 - The flow curve at 0 degrees and the bulge point are inputs here, so agreement there is no result.
 - Started from the paper's parameters of set 1, set 1 and bulge, or the reference, the fits without bulge test end where the other starts end.
 
 **Bending of one layer of solids** (`data/dc04_forward/scripts/layers.py`, DN-45-3, dogbone set, coarse mesh, last load step): three layers less one 36, 39, 29 microstrain RMS in 11, 22, 12, the force within 0.001%. Without any bending: 165, 81, 72.
+
+## Strain calculation as in the paper (2026-12-27)
+
+Why does the paper have r at 45 of 1.50 and not 1.63? One change at a time, all with bulge test and law held (`bulgelaw half`), every fit 8 of 8 starts at the same end. Set 3 is DN-30-2, DN-45-4 and DN-60-1, for which the author's strain of 2018 still exists.
+
+```sh
+uv run --project scripts/dic python studies/dc04/like_paper.py DN-30-2 DN-45-3 DN-60-2    # and the others
+target/release/examples/dc04_yld2000 fit dc04_like/gauss bulgelaw half DN-30-2+DN-45-3+DN-60-2
+DC04_SIGMA=2 target/release/examples/dc04_yld2000 fit real bulgelaw half set1 set2
+DC04_SOURCE=data/yld2000_dn/dic1 DC04_LIKE=data/dc04_like_sim1 uv run --project scripts/dic python studies/dc04/like_paper.py 30 45 60
+target/release/examples/dc04_yld2000 fit dc04_like_sim1/gauss bulgelaw half 30+45+60
+```
+
+r at 0, 45, 90:
+
+| Input | Set 1 | Set 2 | Set 3 | Simulated (truth 1.91, 1.35, 2.05) |
+|---|---|---|---|---|
+| own DIC, plane fit, sigma 2.65 | 1.78, 1.63, 2.00 | 1.88, 1.68, 2.04 | 1.91, 1.59, 2.11 | 1.84, 1.32, 2.01 |
+| the same, sigma 2 | 1.81, 1.64, 2.01 | 1.89, 1.70, 2.04 | | 1.88, 1.33, 2.05 |
+| the same, bending kept | | 1.90, 1.68, 2.06 | | |
+| MatchID displacements, plane fit | | 2.01, 1.63, 2.18 | | |
+| load steps of the author's fit | | | 1.88, 1.61, 2.08 | |
+| **own DIC, strain as in the paper** | 1.63, 1.52, 1.79 | 1.78, 1.54, 1.91 | 1.79, 1.47, 1.99 | 1.72, 1.22, 1.91 |
+| the author's strain of 2018 | | | 2.09, 1.47, 2.16 | |
+| the paper | 1.99, 1.50, 1.96 | 1.83, 1.49, 1.81 | | |
+
+"Strain as in the paper": Gaussian of sigma 2 on 13 x 13 points, normalised at edges, then central differences, and extrapolation at the edge. No smoothing in time.
+
+- The strain calculation lowers r at 45 by 0.11 to 0.14 in the real tests, to within 0.05 of the paper. The DIC program, the subset, the load steps, the width of the filter and the bending change it by 0.05 or less.
+- It is the edge. More than 7 points inside, the two strains differ by about 0.2 to 0.3 thousandths RMS; in the outer row of DN-45-3 by 23 thousandths in the 11 component, of a mean of 26. A normalised Gaussian is a mean, which pulls the displacement at an edge inwards; a plane fit follows the slope.
+- In the simulated tests the same change moves r at 45 from 1.32 to 1.22, away from the true 1.35. So the paper's lower value is, at least in part, an error of the edges, and the plane fit stays.
+- r at 0 and 90 does not agree with the paper equally well (set 1: 1.63 and 1.79 against 1.99 and 1.96).
+- Still open: 1.63 to 1.68 against 1.38 of the dogbones.
