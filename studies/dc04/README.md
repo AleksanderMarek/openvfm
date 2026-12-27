@@ -116,7 +116,7 @@ We calculated the stress from the first load step, as before. But only the load 
 
 - **The tests are from an older campaign.** The calibration is poor in three of the seven sound tests. Some sheets bent out of the plane, and the depth of field was limited. We remove the calculated bending from the strain.
 - **The numbers depend on the processing.** The strain calculation at the edges alone moves the r-value at 45 degrees by 0.1.
-- **The evidence is small.** We have one steel, one shape of specimen and two or three good tests at each angle. The strain check used two tests, both at 45 degrees. The simulations used three patterns of noise.
+- **The evidence is small.** We have one steel, one shape of specimen and two or three good tests at each angle. The strain check used two tests, both at 45 degrees. The first simulation of the changing surface used one pattern of noise, the later ones three.
 - **The start of yielding matters.** About a third of the plastic work in the simulated tests is done where the tensile and bulge curves are too noisy to show the shape of the surface. Another assumption for this part changed the result, and most of those fits did not converge.
 - **The lean of the rolling direction matters at 60 degrees.** If the two tests at 60 degrees leaned the other way, a fit to the notched tests alone would give 1.4 at 90 degrees and not 2.5.
 - **The loading speed increased in steps** during the tests, which caused small jumps of the force. The author knows and accepts this limit.

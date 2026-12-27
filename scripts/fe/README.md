@@ -122,6 +122,10 @@ cargo run --release --example yld2000_fe -- check
 - **From plane stress to solids.** The criterion is defined for plane stress only. The UMAT puts s11 - s33, s22 - s33 and s12 in it, so pressure has no effect, and adds the shears through the thickness as Hill48 does: seq^2 = f^2 + (Y0/s13)^2 s13^2 + (Y0/s23)^2 s23^2, where the yield stresses s13 and s23 are Y0 / sqrt(3) unless given in Python (`Yld2000`). This is an assumption about what plane stress tests cannot show. With s33 = s13 = s23 = 0 it is Yld2000-2D itself.
 - The tests need `CCX_YLD2000` set to this CalculiX, else those which run it are skipped.
 
+## Yld2000-2D whose surface changes
+
+`umat_evolving.f` is the same material, but its eight alphas are functions of the equivalent plastic strain. A test can then be simulated in which the yield surface changes its shape during plastic deformation. `evolving.py` writes the parameters (`EvolvingYld2000`). `studies/dc04/hardening.sh` shows how to build and use it. With constant alphas it equals `umat_yld2000.f`.
+
 ## Choices which matter
 
 - **Eight-node elements with reduced integration (`CPS8R`)** in a **thin model** (`model_thickness`, a hundredth of the real one, forces scaled back). CalculiX has no true plane stress element: it makes a layer of solids whose thickness strain varies in the plane. With four-node elements or the real thickness, the force is up to 1% too high once the specimen yields. `docs/agents/records/calculix-second-specimen.md` has the numbers.
