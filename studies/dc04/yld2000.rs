@@ -14,7 +14,7 @@
 //!   `matchid` (MatchID displacements on the same grid, `data/dc04_matchid`, no W), `paper` (the
 //!   author's strain of 2018, `paper_inputs.py`), `dc04_like/VARIANT` (`like_paper.py`), or `sim1`
 //!   to `sim3` (simulated stereo DIC of a Yld2000-2D material, `data/yld2000_dn/dic1` to `3`),
-//!   also with `:keep`.
+//!   also with `:keep`; or `dc04_hardening/FOLDER` (`hardening.py`).
 //! - MODEL is `hill`, `yld` or `yldlaw` (Yld2000-2D whose law is held at the dogbone curve at
 //!   0 degrees). FIELDS is `total`, `half` (total SBVFs whose updates
 //!   go half of the way) or `frozen`.
@@ -123,6 +123,8 @@ impl Set {
             "matchid" => "data/dc04_matchid".to_string(),
             "paper" => "data/dc04_paper".to_string(),
             sim if sim.starts_with("sim") => format!("data/yld2000_dn/dic{}", &sim[3..]),
+            // Made by `hardening.py`: a surface which changes with plastic work.
+            other if other.starts_with("dc04_hardening") => format!("data/{other}"),
             // Made by `like_paper.py`.
             other if other.starts_with("dc04_like") => format!("data/{other}"),
             other => return Err(format!("unknown set {other}").into()),
@@ -134,7 +136,9 @@ impl Set {
             } else {
                 Bending::default()
             },
-            measured: !(name.starts_with("sim") || name.starts_with("dc04_like_sim")),
+            measured: !["sim", "dc04_like_sim", "dc04_hardening"]
+                .iter()
+                .any(|simulated| name.starts_with(simulated)),
         })
     }
 

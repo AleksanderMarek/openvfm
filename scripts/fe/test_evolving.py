@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from evolving import EvolvingYld2000, alphas_from, equivalent, integrate, properties, update
+from evolving import EvolvingYld2000, alphas_from, equivalent, properties, update
 from fe import Mesh, Yld2000, solve
 from umat import Umat, compiler
 
