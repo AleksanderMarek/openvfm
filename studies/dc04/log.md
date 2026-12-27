@@ -937,3 +937,35 @@ r at 45 (starts of 8 which converged). Below 4 the fit is not determined.
 | Cut: real `bulgelaw` less than 0.1 | 0.01 |
 | Early out: `fixed` right, more scatter with noise | yes; r at 45 within 0.05, fewer starts converge |
 | Early out: `full` falls, real falls | yes with exact F, not determined with noise; real yes |
+
+## Cost against r at 45 degrees and the biaxial stress ratio (2026-12-27)
+
+Question, method and expectations: last part of `protocol.md`. `dc04_yld2000 curve` makes the curves, `curve.py table` and `plot` read them. All ten SBVFs with their scales are frozen for a whole curve, at the free fit or at a fit with the property held at another value. Ratios are SSR over the lowest one of the same curve.
+
+| r at 45, fields of the free / of the held fit | Lowest at | SSR ratio at 1.38 | at 1.6 | at 2.5 |
+|---|---|---|---|---|
+| real set 1 | 1.94 / 2.32 | 1.48 / 1.40 | 1.12 / 1.14 | 1.10 / 1.00 |
+| real set 2 | 1.94 / 1.99 | 1.45 / 1.54 | 1.11 / 1.14 | 1.10 / 1.06 |
+| `full`, noise, 3 seeds | 2.90 to 2.97 / 2.36 to 2.78 | 1.69 to 1.75 / 2.1 to 3.5 | | |
+| `fixed`, noise, 3 seeds | 1.35 / 1.35 to 1.36 | 1.01 / 1.00 | 1.3 / 1.2 to 1.3 | 2.8 to 3.3 / 2.6 to 3.0 |
+
+| sb/s0, fields of the free / of the held fit | Lowest at | SSR ratio at 1.13 |
+|---|---|---|
+| real set 1 | 1.080 / 1.081 | 1.06 / 1.05 |
+| real set 2 | 1.097 / 1.091 | 1.02 / 1.03 |
+| `full`, noise, 3 seeds | 0.96 / 0.97 | 1.53 to 1.56 / 2.0 |
+| `fixed`, noise, 3 seeds | 1.12 / 1.11 to 1.12 | 1.00 / 1.01 |
+
+- **The real tests set a lower limit for r at 45, not a value.** 1.38 costs 40 to 54% more, but from 1.7 to 2.5 the cost changes by at most 10%. So 1.94 is not precise, and the contradiction with the dogbones is real for a fixed surface.
+- **A fixed surface gives another shape**: lowest at 1.35 with both fields, and it rises on both sides. `full` has the shape of the real tests: steep below, flat above.
+- **The fields do not pull the answer to their own material.** Frozen at 1.38, they put the lowest cost of the real tests higher (2.32, 1.99); frozen at 1.94, that of `fixed` stays at 1.35.
+- **The real tests hardly object to the bulge value of sb/s0** (2 to 6%). `full` does (53 to 100%). In this the two differ, so `full` is not a copy of DC04.
+- Not clean: the held fit of `full` for r at 45 did not converge, so its second fields are of a material between r = 1.40 and 1.47. With `fixed`, sb/s0 up to 1.04 could not be reached. In `full` one alpha is at its limit on most of the curve. A part of the points (up to a third) stopped before the tolerance of the optimiser; both ways to a value were compared and the lower kept.
+- No forward run was made for the points of the curve.
+
+| Expected | Found |
+|---|---|
+| `fixed` lowest at 1.35, both fields | yes, within 0.01 |
+| `full` near 3, lower with the other fields | yes |
+| Real r at 45 well determined, 1.8 to 1.95 with both fields | **no**: only from below; 2.32 and 1.99 with the other fields |
+| sb/s0 flatter than r at 45 | yes in the real tests |
