@@ -1,0 +1,10 @@
+[["Distortional hardening does not explain everything.",
+  "In the simulation, the fit to notched tests only gives r = 2.8 at 45 degrees, in the real tests 1.9.\nWith bulge test and 0° curve it is 1.46, in the real tests 1.63. No fit predicts the real strain within its noise."],
+ ["We do not know which of the two constraints helps most.",
+  "In the strain check, the bulge test and the 0° curve were always held together."],
+ ["The start of yielding matters.",
+  "A third of the plastic work is done below 5 MPa, where the curves are too noisy to show how the surface changes.\nA simulation which changes from 2 MPa gives another result, and most of its fits did not converge."],
+ ["The data are few.",
+  "One steel, one shape of specimen. The strain check used two tests, both at 45 degrees."],
+ ["Next.",
+  "A model with distortional hardening, and tests which reach biaxial tension at large strain. Neither is started."]]

@@ -111,7 +111,9 @@ We then used the real tests of the 2020 paper. For one test at 45 degrees, our p
 
 The wrong material model is therefore the best explanation, but it is not proven. In the simulated tests, the wrong model causes the same pattern of disagreement, but only about 40 to 80% of its size. The rest is not explained. The details are in the studies of [DC04](../studies/dc04/README.md) and of the [simulated tests](../studies/anisotropy_fe/README.md).
 
-The Yld2000-2D model has more parameters. With exact data, one test at 45 degrees and SBVFs are enough to find them. With realistic noise, one angle is not enough, but three angles together are. The fit of the real test at 45 degrees does not converge, so we have no Yld2000-2D parameters for the real steel yet. ([record](agents/records/yld2000.md))
+The Yld2000-2D model has more parameters. With exact data, one test at 45 degrees and SBVFs are enough to find them. With realistic noise, one angle is not enough, but three angles together are. The fit of one real test at 45 degrees does not converge. ([record](agents/records/yld2000.md))
+
+Later we fitted real tests at three angles together. Notched tests alone do not determine Yld2000-2D for this steel: the r-value at 45 degrees is too high, and the stress in biaxial tension is too low. Both improve when a biaxial point from a bulge test and the flow curve at 0 degrees are held. One part of the explanation is that the yield surface of DC04 changes its shape with plastic work, while the model has a fixed shape. The [DC04 study](../studies/dc04/README.md) has the results.
 
 ## 8. How many load steps are enough
 

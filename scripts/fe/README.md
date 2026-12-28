@@ -21,7 +21,8 @@ cargo run --release -- fe_hole_notches --method linear --smoothing 2.6
 - `regions.py`: where a specimen deforms, how far its region moves, and what the camera sees at the start and the end.
 - `fe.py`, `mesh.py`: the parts, to use from Python. `solve` also takes a `UserMaterial`.
 - `hill_dn.sh`, `section_force.py`, `integration_points.py`, `umat.py`: see [Hill48](#hill48) and [Yld2000-2D](#yld2000-2d).
-- `test_fe.py`, `test_outline.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
+- `shells.py`: from Python only. A sheet of real thickness which bends, held by a measured motion on two cuts: ux, uy, uz and the slopes of uz at every node and load step. The other edges are free and the force is a result. It uses one layer of solids, because the shells of CalculiX stood still with a measured motion. `studies/dc04/forward.py` is an example.
+- `test_fe.py`, `test_outline.py`, `test_shells.py`: `uv run --project scripts/fe --with pytest pytest scripts/fe`.
 
 ## Other outlines
 
@@ -120,6 +121,10 @@ cargo run --release --example yld2000_fe -- check
 - One test: `specimen.py --hardening ludwik --yld2000 A1,...,A8[,EXPONENT] --angle DEGREES`, exponent 6 by default, angle as for Hill48.
 - **From plane stress to solids.** The criterion is defined for plane stress only. The UMAT puts s11 - s33, s22 - s33 and s12 in it, so pressure has no effect, and adds the shears through the thickness as Hill48 does: seq^2 = f^2 + (Y0/s13)^2 s13^2 + (Y0/s23)^2 s23^2, where the yield stresses s13 and s23 are Y0 / sqrt(3) unless given in Python (`Yld2000`). This is an assumption about what plane stress tests cannot show. With s33 = s13 = s23 = 0 it is Yld2000-2D itself.
 - The tests need `CCX_YLD2000` set to this CalculiX, else those which run it are skipped.
+
+## Yld2000-2D whose surface changes
+
+`umat_evolving.f` is the same material, but its eight alphas are functions of the equivalent plastic strain. A test can then be simulated in which the yield surface changes its shape during plastic deformation. `evolving.py` writes the parameters (`EvolvingYld2000`). `studies/dc04/hardening.sh` shows how to build and use it. With constant alphas it equals `umat_yld2000.f`.
 
 ## Choices which matter
 

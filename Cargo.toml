@@ -37,6 +37,10 @@ path = "studies/dc04/dc04.rs"
 test = true
 
 [[example]]
+name = "dc04_yld2000"
+path = "studies/dc04/yld2000.rs"
+
+[[example]]
 name = "hill_fe"
 path = "studies/anisotropy_fe/hill_fe.rs"
 

@@ -606,6 +606,7 @@ impl<M: Parameters> SensitivityFields<M> {
             3 => self.moments_of::<4>(problem, params),
             5 => self.moments_of::<6>(problem, params),
             6 => self.moments_of::<7>(problem, params),
+            8 => self.moments_of::<9>(problem, params),
             9 => self.moments_of::<10>(problem, params),
             10 => self.moments_of::<11>(problem, params),
             11 => self.moments_of::<12>(problem, params),
