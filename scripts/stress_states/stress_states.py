@@ -222,6 +222,26 @@ def work_shares(states: States, surface: Surface) -> dict[str, float]:
     return {name: float(work[kind == k].sum() / total) for k, name in enumerate(KINDS)}
 
 
+def point_shares(
+    states: States,
+    surface: Surface,
+    least: float = 0.002,
+    step: int = -1,
+) -> dict[str, float]:
+    """Share of the points with more than `least` plastic strain at one step which are
+    nearest to each kind of stress at that step. Every point counts once."""
+    kind = kinds(states.stress[step][states.plastic_strain[step] > least])
+    return {name: float((kind == k).mean()) for k, name in enumerate(KINDS)}
+
+
+def fewest(shares: np.ndarray, part: float) -> int:
+    """Smallest number of the `shares` which add up to `part`."""
+    total = np.cumsum(np.sort(np.ravel(shares))[::-1])
+    if not total.size or total[-1] < part - 1e-9:
+        raise ValueError(f"the shares do not add up to {part}")
+    return int(np.searchsorted(total, part - 1e-9)) + 1
+
+
 LIMIT = 1.3  # of both axes
 
 
@@ -270,12 +290,51 @@ def draw_states(
         rasterized=True,
         zorder=2,
     )
+    _frame(ax)
+    return drawn
+
+
+def draw_frequency(
+    ax: plt.Axes,
+    states: States,
+    surface: Surface,
+    norm: Normalize,
+    cmap,
+    least: float = 0.002,
+    width: float = 0.1,
+    step: int = -1,
+):
+    """The points of `draw_states` in regular hexagons of one `width`, coloured by the
+    share of the points in each. The array of the result holds these shares, in %. Points
+    outside the axes are in no hexagon but count in the total. Empty ones are not drawn."""
+    draw_surface(ax, surface)
+    shown = states.plastic_strain[step] > least
+    points = states.normalised(surface, step)[shown][:, :2]
+    inside = points[(np.abs(points) <= LIMIT).all(1)]
+    # Rows of hexagons are sqrt(3) widths apart in each of the two lattices of hexbin.
+    span = 2 * LIMIT
+    drawn = ax.hexbin(
+        *inside.T,
+        gridsize=(round(span / width), round(span / (np.sqrt(3) * width))),
+        extent=(-LIMIT, LIMIT, -LIMIT, LIMIT),
+        mincnt=1,
+        cmap=cmap,
+        norm=norm,
+        edgecolors="face",
+        linewidths=0.2,
+        zorder=2,
+    )
+    drawn.set_array(100 * np.asarray(drawn.get_array()) / len(points))
+    _frame(ax)
+    return drawn
+
+
+def _frame(ax: plt.Axes) -> None:
     for draw in (ax.axhline, ax.axvline):
         draw(0, color="#c9c9c9", linewidth=0.7, zorder=0)
     ticks = [-1, -0.5, 0, 0.5, 1]
     ax.set(xlim=(-LIMIT, LIMIT), ylim=(-LIMIT, LIMIT), xticks=ticks, yticks=ticks)
     ax.set_aspect("equal")
-    return drawn
 
 
 def read_states(

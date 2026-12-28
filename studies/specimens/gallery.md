@@ -24,6 +24,9 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 - They follow Fig. 26a of the 2020 paper: s22 against s11 in material axes, 1 the rolling direction. The black outline is the yield surface without shear stress; each grey one inside has 5% more shear stress, as a share of the yield stress in pure shear.
 - **Stress is divided by the flow stress at the plastic strain of the point**, so all points lie on one surface whatever their hardening. The paper shows points at 3% plastic strain instead.
 - Points above 0.002 plastic strain at the last step, coloured by it; those with the most lie on top. Colour by shear stress was tried too, but it repeats what the outlines say.
+- **The third panel counts the points of the left one**, from FE, because points in a scatter plot hide each other. It cuts the plane into regular hexagons, 0.1 of the flow stress wide. The colour of a hexagon is its share of all points of the left panel. White means no point. The colour scale is the same for all six specimens, and a hexagon above 6% has the darkest colour.
+- **It counts points, not plastic work.** The points form a regular grid, so their share is the share of the area of the region which is above 0.002 plastic strain. A point with little plastic strain counts as much as one with much.
+- **One hexagon is not one kind of stress.** Uniaxial tension at different angles to the rolling direction falls in different hexagons: along it near (1, 0), across it near (0, 1), and at 45 degrees near (0.5, 0.5), with shear stress. Equibiaxial tension and plane strain can lie near (0.5, 0.5) or above too. So the question "how many points are in uniaxial tension" is answered by the table of kinds under each specimen, and not by one hexagon.
 - **A projection hides the shear stress of a point.** A point in the middle is not inside the surface: it has much shear stress. For exact data the outline on which a point lies tells it.
 - **From FE**: Cauchy stress of the FE model, turned into material axes. Points just outside the surface come from interpolation between integration points where bending changes the sign of the stress within an element, not from the material. At most 0.8% of the points of a shape are more than 2% outside; 5 of all six lie beyond the axes.
 - **After DIC**: stress which the solver computes from DIC strain **with the true parameters**, so the difference to FE comes from strain alone. The solver keeps stress on or inside the surface, so **wrong strain moves a point along the surface, never off it**. Points inside have unloaded.
@@ -39,13 +42,15 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 
 ![Deep-notched, stress states](figures/gallery/deep-notched-tall-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
-| equibiaxial tension | 0 | 0 |
-| plane strain | 36.3 | 36.3 |
-| uniaxial tension | 63.7 | 63.7 |
-| shear | 0 | 0 |
-| compression | 0 | 0 |
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
+| equibiaxial tension | 0 | 0 | 0 | 0 |
+| plane strain | 36.3 | 36.3 | 21.0 | 20.7 |
+| uniaxial tension | 63.7 | 63.7 | 79.0 | 79.3 |
+| shear | 0 | 0 | 0 | 0 |
+| compression | 0 | 0 | 0 | 0 |
+
+From FE, 18 hexagons hold half of the points, and 43 hexagons hold 90% of them.
 
 **Few stress states, but DIC keeps them.** Only uniaxial tension and plane strain; no shear, no biaxial tension. The cloud after DIC has the place and shape of that from FE, with a ragged rim of points with little strain. The gradients are wide compared with the window of the strain fit, so even the largest strain is only 5% low.
 
@@ -59,15 +64,17 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 
 ![Hourglass, stress states](figures/gallery/hourglass-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
-| equibiaxial tension | 0.2 | 0.2 |
-| plane strain | 9.0 | 8.7 |
-| uniaxial tension | 90.5 | 90.8 |
-| shear | 0.3 | 0.3 |
-| compression | 0 | 0 |
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
+| equibiaxial tension | 0.2 | 0.2 | 1.4 | 1.3 |
+| plane strain | 9.0 | 8.7 | 12.9 | 11.6 |
+| uniaxial tension | 90.5 | 90.8 | 82.0 | 84.2 |
+| shear | 0.3 | 0.3 | 3.7 | 2.9 |
+| compression | 0 | 0 | 0 | 0 |
 
-**The two dark patches are the arms**, which run at 35 degrees to the pull and so are pulled near the rolling and the transverse direction. The bridge between the holes does reach equibiaxial tension, for which the shape was chosen, but at about 0.7% plastic strain and with 0.2% of the plastic work. DIC keeps the picture; the strain at the neck (R3) is 18% low, and the shear side at small strain is smeared.
+From FE, 14 hexagons hold half of the points, and 109 hexagons hold 90% of them.
+
+**The two dark patches are the arms**, which run at 35 degrees to the pull and so are pulled near the rolling and the transverse direction. The bridge between the holes does reach equibiaxial tension, for which the shape was chosen, but at about 0.7% plastic strain and with 0.2% of the plastic work and 1.4% of the points. DIC keeps the picture; the strain at the neck (R3) is 18% low, and the shear side at small strain is smeared.
 
 ## Spline notch
 
@@ -79,15 +86,17 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 
 ![Spline notch, stress states](figures/gallery/spline-notch-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
-| equibiaxial tension | 0 | 0 |
-| plane strain | 17.3 | 16.4 |
-| uniaxial tension | 82.4 | 83.3 |
-| shear | 0.3 | 0.3 |
-| compression | 0 | 0 |
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
+| equibiaxial tension | 0 | 0 | 0 | 0 |
+| plane strain | 17.3 | 16.4 | 17.7 | 16.9 |
+| uniaxial tension | 82.4 | 83.3 | 81.9 | 81.4 |
+| shear | 0.3 | 0.3 | 0.3 | 1.8 |
+| compression | 0 | 0 | 0.1 | 0 |
 
-**The centre strains most of the material, the lobes have the peaks.** The peaks at R1.6 are 25% low after DIC (0.200 against 0.268), the centre is right. So the darkest points of FE are missing on the right, and those near them moved. Much of the region deforms little: the yellow points are from there. Two points in the thin tips between notch and edge are lost.
+From FE, 29 hexagons hold half of the points, and 93 hexagons hold 90% of them.
+
+**The centre strains most of the material, the lobes have the peaks.** The peaks at R1.6 are 25% low after DIC (0.200 against 0.268), the centre is right. So the darkest points of FE are missing on the right, and those near them moved. Much of the region deforms little: the yellow points are from there. The small clumps in compression, far from the rest of the FE plot, hold about 0.1% of the points. Two points in the thin tips between notch and edge are lost.
 
 ## D specimen
 
@@ -99,15 +108,17 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 
 ![D specimen, stress states](figures/gallery/d-specimen-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
-| equibiaxial tension | 0 | 0 |
-| plane strain | 7.2 | 7.3 |
-| uniaxial tension | 89.9 | 89.1 |
-| shear | 2.3 | 2.9 |
-| compression | 0.7 | 0.7 |
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
+| equibiaxial tension | 0 | 0 | 0 | 0 |
+| plane strain | 7.2 | 7.3 | 11.0 | 10.7 |
+| uniaxial tension | 89.9 | 89.1 | 79.8 | 79.6 |
+| shear | 2.3 | 2.9 | 5.7 | 6.1 |
+| compression | 0.7 | 0.7 | 3.5 | 3.6 |
 
-**Shear and compression are reached, but at little strain**: together they do 3% of the plastic work. The streak at the lower left of the FE plot is the outer rim on the right, compressed along the pull by bending, at about 0.5% plastic strain. DIC scatters it into a cloud. The thin arm is in plain uniaxial tension, with about 10% strain, and has 12 points across. The peaks at the R6.35 notches are 20% low.
+From FE, 23 hexagons hold half of the points, and 89 hexagons hold 90% of them.
+
+**Shear and compression are reached, but at little strain**: together they hold 9% of the points but do only 3% of the plastic work. The streak at the lower left of the FE plot is the outer rim on the right, compressed along the pull by bending, at about 0.5% plastic strain. DIC scatters it into a cloud. The thin arm is in plain uniaxial tension, with about 10% strain, and has 12 points across. The peaks at the R6.35 notches are 20% low.
 
 ## Perforated cross
 
@@ -119,15 +130,17 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 
 ![Perforated cross, stress states](figures/gallery/perforated-cross-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
-| equibiaxial tension | 1.9 | 2.0 |
-| plane strain | 7.6 | 10.2 |
-| uniaxial tension | 73.1 | 72.2 |
-| shear | 13.0 | 11.7 |
-| compression | 4.3 | 4.0 |
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
+| equibiaxial tension | 1.9 | 2.0 | 4.8 | 4.6 |
+| plane strain | 7.6 | 10.2 | 7.3 | 7.8 |
+| uniaxial tension | 73.1 | 72.2 | 74.6 | 72.8 |
+| shear | 13.0 | 11.7 | 6.8 | 8.0 |
+| compression | 4.3 | 4.0 | 6.4 | 6.8 |
 
-**The widest spread, and most of what is wrong after DIC.** All kinds of stress do some work, shear 13% and equibiaxial tension 2%, the latter at about 1.2% plastic strain in the middle. But the strain sits at radii of 0.5 to 1.5 mm, 3 to 10 points: the largest, at the outer ends of the slots, falls from 0.236 to 0.144, the dark points between the two lobes vanish, and points move into lines which FE does not have. The same happens with exact displacements, so it is the strain fit and not DIC.
+From FE, 28 hexagons hold half of the points, and 160 hexagons hold 90% of them.
+
+**The widest spread, and most of what is wrong after DIC.** All kinds of stress do some work, shear 13% and equibiaxial tension 2%, the latter at about 1.2% plastic strain in the middle. Even so, 75% of the points from FE are nearest to uniaxial tension. The trouble is that the strain sits at radii of 0.5 to 1.5 mm, 3 to 10 points: the largest, at the outer ends of the slots, falls from 0.236 to 0.144, the dark points between the two lobes vanish, and points move into lines which FE does not have. The same happens with exact displacements, so it is the strain fit and not DIC.
 
 ## Compliant
 
@@ -139,15 +152,17 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 
 ![Compliant, stress states](figures/gallery/compliant-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
-| equibiaxial tension | 0 | 0 |
-| plane strain | 5.8 | 7.4 |
-| uniaxial tension | 71.6 | 65.6 |
-| shear | 10.5 | 7.1 |
-| compression | 12.2 | 19.9 |
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
+| equibiaxial tension | 0 | 0 | 0 | 0.1 |
+| plane strain | 5.8 | 7.4 | 3.4 | 2.3 |
+| uniaxial tension | 71.6 | 65.6 | 71.6 | 69.1 |
+| shear | 10.5 | 7.1 | 16.3 | 13.5 |
+| compression | 12.2 | 19.9 | 8.7 | 15.0 |
 
-**After DIC, part of the picture is false.** FE has tension, shear and compression, and no biaxial tension. After DIC the compression at the lower left has grown from 12 to 20% of the plastic work. Its dark points, the largest value of 0.228 included, are the thin green strips along the outer side of the slanted slots, which FE does not have; the true peak at the end of the central hole falls from 0.252 to 0.127. **The strain fit makes them**: its window reaches 8 points to each side, the slots are 7 to 11 points wide, and so it mixes the displacements of both sides. With exact displacements the strips have up to 0.21 plastic strain, where FE has 0.007; without the points beyond the slot the fit gives 0.008. DIC itself is as good here as elsewhere.
+From FE, 43 hexagons hold half of the points, and 181 hexagons hold 90% of them.
+
+**After DIC, part of the picture is false.** FE has tension, shear and compression, and no biaxial tension. Shear and compression are not just a few points here: 16% of the points are nearest to shear and 9% to compression. After DIC the compression at the lower left has grown from 12 to 20% of the plastic work. Its dark points, the largest value of 0.228 included, are the thin green strips along the outer side of the slanted slots, which FE does not have; the true peak at the end of the central hole falls from 0.252 to 0.127. **The strain fit makes them**: its window reaches 8 points to each side, the slots are 7 to 11 points wide, and so it mixes the displacements of both sides. With exact displacements the strips have up to 0.21 plastic strain, where FE has 0.007; without the points beyond the slot the fit gives 0.008. DIC itself is as good here as elsewhere.
 
 ## Can the DIC be trusted?
 
@@ -157,7 +172,7 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 | Hourglass | 0.010 | 0.014 | 0.19 | 0.7 | 0 of 27112 |
 | Spline notch | 0.010 | 0.014 | 0.17 | 0.3 | 2 of 37242 |
 | D specimen | 0.010 | 0.015 | 0.21 | 0.8 | 0 of 25701 |
-| Perforated cross | 0.010 | 0.017 | 0.36 | 0.6 | 0 of 32684 |
+| Perforated cross | 0.010 | 0.017 | 0.36 | 0.5 | 0 of 32684 |
 | Compliant | 0.010 | 0.015 | 0.20 | 1.3 | 0 of 27884 |
 
 *RMS error of U and V over all 50 steps against the exact displacements of the same FE model, less the mean of each image, which is mostly vibration. Edge points have a neighbour outside the specimen. Partial subset: points with less than 0.6 of their subset on the specimen; DIC leaves them out, and their displacement comes from the points around them. Lost: farther than 1.25 steps from any point which DIC found, at the ends of narrow slots or in thin tips.*
