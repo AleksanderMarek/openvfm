@@ -30,7 +30,7 @@ FIGURES = HERE / "figures/gallery"
 sys.path += [str(ROOT / "scripts" / part) for part in ("stress_states", "fe")]
 import matplotlib.pyplot as plt  # noqa: E402
 import stress_states as tool  # noqa: E402
-from matplotlib.colors import ListedColormap, Normalize  # noqa: E402
+from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize  # noqa: E402
 from outline import Outline  # noqa: E402
 from PIL import Image  # noqa: E402
 from shapes import CAMERA, OUTLINES, STEP, VIEWS, deep_notched, picture  # noqa: E402
@@ -74,31 +74,31 @@ SPECIMENS = {
         "Hourglass",
         "40 x 70 mm",
         "1.0",
-        "**The two dark patches are the arms**, which run at 35 degrees to the pull and so are pulled near the rolling and the transverse direction. The bridge between the holes does reach equibiaxial tension, for which the shape was chosen, but at about 0.7% plastic strain and with 0.2% of the plastic work. DIC keeps the picture; the strain at the neck (R3) is 18% low, and the shear side at small strain is smeared.",
+        "**The two dark patches are the arms**, which run at 35 degrees to the pull and so are pulled near the rolling and the transverse direction. The bridge between the holes does reach equibiaxial tension, for which the shape was chosen, but at about 0.7% plastic strain with 0.2% of the plastic work and about 1.4% of the points. DIC keeps the picture; the strain at the neck (R3) is 18% low, and the shear side at small strain is smeared.",
     ),
     "spline-notch": Specimen(
         "Spline notch",
         "30 x 138 mm",
         "1.4",
-        "**The centre strains most of the material, the lobes have the peaks.** The peaks at R1.6 are 25% low after DIC (0.200 against 0.268), the centre is right. So the darkest points of FE are missing on the right, and those near them moved. Much of the region deforms little: the yellow points are from there. Two points in the thin tips between notch and edge are lost.",
+        "**The centre strains most of the material, the lobes have the peaks.** The peaks at R1.6 are 25% low after DIC (0.200 against 0.268), the centre is right. So the darkest points of FE are missing on the right, and those near them moved. Much of the region deforms little: the yellow points are from there. The small clumps in compression, far from the rest of the FE plot, hold about 0.1% of the points. Two points in the thin tips between notch and edge are lost.",
     ),
     "d-specimen": Specimen(
         "D specimen",
         "82.6 x 110.1 mm",
         "2.54",
-        "**Shear and compression are reached, but at little strain**: together they do 3% of the plastic work. The streak at the lower left of the FE plot is the outer rim on the right, compressed along the pull by bending, at about 0.5% plastic strain. DIC scatters it into a cloud. The thin arm is in plain uniaxial tension, with about 10% strain, and has 12 points across. The peaks at the R6.35 notches are 20% low.",
+        "**Shear and compression are reached, but at little strain**: together they hold about 10% of the points after DIC but do only 4% of the plastic work. The streak at the lower left of the FE plot is the outer rim on the right, compressed along the pull by bending, at about 0.5% plastic strain. DIC scatters it into a cloud. The thin arm is in plain uniaxial tension, with about 10% strain, and has 12 points across. The peaks at the R6.35 notches are 20% low.",
     ),
     "perforated-cross": Specimen(
         "Perforated cross",
         "30 x 70 mm",
         "0.5",
-        "**The widest spread, and most of what is wrong after DIC.** All kinds of stress do some work, shear 13% and equibiaxial tension 2%, the latter at about 1.2% plastic strain in the middle. But the strain sits at radii of 0.5 to 1.5 mm, 3 to 10 points: the largest, at the outer ends of the slots, falls from 0.236 to 0.144, the dark points between the two lobes vanish, and points move into lines which FE does not have. The same happens with exact displacements, so it is the strain fit and not DIC.",
+        "**The widest spread, and most of what is wrong after DIC.** All kinds of stress do some work, shear 13% and equibiaxial tension 2%, the latter at about 1.2% plastic strain in the middle. Even so, 73% of the points after DIC are nearest to uniaxial tension, and 75% of those from FE. The trouble is that the strain sits at radii of 0.5 to 1.5 mm, 3 to 10 points: the largest, at the outer ends of the slots, falls from 0.236 to 0.144, the dark points between the two lobes vanish, and points move into lines which FE does not have. The same happens with exact displacements, so it is the strain fit and not DIC.",
     ),
     "compliant": Specimen(
         "Compliant",
         "65.7 x 140 mm",
         "0.9",
-        "**After DIC, part of the picture is false.** FE has tension, shear and compression, and no biaxial tension. After DIC the compression at the lower left has grown from 12 to 20% of the plastic work. Its dark points, the largest value of 0.228 included, are the thin green strips along the outer side of the slanted slots, which FE does not have; the true peak at the end of the central hole falls from 0.252 to 0.127. **The strain fit makes them**: its window reaches 8 points to each side, the slots are 7 to 11 points wide, and so it mixes the displacements of both sides. With exact displacements the strips have up to 0.21 plastic strain, where FE has 0.007; without the points beyond the slot the fit gives 0.008. DIC itself is as good here as elsewhere.",
+        "**After DIC, part of the picture is false.** FE has tension, shear and compression, and no biaxial tension. Shear and compression are not just a few points here: in FE, 16% of the points are nearest to shear and 9% to compression. After DIC the compression at the lower left has grown from 12 to 20% of the plastic work, and from 9 to 15% of the points, so the third panel shows too much of it. Its dark points, the largest value of 0.228 included, are the thin green strips along the outer side of the slanted slots, which FE does not have; the true peak at the end of the central hole falls from 0.252 to 0.127. **The strain fit makes them**: its window reaches 8 points to each side, the slots are 7 to 11 points wide, and so it mixes the displacements of both sides. With exact displacements the strips have up to 0.21 plastic strain, where FE has 0.007; without the points beyond the slot the fit gives 0.008. DIC itself is as good here as elsewhere.",
         (
             ((-12.6, 14.5), (-44, 38), "false strain,\nsee text"),
             ((12.6, -14.5), (24, -38), "false strain"),
@@ -286,28 +286,54 @@ COLOURS.set_under("#e3e3e3")
 NORM = Normalize(0, TOP)
 MAP_NORM = Normalize(LEAST, TOP)
 LABEL = "equivalent plastic strain at the last step"
+# The share of points in a hexagon: another quantity, so another hue. The lightest is still
+# seen on white, so that a hexagon with one point is not lost.
+# Classes with round limits, in %, narrow where most hexagons are. One set for all specimens.
+SHARE_LIMITS = (0, 0.1, 0.5, 1, 2, 4)
+ORANGES = plt.get_cmap("Oranges")
+SHARES = ListedColormap(ORANGES(np.linspace(0.1, 1, len(SHARE_LIMITS))))
+SHARE_NORM = BoundaryNorm(SHARE_LIMITS, SHARES.N, extend="max")
 
 
-def palette() -> Image.Image:
-    """190 colours of the scale, that below it, and greys."""
-    colours = [COLOURS(v)[:3] for v in np.linspace(0, 1, 190)]
-    colours += [COLOURS(-1.0)[:3]] + [(v, v, v) for v in np.linspace(0, 1, 65)]
+def palette(shares: bool = False, blank: bool = False) -> Image.Image:
+    """190 colours of the strain scale, that below it, and greys. With `shares`, part of
+    both goes to 64 colours of the scale of the hexagons, or to black if `blank`."""
+    strain, grey = (128, 63) if shares else (190, 65)
+    colours = [COLOURS(v)[:3] for v in np.linspace(0, 1, strain)]
+    colours += [COLOURS(-1.0)[:3]]
+    if shares:
+        # Those of the classes, and more for where the outlines cross them.
+        ramp = [*SHARES.colors, *ORANGES(np.linspace(0.1, 1, 64 - SHARES.N))]
+        colours += [(0, 0, 0) if blank else c[:3] for c in ramp]
+    colours += [(v, v, v) for v in np.linspace(0, 1, grey)]
     image = Image.new("P", (1, 1))
     image.putpalette([round(255 * c) for colour in colours for c in colour])
     return image
 
 
-def save(figure, name: str, points: bool = False, dpi: int = 140) -> None:
+def save(
+    figure, name: str, points: bool = False, dpi: int = 140, shares: bool = False
+) -> None:
     """Figures with many `points` get 256 colours, or they become large."""
     FIGURES.mkdir(parents=True, exist_ok=True)
     path = FIGURES / f"{name}.png"
     figure.savefig(path, dpi=dpi if points else DPI, facecolor="white")
+    # The hexagons are in the last third. Left of it their colours are not used, or the
+    # blurred edges of the points would take them.
+    third = figure.axes[2].get_position().x0 if shares else 0
     plt.close(figure)
     if points:
         image = Image.open(path).convert("RGB")
-        few = image.quantize(palette=palette(), dither=Image.Dither.NONE)
+        few = image.quantize(palette=palette(shares), dither=Image.Dither.NONE)
+        index = np.array(few)
+        if shares:
+            left = image.quantize(
+                palette=palette(shares, blank=True), dither=Image.Dither.NONE
+            )
+            edge = round(third * image.width) - 60  # room for the labels of the axis
+            index[:, :edge] = np.asarray(left)[:, :edge]
         # PIL takes a light grey for white.
-        index = np.where((np.asarray(image) == 255).all(-1), 255, np.asarray(few))
+        index[(np.asarray(image) == 255).all(-1)] = 255
         few.putdata(index.ravel().tolist())
         few.save(path, optimize=True)
 
@@ -378,17 +404,39 @@ def label_states(ax) -> None:
     ax.set(xlabel=r"$\sigma_{11}$ / flow stress", ylabel=r"$\sigma_{22}$ / flow stress")
 
 
-def draw_pair(name: str, result: Result) -> None:
-    figure, axes = plt.subplots(1, 2, figsize=(WIDTH, 4.3))
-    for ax, states, title in zip(
-        axes, (result.fe, result.dic), ("From FE, exact stress", "After DIC")
-    ):
-        drawn = tool.draw_states(ax, states, SURFACE, NORM, COLOURS, LEAST, size=2.5)
-        label_states(ax)
-        count = int((states.plastic_strain[-1] > LEAST).sum())
-        ax.set_title(f"{title}: {count} points")
-    figure.colorbar(drawn, ax=axes, extend="max", shrink=0.85, label=LABEL)
-    save(figure, f"{name}-states", points=True)
+def draw_pair(name: str, result: Result, binned: str = "dic") -> None:
+    """Points from FE and after DIC, then those of `binned`, "fe" or "dic", in hexagons."""
+    with plt.rc_context({"font.size": 10.5, "axes.titlesize": 10.5}):
+        figure, axes = plt.subplots(1, 3, figsize=(11.0, 4.5))
+        for ax, states, title in zip(
+            axes, (result.fe, result.dic), ("From FE, exact stress", "After DIC")
+        ):
+            drawn = tool.draw_states(
+                ax, states, SURFACE, NORM, COLOURS, LEAST, size=2.0
+            )
+            count = int((states.plastic_strain[-1] > LEAST).sum())
+            ax.set_title(f"{title}: {count} points")
+        states = getattr(result, binned)
+        hexagons = tool.draw_frequency(
+            axes[2], states, SURFACE, SHARE_NORM, SHARES, LEAST
+        )
+        source = {"fe": "From FE", "dic": "After DIC"}[binned]
+        axes[2].set_title(f"{source}: share of points")
+        for ax in axes:
+            label_states(ax)
+        below = {"location": "bottom", "extend": "max"}
+        figure.colorbar(drawn, ax=axes[:2], shrink=0.6, aspect=35, label=LABEL, **below)
+        figure.colorbar(
+            hexagons,
+            ax=axes[2],
+            shrink=0.9,
+            aspect=18,
+            label="share of points in a hexagon, %",
+            ticks=SHARE_LIMITS,
+            format="%g",
+            location="bottom",
+        )
+        save(figure, f"{name}-states", points=True, dpi=120, shares=True)
 
 
 def draw_overview(results: dict[str, Result]) -> None:
@@ -447,6 +495,9 @@ Six specimens, each pulled once at 45 degrees to the rolling direction: which st
 - They follow Fig. 26a of the 2020 paper: s22 against s11 in material axes, 1 the rolling direction. The black outline is the yield surface without shear stress; each grey one inside has 5% more shear stress, as a share of the yield stress in pure shear.
 - **Stress is divided by the flow stress at the plastic strain of the point**, so all points lie on one surface whatever their hardening. The paper shows points at 3% plastic strain instead.
 - Points above {least} plastic strain at the last step, coloured by it; those with the most lie on top. Colour by shear stress was tried too, but it repeats what the outlines say.
+- **The third panel counts the points of the middle one**, after DIC, because points in a scatter plot hide each other. It cuts the plane into regular hexagons, 0.1 of the flow stress wide. The colour of a hexagon is its share of all points of the middle panel. White means no point. The colours are classes with limits at {limits} and {top}%, the same for all six specimens. The classes are narrow at the bottom, because most hexagons hold few points.
+- **It counts points, not plastic work.** The points form a regular grid, so their share is the share of the area of the region which is above {least} plastic strain. A point with little plastic strain counts as much as one with much.
+- **One hexagon is not one kind of stress.** Uniaxial tension at different angles to the rolling direction falls in different hexagons: along it near (1, 0), across it near (0, 1), and at 45 degrees near (0.5, 0.5), with shear stress. Equibiaxial tension and plane strain can lie near (0.5, 0.5) or above too. So the question "how many points are in uniaxial tension" is answered by the table of kinds under each specimen, and not by one hexagon.
 - **A projection hides the shear stress of a point.** A point in the middle is not inside the surface: it has much shear stress. For exact data the outline on which a point lies tells it.
 - **From FE**: Cauchy stress of the FE model, turned into material axes. Points just outside the surface come from interpolation between integration points where bending changes the sign of the stress within an element, not from the material. At most {outside} of the points of a shape are more than 2% outside; {beyond} of all six lie beyond the axes.
 - **After DIC**: stress which the solver computes from DIC strain **with the true parameters**, so the difference to FE comes from strain alone. The solver keeps stress on or inside the surface, so **wrong strain moves a point along the surface, never off it**. Points inside have unloaded.
@@ -464,9 +515,11 @@ SECTION = """
 
 ![{title}, stress states](figures/gallery/{name}-states.png)
 
-| Share of plastic work, % | FE | DIC |
-|---|---|---|
+| Nearest to | Plastic work, FE, % | Plastic work, DIC, % | Points, FE, % | Points, DIC, % |
+|---|---|---|---|---|
 {shares}
+
+After DIC, {half} hexagons hold half of the points, and {most} hexagons hold 90% of them.
 
 {seen}
 """
@@ -514,6 +567,16 @@ def outside(results: dict[str, Result]) -> dict[str, str]:
         shares.append((SURFACE.equivalent(stress) > 1.02).mean())
         beyond += int((np.abs(stress[:, :2]) > tool.LIMIT).any(1).sum())
     return {"outside": f"{100 * max(shares):.1f}%", "beyond": str(beyond)}
+
+
+def binned_counts(states: tool.States) -> tuple[int, int]:
+    """Smallest numbers of hexagons which hold half and 90% of the points."""
+    figure, ax = plt.subplots()
+    shares = tool.draw_frequency(
+        ax, states, SURFACE, SHARE_NORM, SHARES, LEAST
+    ).get_array()
+    plt.close(figure)
+    return tool.fewest(shares, 50), tool.fewest(shares, 90)
 
 
 def table(rows: list[list[str]]) -> str:
@@ -569,12 +632,16 @@ def document(results: dict[str, Result]) -> str:
             **outside(results),
             summary=table(summary),
             least=LEAST,
+            limits=", ".join(f"{v:g}" for v in SHARE_LIMITS[1:-1]),
+            top=f"{SHARE_LIMITS[-1]:g}",
             plane=f"{plane_strain_ratio():.2f}",
         )
     ]
     for name, r in results.items():
         fe, dic = shares[name]
         shape, it = OUTLINES[name], SPECIMENS[name]
+        points = [tool.point_shares(s, SURFACE, LEAST) for s in (r.fe, r.dic)]
+        half, most = binned_counts(r.dic)
         pitch = float(np.nanmedian(np.diff(r.fe.x, axis=1)))
         parts.append(
             SECTION.format(
@@ -586,8 +653,13 @@ def document(results: dict[str, Result]) -> str:
                 scale=1000 * r.scale,
                 pitch=pitch,
                 shares="\n".join(
-                    f"| {k} | {percent(fe[k])} | {percent(dic[k])} |" for k in kinds
+                    "| "
+                    + " | ".join([k, *(percent(v[k]) for v in (fe, dic, *points))])
+                    + " |"
+                    for k in kinds
                 ),
+                half=half,
+                most=most,
                 seen=it.seen,
             )
         )

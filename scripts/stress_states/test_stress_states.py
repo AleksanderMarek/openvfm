@@ -2,7 +2,16 @@
 
 import numpy as np
 import pytest
-from stress_states import KINDS, Surface, kinds, plastic_history, turned
+from stress_states import (
+    KINDS,
+    States,
+    Surface,
+    fewest,
+    kinds,
+    plastic_history,
+    point_shares,
+    turned,
+)
 
 YLD2000 = dict(Y0=164, K=459, n=0.43, a1=1.071, a2=1, a3=0.774, a4=0.899)
 YLD2000 |= dict(a5=0.923, a6=0.88, a7=0.975, a8=1.01)
@@ -43,3 +52,19 @@ def test_kinds_of_stress():
         for a, b in stresses:
             found = kinds(turned(np.array([a, b, 0.0]), 30.0))
             assert list(KINDS)[int(found)] == name, (a, b)
+
+
+def test_shares_of_points():
+    """Five points: one is below the least plastic strain and does not count. Of the other
+    four, three are in uniaxial tension and one is in shear."""
+    stress = np.array([[[200.0, 0, 0]] * 3 + [[100, -100, 0], [100, 100, 0]]])
+    strain = np.array([[0.1, 0.01, 0.003, 0.05, 0.001]])
+    states = States(None, None, stress[:, None], strain[:, None], None)
+    found = point_shares(states, None, least=0.002)
+    assert found == dict.fromkeys(KINDS, 0.0) | {
+        "uniaxial tension": 0.75,
+        "shear": 0.25,
+    }
+    # 40 + 35 is the first sum of at least half, and all but 5 are needed for 90%.
+    shares = np.array([5.0, 40, 20, 35])
+    assert (fewest(shares, 50), fewest(shares, 90)) == (2, 3)
