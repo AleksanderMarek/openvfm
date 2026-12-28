@@ -172,7 +172,7 @@ From FE, 43 hexagons hold half of the points, and 181 hexagons hold 90% of them.
 | Hourglass | 0.010 | 0.014 | 0.19 | 0.7 | 0 of 27112 |
 | Spline notch | 0.010 | 0.014 | 0.17 | 0.3 | 2 of 37242 |
 | D specimen | 0.010 | 0.015 | 0.21 | 0.8 | 0 of 25701 |
-| Perforated cross | 0.010 | 0.017 | 0.36 | 0.5 | 0 of 32684 |
+| Perforated cross | 0.010 | 0.017 | 0.36 | 0.6 | 0 of 32684 |
 | Compliant | 0.010 | 0.015 | 0.20 | 1.3 | 0 of 27884 |
 
 *RMS error of U and V over all 50 steps against the exact displacements of the same FE model, less the mean of each image, which is mostly vibration. Edge points have a neighbour outside the specimen. Partial subset: points with less than 0.6 of their subset on the specimen; DIC leaves them out, and their displacement comes from the points around them. Lost: farther than 1.25 steps from any point which DIC found, at the ends of narrow slots or in thin tips.*

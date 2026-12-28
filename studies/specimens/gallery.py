@@ -288,19 +288,21 @@ MAP_NORM = Normalize(LEAST, TOP)
 LABEL = "equivalent plastic strain at the last step"
 # The share of points in a hexagon: another quantity, so another hue. The lightest is still
 # seen on white, so that a hexagon with one point is not lost.
-SHARES = ListedColormap(plt.get_cmap("Oranges")(np.linspace(0.25, 1, 256)))
+SHARES = ListedColormap(plt.get_cmap("Oranges")(np.linspace(0.1, 1, 256)))
 TOP_SHARE = 6.0  # %, end of its colour scale, one for all specimens
 SHARE_NORM = Normalize(0, TOP_SHARE)
 
 
-def palette(shares: bool = False) -> Image.Image:
+def palette(shares: bool = False, blank: bool = False) -> Image.Image:
     """190 colours of the strain scale, that below it, and greys. With `shares`, part of
-    both goes to 64 colours of the scale of the hexagons."""
+    both goes to 64 colours of the scale of the hexagons, or to black if `blank`."""
     strain, grey = (128, 63) if shares else (190, 65)
     colours = [COLOURS(v)[:3] for v in np.linspace(0, 1, strain)]
     colours += [COLOURS(-1.0)[:3]]
     if shares:
-        colours += [SHARES(v)[:3] for v in np.linspace(0, 1, 64)]
+        colours += [
+            (0, 0, 0) if blank else SHARES(v)[:3] for v in np.linspace(0, 1, 64)
+        ]
     colours += [(v, v, v) for v in np.linspace(0, 1, grey)]
     image = Image.new("P", (1, 1))
     image.putpalette([round(255 * c) for colour in colours for c in colour])
@@ -314,12 +316,22 @@ def save(
     FIGURES.mkdir(parents=True, exist_ok=True)
     path = FIGURES / f"{name}.png"
     figure.savefig(path, dpi=dpi if points else DPI, facecolor="white")
+    # The hexagons are in the last third. Left of it their colours are not used, or the
+    # blurred edges of the points would take them.
+    third = figure.axes[2].get_position().x0 if shares else 0
     plt.close(figure)
     if points:
         image = Image.open(path).convert("RGB")
         few = image.quantize(palette=palette(shares), dither=Image.Dither.NONE)
+        index = np.array(few)
+        if shares:
+            left = image.quantize(
+                palette=palette(shares, blank=True), dither=Image.Dither.NONE
+            )
+            edge = round(third * image.width) - 60  # room for the labels of the axis
+            index[:, :edge] = np.asarray(left)[:, :edge]
         # PIL takes a light grey for white.
-        index = np.where((np.asarray(image) == 255).all(-1), 255, np.asarray(few))
+        index[(np.asarray(image) == 255).all(-1)] = 255
         few.putdata(index.ravel().tolist())
         few.save(path, optimize=True)
 
